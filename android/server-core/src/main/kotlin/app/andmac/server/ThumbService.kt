@@ -76,6 +76,7 @@ class ThumbService(
         val ordered = items.sortedBy { it.priority }
         for (item in ordered) {
             launch(Dispatchers.IO) {
+                if (item.tier == ThumbTier.THUMB_TIER_T1_MICRO) { send(embedded(item)); return@launch }
                 // Cache hits skip the worker semaphore: they are just disk reads.
                 val hit = quickCacheLookup(item)
                 if (hit != null) { send(hit); return@launch }
@@ -88,6 +89,18 @@ class ThumbService(
         val entry = source.stat(id, withMeta = false) ?: return null
         val file = source.resolveFile(id) ?: return null
         return file to entry
+    }
+
+    /** T1: disk read of the embedded thumbnail only; no worker permit, no phone-side cache. */
+    private fun embedded(item: ThumbItem): ThumbFrame {
+        val (file, entry) = versionOf(item.id) ?: return err(item, "not found")
+        val t0 = System.nanoTime()
+        val bytes = runCatching { generator.embedded(file) }.getOrNull() ?: return err(item, "no embedded thumbnail")
+        return ThumbFrame(
+            id = item.id, tier = ThumbTier.THUMB_TIER_T1_MICRO, format = ThumbFormat.THUMB_FORMAT_JPEG,
+            payload = okio.ByteString.of(*bytes), thumb_version = entry.thumb_version,
+            gen_ms = ((System.nanoTime() - t0) / 1_000_000).toInt(),
+        )
     }
 
     private fun quickCacheLookup(item: ThumbItem): ThumbFrame? {

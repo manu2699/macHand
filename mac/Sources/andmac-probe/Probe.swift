@@ -44,6 +44,25 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         let limit = Int(arg("--limit") ?? "") ?? Int.max
         let skip = Int(arg("--skip") ?? "") ?? 0
         let thumbable = Array(entries.filter { !$0.thumbVersion.isEmpty }.dropFirst(skip).prefix(limit))
+        if flag("--t1") {
+            // Experiment: raw embedded thumbnails (T1) for the same set, 2 concurrent batches of 48.
+            let start = Date(); var got = 0, bytes = 0, missing = 0; var first: Double?
+            var reasons: [String: Int] = [:]
+            let batches = stride(from: 0, to: thumbable.count, by: 48).map { Array(thumbable[$0 ..< min($0 + 48, thumbable.count)]) }
+            await withTaskGroup(of: (Int, Int, Int, Double?, [String: Int]).self) { group in
+                var next = 0
+                func add() { guard next < batches.count else { return }; let b = batches[next]; next += 1
+                    group.addTask {
+                        var g = 0, by = 0, m = 0; var f: Double?; var r: [String: Int] = [:]
+                        do { for try await fr in conn.client.thumbs(items: b.map { ($0.id, 0) }, tier: .t1Micro) {
+                            if fr.format == .jpeg { g += 1; by += fr.payload.count; if f == nil { f = Date().timeIntervalSince(start) } } else { m += 1; r[fr.error, default: 0] += 1 } } } catch {}
+                        return (g, by, m, f, r) } }
+                add(); add()
+                for await (g, by, m, f, r) in group { got += g; bytes += by; missing += m; if first == nil { first = f }; for (k, v) in r { reasons[k, default: 0] += v }; add() }
+            }
+            print("T1 embedded: \(thumbable.count) requested, got \(got) (\(bytes / 1024) KB, avg \(got > 0 ? bytes / got : 0) B), none \(missing) \(reasons), first \(ms(first ?? 0)), total \(ms(Date().timeIntervalSince(start)))")
+            return
+        }
         for pass in 1...2 {
             let loader = ThumbLoader(client: conn.client, cache: cache, deviceId: payload.deviceId)
             await loader.reset()

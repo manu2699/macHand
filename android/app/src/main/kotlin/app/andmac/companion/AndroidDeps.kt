@@ -32,6 +32,12 @@ class AndroidThumbGenerator(private val context: Context) : ThumbGenerator {
         context.contentResolver.loadThumbnail(item, size, null)
     }.getOrNull()
 
+    /** Exif thumbnail bytes as stored. Works for JPEG; recent Samsung HEIC files expose none via public APIs. */
+    override fun embedded(file: File): ByteArray? = try {
+        val exif = android.media.ExifInterface(file)
+        if (exif.hasThumbnail()) exif.thumbnailBytes else null
+    } catch (e: Exception) { null }
+
     override fun generate(file: File, entry: FileEntry, maxEdge: Int): ByteArray? {
         val size = Size(maxEdge, maxEdge)
         val bmp: Bitmap = viaMediaProvider(file, size) ?: when (entry.kind) {

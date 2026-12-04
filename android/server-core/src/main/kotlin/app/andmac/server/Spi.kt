@@ -19,8 +19,11 @@ interface FileSource {
 }
 
 /** Produces a JPEG thumbnail with long edge <= [maxEdge], or null if the file has none. */
-fun interface ThumbGenerator {
+interface ThumbGenerator {
     fun generate(file: File, entry: FileEntry, maxEdge: Int): ByteArray?
+
+    /** T1: embedded EXIF/HEIF thumbnail bytes as stored (no decode), or null if the file has none. */
+    fun embedded(file: File): ByteArray? = null
 }
 
 interface DeviceProvider {

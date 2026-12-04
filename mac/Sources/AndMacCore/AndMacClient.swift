@@ -117,9 +117,9 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     }
 
     /// Streamed thumbnail batch, frames in completion order. Cancel the consuming task to cancel the batch.
-    public func thumbs(items: [(id: String, priority: Int)]) -> AsyncThrowingStream<ThumbFrame, Error> {
+    public func thumbs(items: [(id: String, priority: Int)], tier: Andmac_V1_ThumbTier = .t2Grid) -> AsyncThrowingStream<ThumbFrame, Error> {
         var r = Andmac_V1_ThumbBatchRequest()
-        r.items = items.map { var t = Andmac_V1_ThumbItem(); t.id = $0.id; t.priority = UInt32($0.priority); return t }
+        r.items = items.map { var t = Andmac_V1_ThumbItem(); t.id = $0.id; t.priority = UInt32($0.priority); t.tier = tier; return t }
         let body = try! r.serializedData()
         return frameStream(request("/thumbs", method: "POST", body: body)) { try ThumbFrame(serializedBytes: $0) }
     }
