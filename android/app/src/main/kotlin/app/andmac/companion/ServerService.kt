@@ -1,0 +1,115 @@
+package app.andmac.companion
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import app.andmac.server.AndMacServer
+import app.andmac.server.FsFileSource
+import app.andmac.server.ServerConfig
+import app.andmac.server.ThumbDiskCache
+import app.andmac.server.ThumbService
+import app.andmac.server.TlsIdentity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+data class ServerStatus(
+    val running: Boolean = false,
+    val port: Int = 0,
+    val fingerprint: String = "",
+    val payload: String = "",
+    val error: String = "",
+    val startMs: Long = 0,
+)
+
+object ServerState {
+    private val _status = MutableStateFlow(ServerStatus())
+    val status: StateFlow<ServerStatus> = _status
+    internal fun set(s: ServerStatus) { _status.value = s }
+}
+
+/** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
+class ServerService : Service() {
+    private var server: AndMacServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        startForegroundNotification()
+        if (server == null) start()
+        return START_STICKY
+    }
+
+    private fun start() {
+        val t0 = System.currentTimeMillis()
+        runCatching {
+            val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
+            val ids = Identity(this)
+            val source = FsFileSource(
+                roots = listOf(android.os.Environment.getExternalStorageDirectory()) + extraVolumeRoots(),
+                enricher = MediaStoreEnricher(this),
+            )
+            val thumbs = ThumbService(source, AndroidThumbGenerator(), ThumbDiskCache(File(cacheDir, "thumbs")))
+            val provider = AndroidDeviceProvider(this, ids.deviceId)
+            val s = AndMacServer(ServerConfig(identity, port = DEFAULT_PORT, token = ids.token), source, thumbs, provider)
+            s.start()
+            server = s
+            ServerState.set(
+                ServerStatus(
+                    running = true, port = s.boundPort, fingerprint = identity.fingerprintHex,
+                    payload = Pairing.payload(ids.deviceId, android.os.Build.MODEL, identity.fingerprintHex, ids.token, s.boundPort),
+                    startMs = System.currentTimeMillis() - t0,
+                ),
+            )
+        }.onFailure {
+            ServerState.set(ServerStatus(error = "${it::class.java.simpleName}: ${it.message}"))
+            stopSelf()
+        }
+    }
+
+    private fun extraVolumeRoots(): List<File> =
+        getSystemService(android.os.storage.StorageManager::class.java).storageVolumes
+            .filter { !it.isPrimary }.mapNotNull { it.directory }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "and-mac server", NotificationManager.IMPORTANCE_LOW))
+        val stop = android.app.PendingIntent.getService(
+            this, 0, Intent(this, ServerService::class.java).setAction(ACTION_STOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = Notification.Builder(this, CHANNEL)
+            .setContentTitle("and-mac is serving files")
+            .setContentText("Your Mac can browse this phone")
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .setOngoing(true).build()
+        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+    }
+
+    override fun onDestroy() {
+        server?.stop(); server = null
+        ServerState.set(ServerStatus())
+        super.onDestroy()
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 48484
+        private const val CHANNEL = "server"
+        private const val NOTIF_ID = 1
+        const val ACTION_STOP = "app.andmac.companion.STOP"
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, ServerService::class.java))
+        }
+        fun stop(context: Context) {
+            context.startService(Intent(context, ServerService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}
