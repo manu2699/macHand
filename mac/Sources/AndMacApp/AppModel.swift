@@ -7,7 +7,7 @@ final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
 
     @Published var payloadText: String = UserDefaults.standard.string(forKey: "payload") ?? ""
-    @Published var transport: Transport = .wifi
+    @Published var transport: Transport = ProcessInfo.processInfo.environment["ANDMAC_TRANSPORT"] == "adb" ? .adb : .wifi
     @Published var state: State = .disconnected
     @Published var error: String?
     @Published var deviceName = ""
@@ -31,6 +31,10 @@ final class AppModel: ObservableObject {
     private var listStart = Date()
     private var listTask: Task<Void, Never>?
 
+    init() {
+        if ProcessInfo.processInfo.environment["ANDMAC_AUTOCONNECT"] != nil { DispatchQueue.main.async { self.connect() } }
+    }
+
     func connect() {
         error = nil
         state = .connecting
@@ -51,7 +55,7 @@ final class AppModel: ObservableObject {
                 endpoint = "\(c.transport.rawValue) · \(c.endpoint)"
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
-                open(rootPath)
+                open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"] ?? rootPath)   // env: dev aid
             } catch {
                 self.error = "\(error)"
                 state = .disconnected

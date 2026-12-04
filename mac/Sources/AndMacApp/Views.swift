@@ -78,19 +78,23 @@ struct Cell: View {
         // Reading thumbTick makes the cell refresh when any thumbnail arrives.
         let _ = model.thumbTick
         VStack(spacing: 4) {
-            ZStack {
-                // T0 placeholder: correct-aspect grey box from listing metadata.
-                RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.18))
-                if entry.kind == .directory {
-                    Image(systemName: "folder.fill").font(.system(size: 40)).foregroundStyle(.blue.opacity(0.7))
-                } else if let img = model.image(for: entry.id) {
-                    Image(nsImage: img).resizable().scaledToFill()
-                } else if entry.thumbVersion.isEmpty {
-                    Image(systemName: "doc").font(.system(size: 32)).foregroundStyle(.secondary)
+            // Square base decides the cell size; content is an overlay so a fill-scaled image can't resize it.
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    // T0 placeholder: grey box until a thumbnail arrives.
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.18))
+                        if entry.kind == .directory {
+                            Image(systemName: "folder.fill").font(.system(size: 40)).foregroundStyle(.blue.opacity(0.7))
+                        } else if let img = model.image(for: entry.id) {
+                            Image(nsImage: img).resizable().scaledToFill()
+                        } else if entry.thumbVersion.isEmpty {
+                            Image(systemName: "doc").font(.system(size: 32)).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             Text(entry.name).font(.caption).lineLimit(1).truncationMode(.middle)
         }
     }
