@@ -1,0 +1,142 @@
+// and-mac wire schema, v1 (P0).
+//
+// Shared by the Android companion app (Wire, Kotlin) and the Mac client (swift-protobuf).
+// See docs/decisions/001-transport.md and 003-thumbnails.md.
+//
+// Transport notes (HTTP/2 over TLS, bearer pairing token):
+//   GET  /hello            -> HelloResponse
+//   POST /stat             StatRequest   -> FileEntry
+//   POST /list             ListDirRequest-> stream of frames, each a ListDirPage
+//   POST /thumbs           ThumbBatchRequest -> stream of frames, each a ThumbFrame (completion order)
+//   GET  /file?id=<id>     plain HTTP bytes, supports Range / 206 (no protobuf)
+//
+// Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
+syntax = "proto3";
+
+package andmac.v1;
+
+option java_package = "app.andmac.proto";
+
+// ---- Handshake / device info ----
+
+message HelloResponse {
+  uint32 protocol_version = 1;
+  DeviceInfo device = 2;
+  repeated string capabilities = 3; // e.g. "thumbs.t2", "list.stream"
+  repeated Volume volumes = 4;
+}
+
+message DeviceInfo {
+  string device_id = 1;      // stable random id generated at first run
+  string name = 2;           // e.g. "Pixel 8"
+  string manufacturer = 3;
+  string model = 4;
+  string android_release = 5; // "14"
+  uint32 sdk_int = 6;
+  string app_version = 7;
+}
+
+message Volume {
+  string id = 1;        // MediaStore volume name: "external_primary" or SD card uuid
+  string label = 2;
+  string root_path = 3; // absolute path on the phone, e.g. /storage/emulated/0
+  uint64 total_bytes = 4;
+  uint64 free_bytes = 5;
+  bool removable = 6;
+}
+
+// ---- Files ----
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  FILE_KIND_DIRECTORY = 1;
+  FILE_KIND_IMAGE = 2;
+  FILE_KIND_VIDEO = 3;
+  FILE_KIND_AUDIO = 4;
+  FILE_KIND_DOCUMENT = 5;
+  FILE_KIND_APK = 6;
+  FILE_KIND_ARCHIVE = 7;
+  FILE_KIND_OTHER = 8;
+}
+
+// One directory entry / file metadata record. `id` is an opaque string; in P0 it is the
+// absolute path on the phone. Clients must treat it as opaque.
+message FileEntry {
+  string id = 1;
+  string name = 2;
+  FileKind kind = 3;
+  uint64 size = 4;           // bytes; 0 for directories
+  int64 modified_ms = 5;     // epoch millis
+  string mime = 6;
+  uint32 width = 7;          // 0 if unknown
+  uint32 height = 8;
+  uint32 orientation = 9;    // EXIF orientation 1..8, 0 if unknown
+  uint64 duration_ms = 10;   // video/audio
+  string thumb_version = 11; // hash of mtime+size; cache key component. Empty = no thumbnail.
+  bool has_embedded_thumb = 12;
+  uint32 child_count = 13;   // directories only, 0 if not computed
+}
+
+message StatRequest {
+  string id = 1;
+}
+
+enum SortKey {
+  SORT_KEY_NAME = 0;
+  SORT_KEY_MODIFIED = 1;
+  SORT_KEY_SIZE = 2;
+  SORT_KEY_KIND = 3;
+}
+
+message ListDirRequest {
+  string id = 1;             // directory id (path)
+  string cursor = 2;         // empty for first page; from previous page's next_cursor
+  uint32 page_size = 3;      // entries per frame; 0 = server default (500)
+  SortKey sort = 4;
+  bool descending = 5;
+  bool directories_first = 6;
+}
+
+// One frame of a streamed listing. The server sends frames until next_cursor is empty.
+message ListDirPage {
+  repeated FileEntry entries = 1;
+  string next_cursor = 2;    // empty on last page
+  uint32 total_count = 3;    // total entries in the directory (sent on every page)
+  string error = 4;          // non-empty = listing failed (permission, not found)
+}
+
+// ---- Thumbnails (docs/decisions/003-thumbnails.md) ----
+
+enum ThumbTier {
+  THUMB_TIER_T2_GRID = 0;    // 384 px long edge, JPEG ~q75
+  THUMB_TIER_T1_MICRO = 1;   // embedded EXIF thumbnail, raw bytes (P0: optional)
+}
+
+message ThumbItem {
+  string id = 1;
+  ThumbTier tier = 2;
+  uint32 priority = 3;       // lower = more urgent (0 = visible)
+}
+
+message ThumbBatchRequest {
+  repeated ThumbItem items = 1;
+}
+
+enum ThumbFormat {
+  THUMB_FORMAT_NONE = 0;     // no thumbnail available (see error)
+  THUMB_FORMAT_JPEG = 1;
+}
+
+// Streamed in completion order, one frame per requested item.
+message ThumbFrame {
+  string id = 1;
+  ThumbTier tier = 2;
+  ThumbFormat format = 3;
+  bytes payload = 4;
+  string error = 5;
+  string thumb_version = 6;  // version the bytes were generated for
+  uint32 width = 7;
+  uint32 height = 8;
+  bool from_cache = 9;       // phone served ready-made bytes (for measurements)
+  uint32 gen_ms = 10;        // phone-side generation time (for measurements)
+}

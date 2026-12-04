@@ -1,0 +1,169 @@
+package app.andmac.server
+
+import app.andmac.proto.DeviceInfo
+import app.andmac.proto.FileEntry
+import app.andmac.proto.FileKind
+import app.andmac.proto.HelloResponse
+import app.andmac.proto.ListDirPage
+import app.andmac.proto.ListDirRequest
+import app.andmac.proto.ThumbBatchRequest
+import app.andmac.proto.ThumbFormat
+import app.andmac.proto.ThumbFrame
+import app.andmac.proto.ThumbItem
+import app.andmac.proto.Volume
+import java.awt.image.BufferedImage
+import java.io.DataInputStream
+import java.io.File
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.security.cert.X509Certificate
+import javax.imageio.ImageIO
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509ExtendedTrustManager
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class ServerIntegrationTest {
+    private lateinit var root: File
+    private lateinit var server: AndMacServer
+    private lateinit var identity: TlsIdentity
+    private lateinit var client: HttpClient
+    private val token = "tok-123"
+    private val base get() = "https://localhost:${server.boundPort}"
+
+    @BeforeTest
+    fun setUp() {
+        root = Files.createTempDirectory("andmac-test").toFile()
+        File(root, "sub").mkdirs()
+        for (i in 0 until 5) {
+            val img = BufferedImage(1200, 800, BufferedImage.TYPE_INT_RGB)
+            ImageIO.write(img, "jpg", File(root, "img$i.jpg"))
+        }
+        File(root, "notes.txt").writeText("0123456789".repeat(100))
+        identity = TlsIdentity.generate()
+        val source = FsFileSource(listOf(root))
+        val thumbs = ThumbService(source, JvmThumbGenerator(), ThumbDiskCache(File(root.parentFile, "tc-${root.name}")))
+        server = AndMacServer(
+            ServerConfig(identity, 0, token), source, thumbs,
+            object : DeviceProvider {
+                override fun info() = DeviceInfo(device_id = "d1", name = "test")
+                override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
+            },
+        )
+        server.start()
+        client = pinnedClient(identity.fingerprintHex)
+    }
+
+    @AfterTest
+    fun tearDown() { server.stop() }
+
+    private fun pinnedClient(fp: String): HttpClient {
+        // X509ExtendedTrustManager skips JDK hostname verification: identity = pinned fingerprint only.
+        val tm = object : X509ExtendedTrustManager() {
+            private fun check(chain: Array<X509Certificate>) =
+                check(TlsIdentity.sha256Hex(chain[0].encoded) == fp) { "pin mismatch" }
+            override fun checkClientTrusted(chain: Array<X509Certificate>, a: String) {}
+            override fun checkClientTrusted(chain: Array<X509Certificate>, a: String, s: java.net.Socket?) {}
+            override fun checkClientTrusted(chain: Array<X509Certificate>, a: String, e: javax.net.ssl.SSLEngine?) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, a: String) = check(chain)
+            override fun checkServerTrusted(chain: Array<X509Certificate>, a: String, s: java.net.Socket?) = check(chain)
+            override fun checkServerTrusted(chain: Array<X509Certificate>, a: String, e: javax.net.ssl.SSLEngine?) = check(chain)
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        }
+        val ctx = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf(tm), null) }
+        return HttpClient.newBuilder().sslContext(ctx).version(HttpClient.Version.HTTP_2).build()
+    }
+
+    private fun req(path: String) = HttpRequest.newBuilder(URI("$base$path")).header("Authorization", "Bearer $token")
+
+    @Test
+    fun helloOverHttp2() {
+        val r = client.send(req("/hello").GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+        assertEquals(200, r.statusCode())
+        assertEquals(HttpClient.Version.HTTP_2, r.version(), "ALPN must negotiate h2")
+        val hello = HelloResponse.ADAPTER.decode(r.body())
+        assertEquals(1, hello.protocol_version)
+        assertEquals("d1", hello.device!!.device_id)
+    }
+
+    @Test
+    fun rejectsMissingToken() {
+        val r = client.send(
+            HttpRequest.newBuilder(URI("$base/hello")).GET().build(), HttpResponse.BodyHandlers.discarding(),
+        )
+        assertEquals(401, r.statusCode())
+    }
+
+    @Test
+    fun wrongPinFails() {
+        val bad = pinnedClient("00".repeat(32))
+        val result = runCatching { bad.send(req("/hello").GET().build(), HttpResponse.BodyHandlers.discarding()) }
+        assertTrue(result.isFailure)
+    }
+
+    private fun readFrames(body: java.io.InputStream): List<ByteArray> {
+        val din = DataInputStream(body)
+        val out = mutableListOf<ByteArray>()
+        while (true) {
+            val len = try { din.readInt() } catch (e: java.io.EOFException) { break }
+            out += ByteArray(len).also { din.readFully(it) }
+        }
+        return out
+    }
+
+    @Test
+    fun listsPagedAndSorted() {
+        val body = ListDirRequest.ADAPTER.encode(ListDirRequest(id = root.path, page_size = 3, directories_first = true))
+        val r = client.send(req("/list").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofInputStream())
+        val pages = readFrames(r.body()).map { ListDirPage.ADAPTER.decode(it) }
+        assertEquals(3, pages.size) // 7 entries / 3 per page
+        assertEquals(7, pages[0].total_count)
+        assertEquals("", pages.last().next_cursor)
+        val names = pages.flatMap { it.entries }.map { it.name }
+        assertEquals("sub", names.first())
+        assertEquals(FileKind.FILE_KIND_DIRECTORY, pages[0].entries[0].kind)
+    }
+
+    @Test
+    fun rejectsPathOutsideRoot() {
+        val body = ListDirRequest.ADAPTER.encode(ListDirRequest(id = root.path + "/../"))
+        val r = client.send(req("/list").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofInputStream())
+        val page = ListDirPage.ADAPTER.decode(readFrames(r.body()).single())
+        assertTrue(page.error.isNotEmpty())
+    }
+
+    @Test
+    fun thumbBatchStreamsAndCaches() {
+        val ids = (0 until 5).map { File(root, "img$it.jpg").path }
+        val body = ThumbBatchRequest.ADAPTER.encode(ThumbBatchRequest(items = ids.map { ThumbItem(id = it) }))
+        fun run(): List<ThumbFrame> {
+            val r = client.send(req("/thumbs").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofInputStream())
+            return readFrames(r.body()).map { ThumbFrame.ADAPTER.decode(it) }
+        }
+        val first = run()
+        assertEquals(5, first.size)
+        assertTrue(first.all { it.format == ThumbFormat.THUMB_FORMAT_JPEG && !it.from_cache })
+        val img = ImageIO.read(first[0].payload.toByteArray().inputStream())
+        assertNotNull(img)
+        assertEquals(384, maxOf(img.width, img.height))
+        assertTrue(run().all { it.from_cache })
+    }
+
+    @Test
+    fun rangedFileRead() {
+        val id = URLEncoder.encode(File(root, "notes.txt").path, "UTF-8")
+        val r = client.send(
+            req("/file?id=$id").header("Range", "bytes=10-19").GET().build(), HttpResponse.BodyHandlers.ofString(),
+        )
+        assertEquals(206, r.statusCode())
+        assertEquals("0123456789", r.body())
+    }
+}

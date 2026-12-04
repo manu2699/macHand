@@ -1,0 +1,187 @@
+package app.andmac.server
+
+import app.andmac.proto.FileKind
+import app.andmac.proto.HelloResponse
+import app.andmac.proto.ListDirPage
+import app.andmac.proto.ListDirRequest
+import app.andmac.proto.SortKey
+import app.andmac.proto.StatRequest
+import app.andmac.proto.ThumbBatchRequest
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.call
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.install
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.engine.sslConnector
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.plugins.autohead.AutoHeadResponse
+import io.ktor.server.plugins.partialcontent.PartialContent
+import io.ktor.server.request.header
+import io.ktor.server.request.httpVersion
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondBytesWriter
+import io.ktor.server.response.respondFile
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.security.MessageDigest
+
+const val PROTOCOL_VERSION = 1
+val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
+val PROTO: ContentType = ContentType("application", "x-protobuf")
+const val DEFAULT_PAGE = 500
+
+class ServerConfig(
+    val identity: TlsIdentity,
+    val port: Int = 0,
+    /** Bearer token. P0 pairing: shown in the QR/pairing payload. */
+    val token: String,
+    val host: String = "0.0.0.0",
+)
+
+class AndMacServer(
+    private val config: ServerConfig,
+    private val files: FileSource,
+    private val thumbs: ThumbService,
+    private val device: DeviceProvider,
+) {
+    private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
+
+    /** Actual bound port (useful when config.port == 0). */
+    var boundPort: Int = 0
+        private set
+
+    fun start() {
+        val e = embeddedServer(Netty, configure = {
+            sslConnector(
+                keyStore = config.identity.keyStore,
+                keyAlias = config.identity.alias,
+                keyStorePassword = { config.identity.password },
+                privateKeyPassword = { config.identity.password },
+            ) {
+                host = config.host
+                port = config.port
+            }
+        }) { module() }
+        e.start(wait = false)
+        boundPort = runBlocking { e.engine.resolvedConnectors().first().port }
+        engine = e
+    }
+
+    fun stop() {
+        engine?.stop(200, 1000)
+        engine = null
+    }
+
+    private fun Application.module() {
+        install(AutoHeadResponse)
+        install(PartialContent)
+        install(createApplicationPlugin("BearerAuth") {
+            onCall { call ->
+                val sent = call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.toByteArray()
+                    ?: ByteArray(0)
+                if (!MessageDigest.isEqual(sent, config.token.toByteArray())) {
+                    call.respond(HttpStatusCode.Unauthorized)
+                }
+            }
+        })
+        routing {
+            get("/hello") {
+                val body = HelloResponse(
+                    protocol_version = PROTOCOL_VERSION,
+                    device = device.info(),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range"),
+                    volumes = device.volumes(),
+                )
+                call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
+            }
+            post("/stat") {
+                val req = StatRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val entry = files.stat(req.id)
+                if (entry == null) call.respond(HttpStatusCode.NotFound)
+                else call.respondBytes(app.andmac.proto.FileEntry.ADAPTER.encode(entry), PROTO)
+            }
+            post("/list") {
+                val req = ListDirRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val all = files.list(req.id)
+                if (all == null) {
+                    call.respondBytesWriter(PROTO_STREAM) {
+                        writeFrame(this, ListDirPage.ADAPTER.encode(ListDirPage(error = "cannot list ${req.id}")))
+                    }
+                    return@post
+                }
+                val sorted = sortEntries(all, req)
+                val pageSize = if (req.page_size == 0) DEFAULT_PAGE else req.page_size
+                val start = req.cursor.toIntOrNull()?.coerceIn(0, sorted.size) ?: 0
+                call.respondBytesWriter(PROTO_STREAM) {
+                    var i = start
+                    do {
+                        val end = minOf(i + pageSize, sorted.size)
+                        val page = ListDirPage(
+                            entries = sorted.subList(i, end),
+                            next_cursor = if (end < sorted.size) end.toString() else "",
+                            total_count = sorted.size,
+                        )
+                        writeFrame(this, ListDirPage.ADAPTER.encode(page))
+                        i = end
+                    } while (i < sorted.size)
+                }
+            }
+            post("/thumbs") {
+                val req = ThumbBatchRequest.ADAPTER.decode(call.receive<ByteArray>())
+                call.respondBytesWriter(PROTO_STREAM) {
+                    // collect throws if the client closes the stream, cancelling pending generation.
+                    thumbs.stream(req.items).collect { frame ->
+                        writeFrame(this, app.andmac.proto.ThumbFrame.ADAPTER.encode(frame))
+                    }
+                }
+            }
+            get("/file") {
+                val id = call.request.queryParameters["id"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                val f: File = files.resolveFile(id) ?: return@get call.respond(HttpStatusCode.NotFound)
+                call.respondFile(f)
+            }
+            get("/debug/protocol") {
+                call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
+            }
+        }
+    }
+
+    private suspend fun writeFrame(ch: io.ktor.utils.io.ByteWriteChannel, msg: ByteArray) {
+        ch.writeFully(frame(msg))
+        ch.flush()
+    }
+}
+
+/** Frame = uint32 big-endian length + payload. */
+fun frame(msg: ByteArray): ByteArray {
+    val out = ByteArray(4 + msg.size)
+    out[0] = (msg.size ushr 24).toByte(); out[1] = (msg.size ushr 16).toByte()
+    out[2] = (msg.size ushr 8).toByte(); out[3] = msg.size.toByte()
+    System.arraycopy(msg, 0, out, 4, msg.size)
+    return out
+}
+
+fun sortEntries(all: List<app.andmac.proto.FileEntry>, req: ListDirRequest): List<app.andmac.proto.FileEntry> {
+    var cmp: Comparator<app.andmac.proto.FileEntry> = when (req.sort) {
+        SortKey.SORT_KEY_MODIFIED -> compareBy { it.modified_ms }
+        SortKey.SORT_KEY_SIZE -> compareBy { it.size }
+        SortKey.SORT_KEY_KIND -> compareBy<app.andmac.proto.FileEntry> { it.kind.value }.thenBy { it.name.lowercase() }
+        else -> compareBy { it.name.lowercase() }
+    }
+    if (req.descending) cmp = cmp.reversed()
+    val sorted = all.sortedWith(cmp)
+    return if (req.directories_first)
+        sorted.filter { it.kind == FileKind.FILE_KIND_DIRECTORY } + sorted.filter { it.kind != FileKind.FILE_KIND_DIRECTORY }
+    else sorted
+}
