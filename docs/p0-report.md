@@ -102,3 +102,7 @@ bound, thermal/battery throttling: **not implemented**.
 
 ### T1 embedded-thumbnail experiment (SM-S911B, DCIM/Camera, 3,924 files, Wi-Fi)
 `POST /thumbs` with tier T1 now returns `ExifInterface.thumbnailBytes` as stored (no decode, no worker permit). Whole folder: **1,628 of 3,924 files have one** (all JPEG), avg ~32-45 KB (larger than the ~160 px assumed in 003), **delivered in 16-24 s total (~170-250/s)**, first frame ~80-110 ms. **0 of the HEIC files** (1,787, the cold-decode problem) yield one: `ExifInterface.hasThumbnail()` is false and `MediaMetadataRetriever.getScaledFrameAtTime` returned null for recent HEICs (the HEIF thumbnail-item API is hidden). MP4s have none. Conclusion: T1 helps JPEGs only; HEIC cold cost still needs either parsing the HEIF `thmb` item (small HEVC image needing a decode) or accepting ~12/s cold decode + relying on MediaProvider's cache. Mac loader does not use T1 yet (probe `--t1` only).
+
+### T1 in the Mac loader
+
+`ThumbLoader` now fetches T1 (embedded EXIF JPEG) for `.jpg/.jpeg` files with no cached T2, at priority-1 (ahead of T2), shows it at once, then replaces it when T2 arrives. T1 is cached under size key 160, T2 under 384, so they never collide; a T1 that lands after its T2 is discarded. T1 misses are counted (`t1Misses`) and not reported as failures. HEIC and video skip T1 (0 of 1787 HEIC carry one). Unit-tested paths unchanged (9/9); the T1 flow itself is not yet verified on the device.
