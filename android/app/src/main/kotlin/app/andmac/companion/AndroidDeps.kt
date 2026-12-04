@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.ThumbnailUtils
 import android.os.Build
+import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.MediaStore
@@ -20,11 +21,25 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** T2 generation via the platform's thumbnail utilities (handles HEIC, EXIF rotation, video frames). */
-class AndroidThumbGenerator : ThumbGenerator {
+class AndroidThumbGenerator(private val context: Context) : ThumbGenerator {
+    /** 003 source #2: MediaProvider's own thumbnail cache (cheap when Gallery already produced it). */
+    private fun viaMediaProvider(file: File, size: Size): Bitmap? = runCatching {
+        val uri = MediaStore.Files.getContentUri("external")
+        val id = context.contentResolver.query(
+            uri, arrayOf(MediaStore.Files.FileColumns._ID), "${MediaStore.Files.FileColumns.DATA} = ?", arrayOf(file.path), null,
+        )?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return null
+        val item = android.content.ContentUris.withAppendedId(uri, id)
+        context.contentResolver.loadThumbnail(item, size, null)
+    }.getOrNull()
+
     override fun generate(file: File, entry: FileEntry, maxEdge: Int): ByteArray? {
         val size = Size(maxEdge, maxEdge)
-        val bmp: Bitmap = when (entry.kind) {
-            FileKind.FILE_KIND_IMAGE -> ThumbnailUtils.createImageThumbnail(file, size, null)
+        val bmp: Bitmap = viaMediaProvider(file, size) ?: when (entry.kind) {
+            // ImageDecoder with a target size uses scaled decoding (much cheaper than full decode + resize).
+            FileKind.FILE_KIND_IMAGE -> try { decodeScaled(file, maxEdge) } catch (e: Throwable) {
+                try { ThumbnailUtils.createImageThumbnail(file, size, null) }
+                catch (e2: Throwable) { throw java.io.IOException("decode: ${e.message}; fallback: ${e2.message}") }
+            }
             FileKind.FILE_KIND_VIDEO -> ThumbnailUtils.createVideoThumbnail(file, size, null)
             else -> return null
         }
@@ -39,28 +54,47 @@ class AndroidThumbGenerator : ThumbGenerator {
     }
 }
 
-/** One MediaStore.Files query per directory listing: dimensions, duration, orientation, MIME. */
+private fun decodeScaled(file: File, maxEdge: Int): Bitmap =
+    android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { decoder, info, _ ->
+        val s = maxEdge.toFloat() / maxOf(info.size.width, info.size.height)
+        if (s < 1f) decoder.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1))
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+
+/**
+ * One MediaStore.Files query per directory: size, mtime, dimensions, duration, orientation, MIME.
+ * Primary volume uses RELATIVE_PATH equality (direct children only); other volumes fall back to `_data LIKE`.
+ * NOTE: MediaStore does not index files under `.nomedia` directories (P0 check #2) - callers must still
+ * stat anything the index does not return.
+ */
 class MediaStoreEnricher(private val context: Context) : MetaEnricher {
-    override fun enrich(dir: File, files: List<File>): Map<String, MediaMeta> {
-        if (files.isEmpty()) return emptyMap()
+    override fun enrich(dir: File): Map<String, MediaMeta> {
         val uri = MediaStore.Files.getContentUri("external")
-        val prefix = escapeLike(dir.path.trimEnd('/') + "/")
         val projection = arrayOf(
-            MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.WIDTH,
+            MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.WIDTH,
             MediaStore.Files.FileColumns.HEIGHT, MediaStore.Files.FileColumns.ORIENTATION,
             MediaStore.Files.FileColumns.DURATION, MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED,
         )
+        val primary = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
+        val dirPath = dir.path.trimEnd('/') + "/"
+        val (selection, args) = if (dirPath.startsWith(primary)) {
+            "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ? AND ${MediaStore.Files.FileColumns.VOLUME_NAME} = ?" to
+                arrayOf(dirPath.removePrefix(primary), MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            val prefix = escapeLike(dirPath)
+            "${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\' AND ${MediaStore.Files.FileColumns.DATA} NOT LIKE ? ESCAPE '\\'" to
+                arrayOf("$prefix%", "$prefix%/%")
+        }
         val out = HashMap<String, MediaMeta>()
         runCatching {
-            context.contentResolver.query(
-                uri, projection,
-                "${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\' AND ${MediaStore.Files.FileColumns.DATA} NOT LIKE ? ESCAPE '\\'",
-                arrayOf("$prefix%", "$prefix%/%"), null,
-            )?.use { c ->
+            context.contentResolver.query(uri, projection, selection, args, null)?.use { c ->
                 while (c.moveToNext()) {
-                    out[c.getString(0)] = MediaMeta(
+                    val name = c.getString(0) ?: continue
+                    out[dirPath + name] = MediaMeta(
                         width = c.getInt(1), height = c.getInt(2), orientation = exifFromDegrees(c.getInt(3)),
                         durationMs = c.getLong(4), mime = c.getString(5) ?: "",
+                        size = c.getLong(6), modifiedMs = c.getLong(7) * 1000,
                     )
                 }
             }

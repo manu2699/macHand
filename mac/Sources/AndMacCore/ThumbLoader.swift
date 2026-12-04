@@ -11,6 +11,7 @@ public actor ThumbLoader {
         public var firstThumbSeconds: Double?   // since reset()
         public var phoneFromCache = 0
         public var phoneGenMsTotal = 0
+        public var errors: [String: Int] = [:]   // server-reported failure reasons
     }
 
     private let client: AndMacClient
@@ -18,6 +19,11 @@ public actor ThumbLoader {
     private let deviceId: String
     private var inFlight = Set<String>()
     private var tasks: [Task<Void, Never>] = []
+    /// Batches waiting for a slot; lowest priority value first (003: visible > warm-up).
+    private var queue: [(priority: Int, batch: [FileEntry])] = []
+    private var running = 0
+    /// Concurrent streams. The phone has few workers; flooding it starves latency and trips request timeouts.
+    public var maxConcurrentBatches = 2
     private var started = Date()
     public private(set) var stats = Stats()
     /// Called for every thumbnail that becomes available (from cache or network), with JPEG bytes.
@@ -31,12 +37,12 @@ public actor ThumbLoader {
 
     public func reset() {
         for t in tasks { t.cancel() }
-        tasks = []; inFlight = []; stats = Stats(); started = Date()
+        tasks = []; inFlight = []; queue = []; stats = Stats(); started = Date()
     }
 
     public func cancelPending() {
         for t in tasks { t.cancel() }
-        tasks = []; inFlight = []
+        tasks = []; inFlight = []; queue = []
     }
 
     /// Request thumbnails. Cached ones are delivered immediately; the rest are fetched in batches.
@@ -56,10 +62,25 @@ public actor ThumbLoader {
             let batch = Array(missing[i ..< min(i + batchSize, missing.count)])
             i += batchSize
             for e in batch { inFlight.insert(e.id) }
-            let t = Task { await self.fetch(batch, priority: priority) }
+            queue.append((priority, batch))
+        }
+        queue.sort { $0.priority < $1.priority }   // stable enough: equal priorities keep arrival order
+        pump()
+    }
+
+    private func pump() {
+        while running < maxConcurrentBatches, !queue.isEmpty {
+            let next = queue.removeFirst()
+            running += 1
+            let t = Task {
+                await self.fetch(next.batch, priority: next.priority)
+                self.batchDone()
+            }
             tasks.append(t)
         }
     }
+
+    private func batchDone() { running -= 1; pump() }
 
     private func markFirst() {
         if stats.firstThumbSeconds == nil { stats.firstThumbSeconds = Date().timeIntervalSince(started) }
@@ -70,7 +91,7 @@ public actor ThumbLoader {
         do {
             for try await f in client.thumbs(items: batch.map { ($0.id, priority) }) {
                 inFlight.remove(f.id)
-                guard f.format == .jpeg, let version = versions[f.id] else { stats.failed += 1; continue }
+                guard f.format == .jpeg, let version = versions[f.id] else { stats.failed += 1; stats.errors[f.error, default: 0] += 1; continue }
                 let data = f.payload
                 stats.fetched += 1; stats.bytesFetched += data.count
                 stats.phoneGenMsTotal += Int(f.genMs)
@@ -80,19 +101,15 @@ public actor ThumbLoader {
                 onThumb?(f.id, data)
             }
         } catch {
-            // Dropped connection or cancellation: unresolved ids can be re-requested later.
+            if ProcessInfo.processInfo.environment["ANDMAC_DEBUG"] != nil { print("thumb batch error: \(error)") }
         }
         for e in batch { inFlight.remove(e.id) }
     }
 
     /// Wait until all outstanding batches finish (used by the probe and tests).
     public func waitUntilIdle() async {
-        while true {
-            let current = tasks
-            if current.isEmpty { return }
-            tasks = []
-            for t in current { await t.value }
-            if tasks.isEmpty { return }
+        while running > 0 || !queue.isEmpty {
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 }

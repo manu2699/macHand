@@ -36,6 +36,8 @@ object ServerState {
 /** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
 class ServerService : Service() {
     private var server: AndMacServer? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,7 +48,17 @@ class ServerService : Service() {
         return START_STICKY
     }
 
+    /** Keep CPU and Wi-Fi at full speed while a Mac is browsing; released in onDestroy. */
+    @Suppress("DEPRECATION") // HIGH_PERF still honoured with screen off; LOW_LATENCY only works screen-on + foreground
+    private fun acquireLocks() {
+        wakeLock = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "andmac:server").apply { acquire() }
+        wifiLock = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "andmac:server").apply { acquire() }
+    }
+
     private fun start() {
+        acquireLocks()
         val t0 = System.currentTimeMillis()
         runCatching {
             val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
@@ -54,8 +66,9 @@ class ServerService : Service() {
             val source = FsFileSource(
                 roots = listOf(android.os.Environment.getExternalStorageDirectory()) + extraVolumeRoots(),
                 enricher = MediaStoreEnricher(this),
-            )
-            val thumbs = ThumbService(source, AndroidThumbGenerator(), ThumbDiskCache(File(cacheDir, "thumbs")))
+            ).apply { onTiming = { android.util.Log.i("andmac", it) } }
+            val thumbs = ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
+                .apply { onTiming = { android.util.Log.i("andmac", it) } }
             val provider = AndroidDeviceProvider(this, ids.deviceId)
             val s = AndMacServer(ServerConfig(identity, port = DEFAULT_PORT, token = ids.token), source, thumbs, provider)
             s.start()
@@ -95,12 +108,14 @@ class ServerService : Service() {
 
     override fun onDestroy() {
         server?.stop(); server = null
+        wakeLock?.takeIf { it.isHeld }?.release(); wifiLock?.takeIf { it.isHeld }?.release()
         ServerState.set(ServerStatus())
         super.onDestroy()
     }
 
     companion object {
         const val DEFAULT_PORT = 48484
+        var WORKERS = 4
         private const val CHANNEL = "server"
         private const val NOTIF_ID = 1
         const val ACTION_STOP = "app.andmac.companion.STOP"

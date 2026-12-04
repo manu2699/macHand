@@ -25,26 +25,54 @@ class FsFileSource(
 
     override fun resolveFile(id: String): File? = resolve(id)?.takeIf { it.isFile }
 
-    override fun stat(id: String): FileEntry? {
+    override fun stat(id: String, withMeta: Boolean): FileEntry? {
         val f = resolve(id) ?: return null
-        if (!f.exists()) return null
-        return toEntry(f, enricher?.enrich(f.parentFile ?: f, listOf(f))?.get(f.path))
+        val attrs = readAttrs(f) ?: return null
+        val meta = if (attrs.isDirectory || !withMeta) null else enricher?.enrich(f.parentFile ?: f)?.get(f.path)
+        return toEntry(f, attrs.isDirectory, attrs.size(), attrs.lastModifiedTime().toMillis(), meta)
     }
 
     override fun list(id: String): List<FileEntry>? {
         val dir = resolve(id) ?: return null
         if (!dir.isDirectory) return null
-        val children = dir.listFiles() ?: return null
-        val meta = enricher?.enrich(dir, children.filter { it.isFile }) ?: emptyMap()
-        return children.map { toEntry(it, meta[it.path]) }
+        val t0 = System.nanoTime()
+        val names = dir.list() ?: return null
+        val t1 = System.nanoTime()
+        val meta = enricher?.enrich(dir) ?: emptyMap()
+        val t2 = System.nanoTime()
+        var statted = 0
+        val out = ArrayList<FileEntry>(names.size)
+        for (name in names) {
+            val f = File(dir, name)
+            val m = meta[f.path]
+            if (m != null && m.size >= 0 && m.modifiedMs >= 0) {
+                out += toEntry(f, false, m.size, m.modifiedMs, m)        // index hit: no stat
+            } else {
+                statted++
+                val a = readAttrs(f) ?: continue
+                out += toEntry(f, a.isDirectory, a.size(), a.lastModifiedTime().toMillis(), m)
+            }
+        }
+        val t3 = System.nanoTime()
+        timing = "list ${names.size}: readdir=${(t1 - t0) / 1_000_000}ms index=${(t2 - t1) / 1_000_000}ms " +
+            "entries=${(t3 - t2) / 1_000_000}ms (index hits ${names.size - statted}, stat ${statted})"
+        onTiming?.invoke(timing)
+        return out
     }
 
-    private fun toEntry(f: File, meta: MediaMeta?): FileEntry {
-        val isDir = f.isDirectory
-        val size = if (isDir) 0L else f.length()
-        val mtime = f.lastModified()
+    @Volatile var timing: String = ""
+        private set
+    var onTiming: ((String) -> Unit)? = null
+
+    private fun readAttrs(f: File): java.nio.file.attribute.BasicFileAttributes? = try {
+        java.nio.file.Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+    } catch (e: java.io.IOException) { null }
+
+    private fun toEntry(f: File, isDir: Boolean, rawSize: Long, mtime0: Long, meta: MediaMeta?): FileEntry {
+        val size = if (isDir) 0L else rawSize
         val mime = if (isDir) "" else meta?.mime?.takeIf { it.isNotEmpty() } ?: guessMime(f.name)
         val kind = if (isDir) FileKind.FILE_KIND_DIRECTORY else kindOf(f.name, mime)
+        val mtime = mtime0 / 1000 * 1000
         val thumbable = kind == FileKind.FILE_KIND_IMAGE || kind == FileKind.FILE_KIND_VIDEO
         return FileEntry(
             id = f.path,

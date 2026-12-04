@@ -36,6 +36,7 @@ class ThumbDiskCache(private val dir: File, private val capBytes: Long = 300L * 
     @Synchronized
     fun put(id: String, version: String, edge: Int, bytes: ByteArray) {
         val f = fileFor(id, version, edge)
+        dir.mkdirs()
         val tmp = File(dir, f.name + ".tmp")
         tmp.writeBytes(bytes)
         tmp.renameTo(f)
@@ -66,6 +67,10 @@ class ThumbService(
     workers: Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4),
 ) {
     private val permits = Semaphore(workers)
+    private val counter = java.util.concurrent.atomic.AtomicLong()
+    private val genTotal = java.util.concurrent.atomic.AtomicLong()
+    private val putTotal = java.util.concurrent.atomic.AtomicLong()
+    var onTiming: ((String) -> Unit)? = null
 
     fun stream(items: List<ThumbItem>): Flow<ThumbFrame> = channelFlow {
         val ordered = items.sortedBy { it.priority }
@@ -80,7 +85,7 @@ class ThumbService(
     }
 
     private fun versionOf(id: String): Pair<File, app.andmac.proto.FileEntry>? {
-        val entry = source.stat(id) ?: return null
+        val entry = source.stat(id, withMeta = false) ?: return null
         val file = source.resolveFile(id) ?: return null
         return file to entry
     }
@@ -98,10 +103,16 @@ class ThumbService(
             return@withContext err(item, "unsupported kind")
         }
         val t0 = System.nanoTime()
-        val bytes = runCatching { generator.generate(file, entry, T2_EDGE) }.getOrNull()
-            ?: return@withContext err(item, "generation failed")
+        val result = runCatching { generator.generate(file, entry, T2_EDGE) }
+        val bytes = result.getOrNull()
+            ?: return@withContext err(item, "generation failed: ${result.exceptionOrNull()?.let { "${it::class.simpleName}: ${it.message}" } ?: "no thumbnail"}")
         val ms = ((System.nanoTime() - t0) / 1_000_000).toInt()
-        cache.put(item.id, entry.thumb_version, T2_EDGE, bytes)
+        val t1 = System.nanoTime()
+        runCatching { cache.put(item.id, entry.thumb_version, T2_EDGE, bytes) }   // a cache failure must not fail the batch
+        val putMs = (System.nanoTime() - t1) / 1_000_000
+        val c = counter.incrementAndGet()
+        genTotal.addAndGet(ms.toLong()); putTotal.addAndGet(putMs)
+        if (c % 25L == 0L) onTiming?.invoke("thumbs n=$c avgGen=${genTotal.get() / c}ms avgPut=${putTotal.get() / c}ms kind=${entry.kind}")
         ok(item, entry.thumb_version, bytes, fromCache = false, genMs = ms)
     }
 

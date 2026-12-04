@@ -42,7 +42,8 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         let cacheDir = URL(fileURLWithPath: arg("--cache-dir") ?? NSTemporaryDirectory() + "andmac-probe-cache")
         let cache = try ThumbCache(directory: cacheDir)
         let limit = Int(arg("--limit") ?? "") ?? Int.max
-        let thumbable = Array(entries.filter { !$0.thumbVersion.isEmpty }.prefix(limit))
+        let skip = Int(arg("--skip") ?? "") ?? 0
+        let thumbable = Array(entries.filter { !$0.thumbVersion.isEmpty }.dropFirst(skip).prefix(limit))
         for pass in 1...2 {
             let loader = ThumbLoader(client: conn.client, cache: cache, deviceId: payload.deviceId)
             await loader.reset()
@@ -50,6 +51,7 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             await loader.request(thumbable, priority: 0)
             await loader.waitUntilIdle()
             let s = await loader.stats
+            if !s.errors.isEmpty { print("  failure reasons: \(s.errors)") }
             print("thumbs pass \(pass): \(thumbable.count) requested, fetched \(s.fetched) (\(s.bytesFetched / 1024) KB), cache hits \(s.cacheHits), failed \(s.failed), " +
                   "first \(ms(s.firstThumbSeconds ?? 0)), total \(ms(Date().timeIntervalSince(start))), phone-cached \(s.phoneFromCache), avg phone gen \(s.fetched > 0 ? s.phoneGenMsTotal / max(1, s.fetched - s.phoneFromCache) : 0) ms")
         }

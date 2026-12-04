@@ -8,7 +8,8 @@ import java.io.File
 /** Phone-side file access. Implemented by [FsFileSource]; Android adds MediaStore enrichment. */
 interface FileSource {
     /** Null if the id does not exist or lies outside the exposed roots. */
-    fun stat(id: String): FileEntry?
+    /** [withMeta] = false skips index enrichment (cheap; used by the thumbnail path). */
+    fun stat(id: String, withMeta: Boolean = true): FileEntry?
 
     /** Unsorted entries of a directory; null if not a readable directory in the exposed roots. */
     fun list(id: String): List<FileEntry>?
@@ -34,9 +35,12 @@ data class MediaMeta(
     val orientation: Int = 0,
     val durationMs: Long = 0,
     val mime: String = "",
+    /** From the index when known; lets listing skip a per-file stat. -1 = unknown. */
+    val size: Long = -1,
+    val modifiedMs: Long = -1,
 )
 
 fun interface MetaEnricher {
-    /** Returns metadata keyed by absolute file path for any files it knows about. */
-    fun enrich(dir: File, files: List<File>): Map<String, MediaMeta>
+    /** Metadata for files directly inside [dir], keyed by absolute path, for whatever the index knows. */
+    fun enrich(dir: File): Map<String, MediaMeta>
 }

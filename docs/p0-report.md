@@ -89,3 +89,13 @@ bound, thermal/battery throttling: **not implemented**.
 - Should id stay the raw path? It makes rename/move invalidate cache keys; MediaStore `_id` does not cover directories.
 - Debug APK is 40 MB (Netty + BouncyCastle + Compose); R8 will shrink it — acceptable?
 - Xcode is needed for the real Mac app; install before Phase 1b?
+
+## Device results (SM-S911B, Android 17 / SDK 37, Wi-Fi, 3,924-entry DCIM/Camera: 1,787 HEIC, 1,732 JPG, 395 MP4)
+
+- **004 #1 HTTP/2 over TLS on device: PASS.** Netty+platform TLS negotiates `h2` (Mac `networkProtocolName`), cert pin works, server starts in ~0.6-0.9 s. Netty logs harmless kqueue/epoll native-lib warnings.
+- **004 #2 MediaStore coverage: FAIL for `.nomedia`.** Walk of /storage/emulated/0: 43,130 files; MediaStore: 24,351; 18,784 missing, 18,773 under `.nomedia` dirs (WhatsApp media, thumbnails dirs). MediaStore-only index is insufficient: directory walk fallback is required (as 004 anticipated).
+- **004 #4 setLastModified on shared storage: PASS** (value preserved).
+- **Listing 3,924 entries:** 11.4 s -> ~2.5 s over Wi-Fi (readdir 0.6-1.0 s, index query 0.1-0.6 s, entries ~50 ms) after switching to index-first listing (size/mtime from MediaStore, one `readAttributes` only for misses; RELATIVE_PATH query).
+- **Thumbnails:** bottlenecks found/fixed: (1) per-thumbnail full-directory index query in `stat` (removed), (2) Mac flooding ~82 concurrent batches (now 2), (3) software HEIC decode ~645 ms each -> MediaProvider `loadThumbnail` first: 13 ms avg on warm files (100 files in 1.6 s, screen on), (4) Wi-Fi power save with screen off cut throughput ~5x -> partial wake lock + `WIFI_MODE_FULL_HIGH_PERF` lock (42 thumbs/s screen off), (5) cache-write failure aborted the whole batch (now ignored).
+- **Still open:** files without a MediaProvider thumbnail decode cold at ~12/s (4 workers): full cold 3,924 run did not finish cleanly (2,298 cached after ~15 min with screen/Wi-Fi state uncontrolled; adb disconnected mid-run) -> **no trustworthy full-folder number yet**. Next: T1 embedded-EXIF tier, retest with controlled screen state. 4/300 files fail ("Failed to create thumbnail"), cause not yet identified.
+- Warm-cache Mac replay: 296 thumbs from cache in 1.1 s.
