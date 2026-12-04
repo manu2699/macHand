@@ -1,0 +1,24 @@
+{
+  "originHash" : "8c0c3f3d12339d1a40efc2a8cea4756f3f2c05a0ba2bffcd3f040ffade6e7c62",
+  "pins" : [
+    {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
+      }
+    },
+    {
+      "identity" : "swift-protobuf",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-protobuf.git",
+      "state" : {
+        "revision" : "e4042831ebb4b6774a88d8c7fa75df6e1b25cd1b",
+        "version" : "1.42.1"
+      }
+    }
+  ],
+  "version" : 3
+}

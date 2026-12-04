@@ -1,0 +1,97 @@
+import SwiftUI
+import AndMacCore
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        switch model.state {
+        case .connected: BrowserView()
+        default: ConnectView()
+        }
+    }
+}
+
+struct ConnectView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect to phone").font(.title2.bold())
+            Text("Paste the pairing payload shown under the QR code in the Android app.")
+                .foregroundStyle(.secondary)
+            TextEditor(text: $model.payloadText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(height: 90).border(.separator)
+            Picker("Transport", selection: $model.transport) {
+                ForEach(Transport.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).frame(width: 260)
+            HStack {
+                Button("Connect") { model.connect() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.state == .connecting || model.payloadText.isEmpty)
+                if model.state == .connecting { ProgressView().controlSize(.small) }
+            }
+            if let e = model.error { Text(e).foregroundStyle(.red).textSelection(.enabled) }
+            Spacer()
+        }.padding(20)
+    }
+}
+
+struct BrowserView: View {
+    @EnvironmentObject var model: AppModel
+    private let columns = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 10)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { model.up() } label: { Image(systemName: "chevron.up") }
+                Text(model.path).font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                Spacer()
+                Button("Disconnect") { model.disconnect() }
+            }.padding(8)
+            Divider()
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(model.entries, id: \.id) { e in
+                        Cell(entry: e).onAppear { model.cellAppeared(e) }
+                            .onTapGesture(count: 2) { if e.kind == .directory { model.open(e.id) } }
+                    }
+                }.padding(12)
+            }
+            Divider()
+            HStack(spacing: 12) {
+                Text("\(model.deviceName) · \(model.endpoint) · \(model.protocolName)")
+                Text("\(model.entries.count) items")
+                if model.loading { ProgressView().controlSize(.mini) }
+                Spacer()
+                Text(model.statsLine)
+                if let e = model.error { Text(e).foregroundStyle(.red) }
+            }.font(.caption).foregroundStyle(.secondary).padding(6)
+        }
+    }
+}
+
+struct Cell: View {
+    @EnvironmentObject var model: AppModel
+    let entry: FileEntry
+
+    var body: some View {
+        // Reading thumbTick makes the cell refresh when any thumbnail arrives.
+        let _ = model.thumbTick
+        VStack(spacing: 4) {
+            ZStack {
+                // T0 placeholder: correct-aspect grey box from listing metadata.
+                RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.18))
+                if entry.kind == .directory {
+                    Image(systemName: "folder.fill").font(.system(size: 40)).foregroundStyle(.blue.opacity(0.7))
+                } else if let img = model.image(for: entry.id) {
+                    Image(nsImage: img).resizable().scaledToFill()
+                } else if entry.thumbVersion.isEmpty {
+                    Image(systemName: "doc").font(.system(size: 32)).foregroundStyle(.secondary)
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            Text(entry.name).font(.caption).lineLimit(1).truncationMode(.middle)
+        }
+    }
+}
