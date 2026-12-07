@@ -49,6 +49,8 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         }
         print("list \(path): \(entries.count) entries, first page \(ms(firstPage ?? 0)), all \(ms(Date().timeIntervalSince(t0)))")
 
+        if flag("--ids") { for e in entries { print("id \(e.id) name=\(e.name) v=\(e.thumbVersion)") } }
+
         let cacheDir = URL(fileURLWithPath: arg("--cache-dir") ?? NSTemporaryDirectory() + "andmac-probe-cache")
         let cache = try ThumbCache(directory: cacheDir)
         let limit = Int(arg("--limit") ?? "") ?? Int.max

@@ -95,6 +95,7 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
                 arrayOf("$prefix%", "$prefix%/%")
         }
         val out = HashMap<String, MediaMeta>()
+        val ids = idPrefix()   // once per listing: getVersion is a binder call
         runCatching {
             context.contentResolver.query(uri, projection, selection, args, null)?.use { c ->
                 while (c.moveToNext()) {
@@ -105,7 +106,7 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
                         // NULL until MediaProvider has scanned a fresh file: -1 makes the lister stat it.
                         size = if (c.isNull(6)) -1 else c.getLong(6),
                         modifiedMs = if (c.isNull(7)) -1 else c.getLong(7) * 1000,
-                        stableId = idPrefix() + c.getLong(8),
+                        stableId = ids + c.getLong(8),
                     )
                 }
             }
