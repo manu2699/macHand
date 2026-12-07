@@ -43,8 +43,19 @@ class FileOps(
         if (from.name == name) return from
         // Android storage ignores case, so "a" -> "A" finds itself at the target.
         if (to.exists() && !Files.isSameFile(from.toPath(), to.toPath())) throw Exists()
-        check(from.renameTo(to)) { "the phone did not rename it" }
-        notify(from, to)
+        if (from.name.equals(name, ignoreCase = true)) {
+            // Android storage reports such a rename done and changes nothing, so it goes by way of another name.
+            val aside = Trash.freeName(File(from.parentFile, "renaming-$name"))
+            check(from.renameTo(aside)) { "the phone did not rename it" }
+            if (!aside.renameTo(to)) {
+                aside.renameTo(from)
+                error("the phone did not rename it")
+            }
+            changed(to)     // not `from`: that path now means the same file under its old spelling
+        } else {
+            check(from.renameTo(to)) { "the phone did not rename it" }
+            notify(from, to)
+        }
         return to
     }
 

@@ -616,6 +616,18 @@ class ServerIntegrationTest {
         assertTrue(late.exists())
     }
 
+    @Test
+    fun renamingOnlyTheCaseChangesTheName() {
+        val dir = File(root, "casing").apply { mkdirs() }
+        File(dir, "photo.jpg").writeText("abc")
+        val scanned = mutableListOf<String>()
+        val ops = FileOps({ listOf(root) }, Trash(listOf(root))) { scanned += it.name }
+        ops.rename(File(dir, "photo.jpg"), "Photo.JPG")
+        assertEquals(listOf("Photo.JPG"), dir.list()!!.toList())
+        assertEquals("abc", File(dir, "Photo.JPG").readText())
+        assertEquals(listOf("Photo.JPG"), scanned)
+    }
+
     private fun restore(id: String) = ItemResults.ADAPTER.decode(
         post("/trash/restore", RestoreRequest.ADAPTER.encode(RestoreRequest(listOf(id)))),
     ).results.single()
