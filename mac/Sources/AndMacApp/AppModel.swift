@@ -7,7 +7,23 @@ import AndMacCore
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
     enum Location: Hashable { case folder(String), trash }
-    enum ViewMode: String { case icons, list }
+    enum ViewMode: String { case icons, list, gallery }
+    /// "Show only" (CLAUDE.md, Explore: filter by type).
+    enum Filter: String, CaseIterable {
+        case all = "All Items", images = "Images", videos = "Videos", audio = "Audio",
+             documents = "Documents", apps = "Android Apps", archives = "Archives"
+        var kind: Andmac_V1_FileKind? {
+            switch self {
+            case .all: return nil
+            case .images: return .image
+            case .videos: return .video
+            case .audio: return .audio
+            case .documents: return .document
+            case .apps: return .apk
+            case .archives: return .archive
+            }
+        }
+    }
     enum Sort: String, CaseIterable {
         case name = "Name", modified = "Date Modified", size = "Size", kind = "Kind"
     }
@@ -15,7 +31,7 @@ final class AppModel: ObservableObject {
     @Published var payloadText: String = ""
     @Published var pairedDevices: [PairedDevice] = []
     @Published var state: State = .disconnected
-    @Published var error: String?
+    @Published var error: String? { didSet { if error != oldValue { announceError() } } }
     @Published var deviceName = ""
     /// "Wi-Fi" or "USB cable".
     @Published var linkName = ""
@@ -28,6 +44,13 @@ final class AppModel: ObservableObject {
     @Published var entries: [FileEntry] = []
     private var all: [FileEntry] = []
     @Published var loading = false
+    /// Loading has taken long enough to say so.
+    @Published var slow = false
+    @Published var filter = Filter.all { didSet { if filter != oldValue { present() } } }
+    /// Phone file ids this Mac has a verified copy of (from the transfer list, until it is cleared).
+    @Published private(set) var onMac = Set<String>()
+    @Published var trashSelection = Set<String>()
+    @Published private(set) var stayDisconnected = false
     @Published var search = "" { didSet { if search != oldValue { present() } } }
     @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "view") ?? "") ?? .icons {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "view") }
@@ -65,6 +88,10 @@ final class AppModel: ObservableObject {
     var openSelection: () -> Void = {}
     var selectNamed: ([String]) -> Void = { _ in }
     var popUpMenu: () -> Void = {}
+    var share: () -> Void = {}
+    /// Content view hook: the "on this Mac" marks changed.
+    var onMarks: (() -> Void)?
+    private var errorTask: Task<Void, Never>?
     /// Closes the preview popup; false when there is none.
     var closePreview: () -> Bool = { false }
     /// Deletes the file shown in the preview popup; false when there is none.
@@ -112,6 +139,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Window actions
+
+    func forgetPhone() {
+        if let d = pairedDevices.first { forget(d) }
+    }
+
+    /// The user's own Disconnect: stay away until asked back (a lost connection keeps looking instead).
+    func disconnectByChoice() {
+        disconnect()
+        error = nil
+        stayDisconnected = true
+    }
+
+    func focusSearch() {
+        let item = NSApp.keyWindow?.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first
+            ?? NSApp.windows.lazy.compactMap({ $0.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first }).first
+        item?.beginSearchInteraction()
+    }
+
+    /// ⌘I: the selection, or the folder on screen.
+    func getInfo() {
+        let chosen = selection()
+        if chosen.isEmpty {
+            var folder = FileEntry()
+            folder.id = path; folder.name = name(of: path); folder.kind = .directory
+            InfoPanel.show(folder, model: self)
+        } else {
+            for e in chosen.prefix(8) { InfoPanel.show(e, model: self) }
+        }
+    }
+
     /// Dev aid, see `DevDriver`.
     func drive(_ command: String, _ argument: String) {
         let root = volumes.first?.rootPath ?? ""
@@ -124,12 +182,19 @@ final class AppModel: ObservableObject {
         case "select": selectNamed(argument.split(separator: "|").map(String.init))
         case "menu": popUpMenu()
         case "trashview": openTrash()
+        case "trashselect": trashSelection = Set(trashed.filter { argument.isEmpty || $0.name == argument }.map(\.trashID))
         case "trash": moveToTrash(selection())
         case "transfers": showingTransfers.toggle()
         case "upload": upload(argument.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
         case "save": copyToFolder(selection())
         case "forget": if let d = pairedDevices.first { forget(d) }
-        case "disconnect": disconnect()
+        case "filter": if let f = Filter(rawValue: argument) { filter = f }
+        case "info": getInfo()
+        case "share": share()
+        case "find": focusSearch()
+        case "notice": notice = argument; undoable = ["x"]
+        case "disconnect": disconnectByChoice()
+        case "lose": lostConnection()
         case "error": error = argument
         default: NSLog("drive: unknown command %@", command)
         }
@@ -181,9 +246,9 @@ final class AppModel: ObservableObject {
         let alert = NSAlert()
         alert.messageText = "Forget “\(device.name)”?"
         alert.informativeText = "To use it with this Mac again you will need to scan its code again."
-        alert.addButton(withTitle: "Forget")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        alert.addButton(withTitle: "Forget").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
         retryTask?.cancel()
         if state == .connected { disconnect() }
         error = nil
@@ -194,7 +259,7 @@ final class AppModel: ObservableObject {
                     told = (try? await c.client.unpair()) != nil
                 }
                 try store.remove(deviceId: device.deviceId)
-                if !told { self.error = "Removed from this Mac. Also remove this Mac in and-mac on the phone." }
+                if !told { self.error = "Removed from this Mac. Also remove this Mac in the companion app on your phone." }
                 pairedDevices = try store.devices()
             } catch { self.error = Plain.message(error) }
         }
@@ -204,6 +269,7 @@ final class AppModel: ObservableObject {
         guard let store, state == .disconnected else { return }
         retryTask?.cancel()
         if !quietly { error = nil }
+        stayDisconnected = false
         state = .connecting
         Task {
             do {
@@ -225,7 +291,7 @@ final class AppModel: ObservableObject {
                 previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
                                                 cache: try PreviewCache(directory: PreviewCache.defaultDirectory()))
                 deviceName = c.hello.device.name
-                linkName = c.transport == .adb ? "USB cable" : "Wi-Fi"
+                linkName = c.transport == .adb ? "USB" : "Wi-Fi"
                 volumes = c.hello.volumes
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
@@ -264,7 +330,7 @@ final class AppModel: ObservableObject {
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
-        search = ""; location = .folder(""); path = ""
+        search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []
     }
 
     private func lostConnection() {
@@ -312,8 +378,12 @@ final class AppModel: ObservableObject {
         future = []
     }
 
-    /// The folder's name as shown: volumes by their own names.
-    var title: String { location == .trash ? "Trash" : name(of: path) }
+    /// Like Finder, the window says where you are: the phone, then the folder.
+    var title: String {
+        if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
+        let here = location == .trash ? "Trash" : name(of: path)
+        return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
+    }
 
     func name(of folder: String) -> String {
         if let v = volumes.first(where: { $0.rootPath == folder }) { return v.removable ? v.label : deviceName }
@@ -334,16 +404,22 @@ final class AppModel: ObservableObject {
         return out
     }
 
+    var volume: Andmac_V1_Volume? { volumes.first { path == $0.rootPath || path.hasPrefix($0.rootPath + "/") } }
+
     var statusText: String {
-        if location == .trash { return count(trashed.count, "item") }
-        var text = selectionCount > 0 ? "\(selectionCount) of \(count(entries.count, "item")) selected" : count(entries.count, "item")
-        if let v = volumes.first(where: { path == $0.rootPath || path.hasPrefix($0.rootPath + "/") }) {
-            text += ", \(ByteCountFormatter.string(fromByteCount: Int64(v.freeBytes), countStyle: .file)) available"
+        if location == .trash {
+            return trashSelection.isEmpty ? Format.count(trashed.count, "item")
+                : "\(trashSelection.count) of \(Format.count(trashed.count, "item")) selected"
         }
+        var text = selectionCount > 0 ? "\(selectionCount.formatted()) of \(Format.count(entries.count, "item")) selected"
+                                      : Format.count(entries.count, "item")
+        // A volume that reports no size says nothing about free space.
+        if let v = volume, v.totalBytes > 0 { text += ", \(Format.bytes(v.freeBytes)) available" }
         return text
     }
 
-    private func count(_ n: Int, _ noun: String) -> String { "\(n.formatted()) \(noun)\(n == 1 ? "" : "s")" }
+    /// Bytes per second over everything being copied right now.
+    var transferSpeed: Double { transfers.filter { $0.state == .running }.reduce(0) { $0 + $1.speed } }
 
     // MARK: Search and sort
 
@@ -358,6 +434,7 @@ final class AppModel: ObservableObject {
     private func present() {
         var list = showHidden ? all : all.filter { !$0.name.hasPrefix(".") }
         if !search.isEmpty { list = list.filter { $0.name.localizedStandardContains(search) } }
+        if let kind = filter.kind { list = list.filter { $0.kind == kind } }
         list.sort { a, b in
             let folders = (a.kind == .directory, b.kind == .directory)
             if folders.0 != folders.1 { return folders.0 }        // folders stay on top
@@ -449,9 +526,9 @@ final class AppModel: ObservableObject {
             let gone = Set(done.map(\.id))
             if folder == path { show(all.filter { !gone.contains($0.id) }) }
             undoable = done.map(\.trashID)
-            notice = done.isEmpty ? "" : "Moved \(count(done.count, "file")) to Trash"
+            notice = done.isEmpty ? "" : "Moved \(Format.count(done.count, "file")) to Trash"
             if let failed = results.first(where: { !$0.error.isEmpty }) {
-                error = "Couldn’t delete \(count(results.count - done.count, "file")): \(failed.error)"
+                error = "Couldn’t delete \(Format.count(results.count - done.count, "file")): \(failed.error)"
             }
             return done.map(\.trashID)
         } catch {
@@ -472,7 +549,7 @@ final class AppModel: ObservableObject {
             let results = try await conn.client.restore(trashIds)
             undoable.removeAll { trashIds.contains($0) }
             let done = results.filter { $0.error.isEmpty }.count
-            notice = "Put back \(count(done, "file"))"
+            notice = "Put back \(Format.count(done, "file"))"
             if let failed = results.first(where: { !$0.error.isEmpty }) { error = "Couldn’t put it back: \(failed.error)" }
             if location == .trash { trashed = try await conn.client.trashList() }
             refresh()
@@ -489,6 +566,8 @@ final class AppModel: ObservableObject {
         record(leavingFor: .trash, remember)
         location = .trash
         selectionCount = 0
+        trashSelection = []
+        notice = ""; undoable = []; error = nil
         Task {
             do { trashed = try await conn.client.trashList() } catch { self.error = Plain.message(error) }
         }
@@ -510,6 +589,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Errors are read out, and leave by themselves while browsing (the welcome screen keeps its own).
+    private func announceError() {
+        errorTask?.cancel()
+        guard let error else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: error, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        guard state == .connected else { return }
+        errorTask = Task {
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if !Task.isCancelled { self.error = nil }
+        }
+    }
+
     private func dismissNoticeLater() {
         noticeTask?.cancel()
         guard !notice.isEmpty else { return }
@@ -520,7 +612,12 @@ final class AppModel: ObservableObject {
     }
 
     private func apply(_ list: [Transfer]) {
-        if list != transfers { transfers = list }
+        if list != transfers {
+            transfers = list
+            let copied = Set(list.filter { !$0.isUpload && $0.state == .done && FileManager.default.fileExists(atPath: $0.destination) }
+                .map(\.fileId))
+            if copied != onMac { onMac = copied; onMarks?() }
+        }
         let uploaded = list.filter { $0.isUpload && $0.state == .done && !seenUploads.contains($0.id) }
         seenUploads.formUnion(uploaded.map(\.id))
         if state == .connected, uploaded.contains(where: { $0.fileId == path }) { refresh() }
@@ -551,6 +648,7 @@ final class AppModel: ObservableObject {
     func open(_ newPath: String, remember: Bool = true) {
         guard let conn, let loader else { return }
         record(leavingFor: .folder(newPath), remember)
+        error = nil
         if newPath == path && !all.isEmpty {
             // Already listed (possibly behind Trash): keep the scroll position and selection.
             if location == .trash { location = .folder(newPath); refresh() }
@@ -562,8 +660,10 @@ final class AppModel: ObservableObject {
         path = newPath
         location = .folder(newPath)
         search = ""
+        filter = .all
         selectionCount = 0
         notice = ""; undoable = []
+        slow = false
         all = []; entries = []
         images.removeAll()
         failed = []
@@ -572,6 +672,11 @@ final class AppModel: ObservableObject {
         peakImageBytes = 0
         listingRevision += 1
         loading = true
+        let revision = listingRevision
+        Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if loading, revision == listingRevision { slow = true }
+        }
         listStart = Date()
         // The phone sorts the same way, so its early first page is the right first screen.
         let key: Andmac_V1_SortKey = sort == .name ? .name : sort == .modified ? .modified : sort == .size ? .size : .kind
@@ -602,6 +707,7 @@ final class AppModel: ObservableObject {
             }
             if Task.isCancelled { return }
             self.loading = false
+            self.slow = false
             self.entriesRevision += 1
             self.listSeconds = Date().timeIntervalSince(self.listStart)
             // Folder warm-up (003): after visible cells are requested, fetch the rest at low priority.

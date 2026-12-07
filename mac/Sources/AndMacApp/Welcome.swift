@@ -16,38 +16,45 @@ struct WelcomeView: View {
     @StateObject private var ui = Toggles()
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            if let phone = model.pairedDevices.first, !ui.adding {
-                looking(for: phone)
-            } else {
-                AddPhone(cancel: model.pairedDevices.isEmpty ? nil : { ui.adding = false })
-            }
-            Spacer()
+        if let phone = model.pairedDevices.first, !ui.adding {
+            looking(for: phone)
+        } else {
+            AddPhone(cancel: model.pairedDevices.isEmpty ? nil : { ui.adding = false })
         }
-        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("and-mac")
     }
 
-    @ViewBuilder private func looking(for phone: PairedDevice) -> some View {
-        Image(systemName: "iphone.gen3").font(.system(size: 64)).foregroundStyle(.tint)
-        if model.state == .connecting && model.error == nil {
-            Text("Connecting to \(phone.name)…").font(.title2.bold())
-            ProgressView().controlSize(.small)
-        } else {
-            Text("Looking for \(phone.name)…").font(.title2.bold())
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Open and-mac on your phone and switch it on", systemImage: "power")
-                Label("Use the same Wi-Fi on both, or plug in a cable", systemImage: "wifi")
-            }.foregroundStyle(.secondary)
-            if let e = model.error { Text(e).font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center) }
-            Text("This connects by itself as soon as the phone is found.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("Try Now") { model.connect(phone) }.keyboardShortcut(.defaultAction).disabled(model.state == .connecting)
-                Button("Add a Different Phone") { ui.adding = true }
-                Button("Forget This Phone…") { model.forget(phone) }
+    private func looking(for phone: PairedDevice) -> some View {
+        let connecting = model.state == .connecting
+        let away = model.stayDisconnected && !connecting
+        return StateView(
+            symbol: Symbol.phone,
+            title: away ? "Disconnected from \(phone.name)"
+                : connecting && model.error == nil ? "Connecting to \(phone.name)…" : "Looking for \(phone.name)…",
+            message: away ? "Your files stay on the phone."
+                : "Turn on the companion app on your phone. Use the same Wi-Fi on both, or plug in a cable.",
+            busy: !away
+        ) {
+            VStack(spacing: Space.m) {
+                if let e = model.error { ErrorLine(text: e) }
+                HStack(spacing: Space.s) {
+                    Button("Add Another Phone…") { ui.adding = true }.secondaryButton()
+                    Button(away ? "Connect" : "Try Now") { model.connect(phone) }.primaryButton().disabled(connecting)
+                }
+                Button("Forget This Phone…") { model.forget(phone) }.inlineButton()
             }
         }
+    }
+}
+
+private struct ErrorLine: View {
+    let text: String
+    var body: some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+        }
+        .font(.callout)
     }
 }
 
@@ -57,47 +64,66 @@ private struct AddPhone: View {
     @StateObject private var ui = Toggles()
 
     var body: some View {
-        Text("Add your Android phone").font(.title.bold())
-        VStack(alignment: .leading, spacing: 12) {
-            step(1, "Open **and-mac** on your phone and switch it on.")
-            step(2, "Tap **Connect a Mac**. A square code appears.")
-            step(3, "Click **Scan Code** here and show the phone to this Mac’s camera.")
-        }
-        if ui.scanning {
-            CodeScanner { text in
-                guard text.hasPrefix("andmac://") else { return }
-                ui.scanning = false
-                model.payloadText = text
-                model.pair()
+        VStack(spacing: Space.l) {
+            if !ui.scanning {
+                Image(systemName: Symbol.phone)
+                    .font(.system(size: Metric.stateSymbol, weight: .light)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
-            .frame(width: 360, height: 270).clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        if model.state == .connecting {
-            ProgressView("Adding your phone…").controlSize(.small)
-        } else {
-            HStack {
-                Button(ui.scanning ? "Stop Camera" : "Scan Code") { ui.scanning.toggle() }
-                    .controlSize(.large).buttonStyle(.borderedProminent)
-                if let cancel { Button("Cancel", action: cancel).controlSize(.large) }
+            Text("Add Your Android Phone").font(.title.weight(.semibold))
+            VStack(alignment: .leading, spacing: Space.s) {
+                step(1, "Open the companion app on your phone and turn it on.")
+                step(2, "Tap **Connect a Mac**. A square code appears.")
+                step(3, "Click **Scan Code** and show the phone to this Mac’s camera.")
+            }
+            if ui.scanning {
+                CodeScanner { text in
+                    guard text.hasPrefix("andmac://") else { return }
+                    ui.scanning = false
+                    model.payloadText = text
+                    model.pair()
+                }
+                .frame(width: 320, height: 240).clipShape(RoundedRectangle(cornerRadius: Radius.large))
+                .accessibilityLabel("Camera view for scanning the code")
+            }
+            if model.state == .connecting {
+                ProgressView("Adding your phone…").controlSize(.small)
+            } else {
+                HStack(spacing: Space.s) {
+                    if let cancel { Button("Cancel", action: cancel).secondaryButton().keyboardShortcut(.cancelAction) }
+                    if ui.scanning { Button("Stop Camera") { ui.scanning = false }.secondaryButton() }
+                    else { Button("Scan Code") { ui.scanning = true }.primaryButton() }
+                }
+            }
+            if let e = model.error { ErrorLine(text: e) }
+            VStack(spacing: Space.s) {
+                Button(ui.pasting ? "Hide" : "No camera? Paste the code instead") { ui.pasting.toggle() }.inlineButton()
+                if ui.pasting {
+                    HStack(spacing: Space.s) {
+                        TextField("On the phone, tap Copy code", text: $model.payloadText)
+                            .textFieldStyle(.roundedBorder).onSubmit { model.pair() }
+                        Button("Paste") { model.payloadText = NSPasteboard.general.string(forType: .string) ?? model.payloadText }
+                            .smallButton()
+                        Button("Add") { model.pair() }.smallButton()
+                            .disabled(model.payloadText.isEmpty || model.state == .connecting)
+                    }
+                }
             }
         }
-        if let e = model.error { Text(e).foregroundStyle(.orange).multilineTextAlignment(.center) }
-        DisclosureGroup("No camera? Paste the code instead", isExpanded: $ui.pasting) {
-            HStack {
-                TextField("On the phone, tap Copy code, then paste it here", text: $model.payloadText)
-                    .textFieldStyle(.roundedBorder)
-                Button("Paste") { model.payloadText = NSPasteboard.general.string(forType: .string) ?? model.payloadText }
-                Button("Add") { model.pair() }.disabled(model.payloadText.isEmpty || model.state == .connecting)
-            }.padding(.top, 6)
-        }.frame(maxWidth: 460).font(.callout)
+        .frame(maxWidth: Metric.textColumn + Space.xxl)
+        .padding(Space.xxl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(Motion.standard, value: ui.scanning)
+        .animation(Motion.standard, value: ui.pasting)
     }
 
     private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(spacing: 10) {
-            Text("\(n)").font(.callout.bold()).frame(width: 24, height: 24)
-                .background(Circle().fill(Color.accentColor)).foregroundStyle(.white)
-            Text(text)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "\(n).circle.fill").imageScale(.large).foregroundStyle(.tint)
+                .accessibilityLabel("Step \(n)")
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -128,7 +154,7 @@ struct CodeScanner: NSViewRepresentable {
             self.found = found
             super.init(frame: .zero)
             wantsLayer = true
-            layer?.backgroundColor = NSColor.black.cgColor
+            layer?.backgroundColor = NSColor.black.cgColor   // behind live camera video
             message.alignment = .center
             message.textColor = .white
             addSubview(message)

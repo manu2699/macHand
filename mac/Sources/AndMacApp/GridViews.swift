@@ -1,0 +1,244 @@
+import AppKit
+import IOSurface
+import AndMacCore
+
+/// Keys the file views handle themselves, on top of AppKit's own arrow-key selection.
+enum FileKey {
+    case space, open, trash
+
+    init?(_ event: NSEvent) {
+        switch event.keyCode {
+        case 49: self = .space
+        case 36, 76: self = .open
+        case 51 where event.modifierFlags.contains(.command): self = .trash      // ⌘⌫, as in Finder
+        default: return nil
+        }
+    }
+}
+
+/// The collection view of the icon and gallery views.
+final class GridView: NSCollectionView {
+    var onKey: ((FileKey) -> Bool)?
+    /// Type-to-select: the letters typed so far.
+    var onType: ((String) -> Void)?
+    var menuForItem: ((IndexPath?) -> NSMenu?)?
+    var onDragEnd: (() -> Void)?
+    private var typed = ""
+    private var typedAt: TimeInterval = 0
+    private var observers: [NSObjectProtocol] = []
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuForItem?(indexPathForItem(at: convert(event.locationInWindow, from: nil)))
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let key = FileKey(event), onKey?(key) == true { return }
+        if event.modifierFlags.intersection([.command, .control]).isEmpty, let text = event.characters,
+           let first = text.unicodeScalars.first, CharacterSet.alphanumerics.union(.punctuationCharacters).contains(first) {
+            typed = event.timestamp - typedAt < 1 ? typed + text : text
+            typedAt = event.timestamp
+            onType?(typed)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    // Selection is accent-coloured only while this view has the keyboard, as in Finder.
+    var isEmphasized: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+
+    func redrawSelection() { visibleItems().forEach { ($0 as? ThumbItem)?.redraw() } }
+
+    override func becomeFirstResponder() -> Bool {
+        defer { DispatchQueue.main.async { self.redrawSelection() } }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        defer { DispatchQueue.main.async { self.redrawSelection() } }
+        return super.resignFirstResponder()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.redrawSelection() }
+            }
+        }
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragEnd?() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { super.draggingEnded(sender); onDragEnd?() }
+}
+
+/// Finder's accent ring around a folder that files are being dragged into.
+final class DropRing: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: Space.xxs, dy: Space.xxs), xRadius: Radius.medium, yRadius: Radius.medium)
+        path.lineWidth = 3
+        NSColor.controlAccentColor.setStroke()
+        path.stroke()
+    }
+}
+
+/// One cell: aspect-correct placeholder from listing metadata, then the thumbnail in the same rectangle.
+/// Small cells (the gallery's filmstrip) show the picture only.
+final class ThumbItem: NSCollectionViewItem {
+    static let reuseId = NSUserInterfaceItemIdentifier("thumb")
+    private(set) var entryId = ""
+    private var cell: CellView { view as! CellView }
+
+    override func loadView() { view = CellView(frame: NSRect(origin: .zero, size: Metric.gridCell)) }
+
+    func show(_ e: FileEntry, image: IOSurface?, failed: Bool, onMac: Bool) {
+        entryId = e.id
+        cell.name = e.name
+        cell.toolTip = e.name
+        cell.fallback = FileIcon.image(for: e)
+        cell.hasThumb = !e.thumbVersion.isEmpty
+        cell.aspect = ThumbImage.aspect(of: e)
+        cell.setAccessibilityLabel("\(e.name), \(FileIcon.kind(of: e))")
+        mark(onMac)
+        update(image: image, failed: failed)
+    }
+
+    func update(image: IOSurface?, failed: Bool) { cell.set(image: image, failed: failed) }
+    func mark(_ onMac: Bool) { cell.badge.isHidden = !onMac }
+    func redraw() { cell.restyle() }
+
+    override var isSelected: Bool { didSet { cell.selected = isSelected } }
+    override var highlightState: NSCollectionViewItem.HighlightState {
+        didSet { cell.selected = highlightState == .forSelection || (highlightState != .forDeselection && isSelected) }
+    }
+
+    /// Finder's icon view: picture or file icon, name underneath (two lines, middle truncated), a grey
+    /// plate behind a selected icon and an accent pill behind its name.
+    final class CellView: NSView {
+        private let label = NSTextField(wrappingLabelWithString: "")
+        /// The decoded bitmap goes straight into a layer: no second copy inside AppKit or Core Animation.
+        private let picture = NSView()
+        private var hasImage = false
+        private let icon = NSImageView()
+        /// "A copy of this file is on this Mac."
+        let badge = NSImageView()
+        var fallback: NSImage?
+        var aspect: CGFloat = 1
+        var hasThumb = false
+        var name = "" { didSet { if name != oldValue { fittedFor = 0; needsLayout = true } } }
+        private var fittedFor: CGFloat = 0
+        var selected = false { didSet { restyle() } }
+
+        override var isFlipped: Bool { true }
+        private var compact: Bool { bounds.height < Metric.gridCell.height }
+        private var emphasized: Bool { (superview as? GridView)?.isEmphasized ?? false }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            picture.wantsLayer = true
+            picture.layer?.contentsGravity = .resizeAspect
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            label.font = Fonts.label
+            label.alignment = .center
+            label.isSelectable = false
+            label.maximumNumberOfLines = 2
+            label.cell?.truncatesLastVisibleLine = true
+            badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "On this Mac")?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
+                    .applying(.init(paletteColors: [.alternateSelectedControlTextColor, .controlAccentColor])))
+            badge.toolTip = "A copy of this file is on this Mac"
+            badge.isHidden = true
+            for v in [picture, icon, label, badge] as [NSView] { addSubview(v) }
+            setAccessibilityElement(true)
+            setAccessibilityRole(.image)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        private var box: NSRect {
+            if compact { return bounds.insetBy(dx: Space.xxs, dy: Space.xxs) }
+            return NSRect(x: (bounds.width - Metric.gridIcon) / 2, y: Space.xs, width: Metric.gridIcon, height: Metric.gridIcon)
+        }
+
+        func set(image: IOSurface?, failed: Bool) {
+            picture.layer?.contents = image
+            hasImage = image != nil
+            let showIcon = image == nil && (!hasThumb || failed)
+            icon.isHidden = !showIcon
+            icon.image = showIcon ? fallback : nil
+            needsDisplay = true
+        }
+
+        func restyle() {
+            label.textColor = selected && emphasized ? .alternateSelectedControlTextColor : .labelColor
+            needsDisplay = true
+        }
+
+        override func layout() {
+            super.layout()
+            let inner = box.insetBy(dx: Space.xs, dy: Space.xs)
+            picture.frame = inner
+            icon.frame = compact ? inner.insetBy(dx: Space.xs, dy: Space.xs) : box.insetBy(dx: Space.l, dy: Space.l)
+            badge.frame = NSRect(x: box.maxX - 18, y: box.maxY - 18, width: 16, height: 16)
+            label.isHidden = compact
+            label.frame = NSRect(x: 0, y: box.maxY + Space.xs, width: bounds.width, height: 32)
+            if !compact, fittedFor != label.frame.width {
+                fittedFor = label.frame.width
+                label.stringValue = Self.fit(name, width: label.frame.width - Space.xs)
+            }
+            needsDisplay = true
+        }
+
+        /// Two lines at most, losing characters from the middle so the start and the extension stay.
+        static func fit(_ name: String, width: CGFloat) -> String {
+            let attributes: [NSAttributedString.Key: Any] = [.font: Fonts.label]
+            let line = ("Ag" as NSString).size(withAttributes: attributes).height
+            func fits(_ s: String) -> Bool {
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = .byWordWrapping
+                let r = (s as NSString).boundingRect(with: NSSize(width: width - Space.xs, height: 1000), options: [.usesLineFragmentOrigin],
+                                                     attributes: attributes.merging([.paragraphStyle: style]) { a, _ in a })
+                return r.height <= line * 2.5 && r.width <= width
+            }
+            if fits(name) { return name }
+            let c = Array(name)
+            var low = 4, high = c.count - 1
+            while low < high {
+                let keep = (low + high + 1) / 2
+                let tail = max(keep / 2, 2)
+                if fits(String(c.prefix(keep - tail)) + "…" + String(c.suffix(tail))) { low = keep } else { high = keep - 1 }
+            }
+            let tail = max(low / 2, 2)
+            return String(c.prefix(low - tail)) + "…" + String(c.suffix(tail))
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            if selected {
+                let plate = NSBezierPath(roundedRect: box, xRadius: Radius.medium, yRadius: Radius.medium)
+                NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+                plate.fill()
+                if compact || Contrast.increased {
+                    (emphasized ? NSColor.controlAccentColor : .secondaryLabelColor).setStroke()
+                    plate.lineWidth = 2
+                    plate.stroke()
+                }
+                if !compact {
+                    let text = label.attributedStringValue.boundingRect(
+                        with: NSSize(width: label.frame.width - Space.xs, height: 32), options: [.usesLineFragmentOrigin])
+                    let width = min(label.frame.width, ceil(text.width) + 12)
+                    let pill = NSRect(x: bounds.midX - width / 2, y: label.frame.minY - 1,
+                                      width: width, height: text.height > 20 ? 32 : 17)
+                    (emphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor).setFill()
+                    NSBezierPath(roundedRect: pill, xRadius: Radius.small, yRadius: Radius.small).fill()
+                }
+            }
+            guard !hasImage, icon.isHidden else { return }
+            var r = box.insetBy(dx: Space.xs, dy: Space.xs)
+            let side = r.width
+            if aspect > 1 { r.size.height = side / aspect; r.origin.y += (side - r.height) / 2 }
+            else { r.size.width = side * aspect; r.origin.x += (side - r.width) / 2 }
+            (Contrast.increased ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setFill()
+            NSBezierPath(roundedRect: r, xRadius: Radius.small, yRadius: Radius.small).fill()
+        }
+    }
+}

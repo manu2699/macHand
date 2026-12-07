@@ -12,14 +12,8 @@ struct ThumbGrid: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeNSView(context: Context) -> NSView {
-        let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = ThumbItem.size
-        layout.minimumInteritemSpacing = 10
-        layout.minimumLineSpacing = 12
-        layout.sectionInset = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-
         let grid = GridView()
-        grid.collectionViewLayout = layout
+        grid.collectionViewLayout = ThumbGrid.iconLayout()
         grid.register(ThumbItem.self, forItemWithIdentifier: ThumbItem.reuseId)
         grid.dataSource = context.coordinator
         grid.prefetchDataSource = context.coordinator
@@ -35,8 +29,8 @@ struct ThumbGrid: NSViewRepresentable {
 
         let scroll = NSScrollView()
         scroll.documentView = grid
-        scroll.hasVerticalScroller = true
         scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.contentView.postsFrameChangedNotifications = true
         let table = FileTable()
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
@@ -48,14 +42,30 @@ struct ThumbGrid: NSViewRepresentable {
         tableScroll.documentView = table
         tableScroll.hasVerticalScroller = true
         tableScroll.contentView.postsBoundsChangedNotifications = true
+        tableScroll.contentView.postsFrameChangedNotifications = true
 
-        let container = NSView()
-        for v in [scroll, tableScroll] as [NSView] {
-            v.autoresizingMask = [.width, .height]
-            container.addSubview(v)
-        }
-        context.coordinator.attach(grid: grid, scroll: scroll, table: table, tableScroll: tableScroll)
+        let container = BrowserContainer(scroll: scroll, tableScroll: tableScroll)
+        context.coordinator.attach(grid: grid, scroll: scroll, table: table, tableScroll: tableScroll, container: container)
         return container
+    }
+
+    static func iconLayout() -> NSCollectionViewFlowLayout {
+        let layout = NSCollectionViewFlowLayout()
+        layout.itemSize = Metric.gridCell
+        layout.minimumInteritemSpacing = Space.m
+        layout.minimumLineSpacing = Space.m
+        layout.sectionInset = NSEdgeInsets(top: Space.l, left: Space.l, bottom: Space.l, right: Space.l)
+        return layout
+    }
+
+    static func filmLayout() -> NSCollectionViewFlowLayout {
+        let layout = NSCollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = Metric.filmCell
+        layout.minimumInteritemSpacing = Space.xs
+        layout.minimumLineSpacing = Space.xs
+        layout.sectionInset = NSEdgeInsets(top: Space.s, left: Space.s, bottom: Space.s, right: Space.s)
+        return layout
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
@@ -84,10 +94,21 @@ struct ThumbGrid: NSViewRepresentable {
         private var pending = false
         private var bench: GridBench?
         let overlay = PreviewOverlay(frame: .zero)
+        private weak var container: BrowserContainer?
+        private var sharing: Task<Void, Never>?
 
         init(model: AppModel) { self.model = model }
 
-        func attach(grid: GridView, scroll: NSScrollView, table: FileTable, tableScroll: NSScrollView) {
+        func attach(grid: GridView, scroll: NSScrollView, table: FileTable, tableScroll: NSScrollView, container: BrowserContainer) {
+            self.container = container
+            grid.onType = { [weak self] text in self?.typeSelect(text) }
+            grid.onDragEnd = { [weak container] in container?.ring.isHidden = true }
+            table.onDragEnd = grid.onDragEnd
+            table.isOnMac = { [weak self] id in self?.model.onMac.contains(id) ?? false }
+            model.share = { [weak self] in self?.share() }
+            model.onMarks = { [weak self] in self?.refreshMarks() }
+            NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
+                                                   name: NSView.frameDidChangeNotification, object: tableScroll.contentView)
             self.grid = grid; self.scroll = scroll
             self.table = table; self.tableScroll = tableScroll
             grid.onKey = { [weak self] key in self?.handle(key) ?? false }
@@ -133,14 +154,50 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func show(_ new: AppModel.ViewMode) {
-            guard new != mode else { return }
+            guard new != mode, let grid, let scroll else { return }
             let keep = Set(selected.map(\.id))
+            let previous = mode
             mode = new
-            scroll?.isHidden = new != .icons
+            if new == .gallery || previous == .gallery {
+                grid.collectionViewLayout = new == .gallery ? ThumbGrid.filmLayout() : ThumbGrid.iconLayout()
+            }
+            scroll.hasVerticalScroller = new == .icons
+            scroll.hasHorizontalScroller = new == .gallery
+            scroll.isHidden = new == .list
             tableScroll?.isHidden = new != .list
+            container?.mode = new
             reload()
             select(keep)
+            galleryFollows()
             scheduleViewport()
+            // The new view takes the keyboard, so arrows and Space work at once.
+            if previous != nil { DispatchQueue.main.async { [weak self] in self?.focus() } }
+        }
+
+        /// The gallery always shows something: the selection, or else the first file.
+        private func galleryFollows() {
+            guard mode == .gallery, let gallery = container?.gallery else { container?.gallery.show(nil, context: nil, placeholder: nil); return }
+            if selectedIndices.isEmpty, let first = items.first(where: { $0.kind != .directory }) ?? items.first {
+                select([first.id])
+                return
+            }
+            let e = firstSelected
+            gallery.show(e, context: model.previewContext, placeholder: e.flatMap { model.image(for: $0.id) })
+        }
+
+        private func typeSelect(_ text: String) {
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .anchored]
+            guard let e = items.first(where: { $0.name.range(of: text, options: options) != nil }) else { return }
+            reveal(e)
+        }
+
+        func tableView(_ tableView: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? {
+            row < items.count && column?.identifier.rawValue == AppModel.Sort.name.rawValue ? items[row].name : nil
+        }
+
+        private func refreshMarks() {
+            table?.refreshMarks()
+            for case let item as ThumbItem in grid?.visibleItems() ?? [] { item.mark(model.onMac.contains(item.entryId)) }
         }
 
         /// Both, always: AppKit may lay out the hidden view too, and it must not remember an older listing.
@@ -166,12 +223,18 @@ struct ThumbGrid: NSViewRepresentable {
             shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
             shownRevision = model.listingRevision
-            if newFolder { overlay.close() }
+            if newFolder { overlay.close(); container?.gallery.show(nil, context: nil, placeholder: nil) }
             let keep = newFolder ? [] : Set(selected.map(\.id))   // later pages, sort and search keep the selection
             items = model.entries
             prefetched = []
             reload()
-            if newFolder { grid.scroll(.zero); table?.scroll(.zero); lastOffset = 0 }
+            if newFolder {
+                grid.scroll(.zero); table?.scroll(.zero); lastOffset = 0
+                // Take the keyboard only if nothing has it (the sidebar keeps it while arrowing through places).
+                DispatchQueue.main.async { [weak self] in
+                    if let window = self?.grid?.window, window.firstResponder === window { self?.focus() }
+                }
+            }
             select(keep)
             // The files can change under an open preview (delete, undo): keep its file highlighted.
             if let e = overlay.current { reveal(e) }
@@ -190,6 +253,7 @@ struct ThumbGrid: NSViewRepresentable {
                 guard let self else { return }
                 let n = self.selectedIndices.count
                 if self.model.selectionCount != n { self.model.selectionCount = n }
+                if self.mode == .gallery { self.galleryFollows() }
             }
         }
 
@@ -241,7 +305,7 @@ struct ThumbGrid: NSViewRepresentable {
             let item = collectionView.makeItem(withIdentifier: ThumbItem.reuseId, for: indexPath) as! ThumbItem
             guard indexPath.item < items.count else { return item }
             let e = items[indexPath.item]
-            item.show(e, image: model.image(for: e.id), failed: model.thumbFailed(e.id))
+            item.show(e, image: model.image(for: e.id), failed: model.thumbFailed(e.id), onMac: model.onMac.contains(e.id))
             return item
         }
 
@@ -331,13 +395,16 @@ struct ThumbGrid: NSViewRepresentable {
         func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
                             proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                             dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-            draggingInfo.draggingSource as? NSCollectionView === collectionView ? [] : .copy
+            let ours = draggingInfo.draggingSource as? NSCollectionView === collectionView
+            container?.ring.isHidden = ours
+            return ours ? [] : .copy
         }
 
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                             indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool { accept(draggingInfo) }
 
         private func accept(_ info: NSDraggingInfo) -> Bool {
+            container?.ring.isHidden = true
             let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                            options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             guard !urls.isEmpty else { return false }
@@ -345,28 +412,60 @@ struct ThumbGrid: NSViewRepresentable {
             return true
         }
 
-        /// Right-click: on an item, what can be done with it; on empty space, with the folder.
+        /// Right-click, in Finder's order and wording. On an item: what can be done with it; on empty space,
+        /// with the folder.
         private func menu(at index: Int?) -> NSMenu {
             let menu = NSMenu()
-            func add(_ title: String, _ symbol: String, _ action: Selector) {
+            func add(_ title: String, _ symbol: String, _ action: Selector, to target: NSMenu? = nil) {
                 let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
                 item.target = self
                 item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-                menu.addItem(item)
+                (target ?? menu).addItem(item)
+            }
+            func submenu(_ title: String, _ symbol: String, _ entries: [(String, Bool, Any)], _ action: Selector) {
+                let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                parent.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                parent.submenu = NSMenu()
+                for (name, on, value) in entries {
+                    let item = NSMenuItem(title: name, action: action, keyEquivalent: "")
+                    item.target = self
+                    item.state = on ? .on : .off
+                    item.representedObject = value
+                    parent.submenu?.addItem(item)
+                }
+                menu.addItem(parent)
             }
             guard let index, index >= 0, index < items.count else {
                 add("Add Files from Mac…", "plus", #selector(addClicked))
+                menu.addItem(.separator())
+                add("Get Info", "info.circle", #selector(folderInfoClicked))
+                menu.addItem(.separator())
+                submenu("View", "square.grid.2x2", [("as Icons", mode == .icons, AppModel.ViewMode.icons),
+                                                    ("as List", mode == .list, AppModel.ViewMode.list),
+                                                    ("as Gallery", mode == .gallery, AppModel.ViewMode.gallery)],
+                        #selector(viewChosen(_:)))
+                submenu("Sort By", "arrow.up.arrow.down", AppModel.Sort.allCases.map { ($0.rawValue, model.sort == $0, $0) },
+                        #selector(sortChosen(_:)))
+                menu.addItem(.separator())
                 add("Refresh", "arrow.clockwise", #selector(refreshClicked))
                 return menu
             }
             if !selectedIndices.contains(index) { select([items[index].id]) }
+            let chosen = selected.isEmpty ? [items[index]] : selected
+            let files = chosen.filter { $0.kind != .directory }
+            let subject = chosen.count == 1 ? "“\(chosen[0].name)”" : "\(chosen.count) Items"
             add("Open", "arrow.up.forward.square", #selector(openClicked))
-            if items[index].kind != .directory {
-                add("Quick Look", "eye", #selector(lookClicked))
-                menu.addItem(.separator())
-                add("Save to Mac…", "square.and.arrow.down", #selector(copyClicked))
+            if !files.isEmpty {
                 menu.addItem(.separator())
                 add("Move to Trash", "trash", #selector(trashClicked))
+            }
+            menu.addItem(.separator())
+            add("Get Info", "info.circle", #selector(infoClicked))
+            if !files.isEmpty {
+                add("Quick Look \(subject)", "eye", #selector(lookClicked))
+                menu.addItem(.separator())
+                add("Save to Mac…", "square.and.arrow.down", #selector(copyClicked))
+                add("Share…", "square.and.arrow.up", #selector(shareClicked))
             }
             return menu
         }
@@ -377,10 +476,45 @@ struct ThumbGrid: NSViewRepresentable {
         @objc private func refreshClicked() { model.refresh() }
         @objc private func copyClicked() { model.copyToFolder(selected) }
         @objc private func trashClicked() { model.moveToTrash(selected) }
+        @objc private func shareClicked() { share() }
+        @objc private func infoClicked() { model.getInfo() }
+        @objc private func folderInfoClicked() { select([]); model.getInfo() }
+        @objc private func viewChosen(_ item: NSMenuItem) { if let m = item.representedObject as? AppModel.ViewMode { model.viewMode = m } }
+        @objc private func sortChosen(_ item: NSMenuItem) {
+            if let s = item.representedObject as? AppModel.Sort { model.sort(by: s, ascending: s == .name || s == .kind) }
+        }
+
+        /// macOS shares files, so the selected ones are brought over first; the picker opens beside them.
+        private func share() {
+            guard let context = model.previewContext, let index = selectedIndices.first else { return }
+            let files = selected.filter { $0.kind != .directory }
+            guard !files.isEmpty else { return }
+            sharing?.cancel()
+            model.undoable = []
+            model.notice = "Getting \(Format.count(files.count, "file")) ready to share…"
+            sharing = Task { [weak self] in
+                do {
+                    var urls: [URL] = []
+                    for e in files { urls.append(try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)) }
+                    guard let self, !Task.isCancelled else { return }
+                    self.model.notice = ""
+                    var anchor: NSView?
+                    var rect = NSRect.zero
+                    if self.mode == .list, let table = self.table {
+                        anchor = table; rect = table.rect(ofRow: index)
+                    } else if let grid = self.grid, let frame = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame {
+                        anchor = grid; rect = frame
+                    }
+                    if let anchor { NSSharingServicePicker(items: urls).show(relativeTo: rect, of: anchor, preferredEdge: .maxY) }
+                } catch {
+                    if !Task.isCancelled { self?.model.notice = ""; self?.model.error = Plain.message(error) }
+                }
+            }
+        }
 
         private var firstSelected: FileEntry? { selectedIndices.first.map { items[$0] } }
 
-        private func handle(_ key: GridView.Key) -> Bool {
+        private func handle(_ key: FileKey) -> Bool {
             guard let e = firstSelected else { return false }
             switch key {
             case .space: if e.kind != .directory { preview(e) }
@@ -394,7 +528,10 @@ struct ThumbGrid: NSViewRepresentable {
             guard let i = items.firstIndex(where: { $0.id == e.id }) else { return }
             if !keepingSelection { select([e.id]) }
             if mode == .list { table?.scrollRowToVisible(i) }
-            else { grid?.scrollToItems(at: [IndexPath(item: i, section: 0)], scrollPosition: .nearestHorizontalEdge) }
+            else {
+                grid?.scrollToItems(at: [IndexPath(item: i, section: 0)],
+                                    scrollPosition: mode == .gallery ? .centeredHorizontally : .nearestHorizontalEdge)
+            }
         }
 
         /// Dev driver: select by name, or open the context menu of the selection.
@@ -419,123 +556,3 @@ struct ThumbGrid: NSViewRepresentable {
     }
 }
 
-/// The collection view, with Quick Look's keys on top of its own arrow-key selection.
-final class GridView: NSCollectionView {
-    enum Key { case space, open, trash }
-    var onKey: ((Key) -> Bool)?
-    var menuForItem: ((IndexPath?) -> NSMenu?)?
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        menuForItem?(indexPathForItem(at: convert(event.locationInWindow, from: nil)))
-    }
-
-    static func key(for event: NSEvent) -> Key? {
-        switch event.keyCode {
-        case 49: return .space
-        case 36, 76: return .open
-        case 51 where event.modifierFlags.contains(.command): return .trash      // ⌘⌫, as in Finder
-        default: return nil
-        }
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if let key = Self.key(for: event), onKey?(key) == true { return }
-        super.keyDown(with: event)
-    }
-}
-
-/// One cell: aspect-correct T0 placeholder from listing metadata, then the thumbnail in the same rectangle.
-final class ThumbItem: NSCollectionViewItem {
-    static let reuseId = NSUserInterfaceItemIdentifier("thumb")
-    private(set) var entryId = ""
-    private var cell: CellView { view as! CellView }
-
-    override func loadView() { view = CellView(frame: NSRect(origin: .zero, size: ThumbItem.size)) }
-
-    static let size = NSSize(width: 124, height: 152)
-
-    func show(_ e: FileEntry, image: IOSurface?, failed: Bool) {
-        entryId = e.id
-        cell.label.stringValue = e.name
-        cell.toolTip = e.name
-        cell.fallback = FileIcon.image(for: e)
-        cell.hasThumb = !e.thumbVersion.isEmpty
-        cell.aspect = ThumbImage.aspect(of: e)
-        update(image: image, failed: failed)
-    }
-
-    func update(image: IOSurface?, failed: Bool) { cell.set(image: image, failed: failed) }
-
-    override var isSelected: Bool { didSet { cell.selected = isSelected; cell.needsDisplay = true } }
-
-    /// Finder's icon view: picture or file icon, name underneath (two lines), grey plate behind a selected
-    /// icon and a blue pill behind its name.
-    final class CellView: NSView {
-        let label = NSTextField(wrappingLabelWithString: "")
-        /// The decoded bitmap goes straight into a layer: no second copy inside AppKit or Core Animation.
-        private let picture = NSView()
-        private var hasImage = false
-        private let icon = NSImageView()
-        var fallback: NSImage?
-        var aspect: CGFloat = 1
-        var hasThumb = false
-        var selected = false { didSet { label.textColor = selected ? .alternateSelectedControlTextColor : .labelColor } }
-
-        override var isFlipped: Bool { true }
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            picture.wantsLayer = true
-            picture.layer?.contentsGravity = .resizeAspect
-            icon.imageScaling = .scaleProportionallyUpOrDown
-            label.font = .systemFont(ofSize: 12)
-            label.alignment = .center
-            label.isSelectable = false
-            label.maximumNumberOfLines = 2
-            label.lineBreakMode = .byCharWrapping
-            label.cell?.truncatesLastVisibleLine = true
-            for v in [picture, icon, label] as [NSView] { addSubview(v) }
-        }
-        required init?(coder: NSCoder) { fatalError("not used") }
-
-        private var box: NSRect { NSRect(x: (bounds.width - 108) / 2, y: 4, width: 108, height: 108) }
-
-        func set(image: IOSurface?, failed: Bool) {
-            picture.layer?.contents = image
-            hasImage = image != nil
-            let showIcon = image == nil && (!hasThumb || failed)
-            icon.isHidden = !showIcon
-            icon.image = showIcon ? fallback : nil
-            needsDisplay = true
-        }
-
-        override func layout() {
-            super.layout()
-            picture.frame = box.insetBy(dx: 4, dy: 4)
-            icon.frame = box.insetBy(dx: 18, dy: 18)
-            label.frame = NSRect(x: 2, y: box.maxY + 4, width: bounds.width - 4, height: 32)
-            needsDisplay = true
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            if selected {
-                NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
-                NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
-                let text = label.attributedStringValue.boundingRect(
-                    with: NSSize(width: label.frame.width - 4, height: 32), options: [.usesLineFragmentOrigin])
-                let width = min(label.frame.width, ceil(text.width) + 10)
-                let pill = NSRect(x: bounds.midX - width / 2, y: label.frame.minY - 1,
-                                  width: width, height: text.height > 20 ? 32 : 17)
-                NSColor.selectedContentBackgroundColor.setFill()
-                NSBezierPath(roundedRect: pill, xRadius: 4, yRadius: 4).fill()
-            }
-            guard !hasImage, icon.isHidden else { return }
-            var r = box.insetBy(dx: 4, dy: 4)
-            let side = r.width
-            if aspect > 1 { r.size.height = side / aspect; r.origin.y += (side - r.height) / 2 }
-            else { r.size.width = side * aspect; r.origin.x += (side - r.width) / 2 }
-            NSColor.gray.withAlphaComponent(0.18).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
-        }
-    }
-}

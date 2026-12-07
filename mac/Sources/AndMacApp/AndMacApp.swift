@@ -9,47 +9,84 @@ struct AndMacApp: App {
         // Running as a bare SwiftPM executable (no app bundle): become a regular foreground app.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     var body: some Scene {
-        WindowGroup("and-mac") {
-            RootView().environmentObject(model).frame(minWidth: 820, minHeight: 520)
+        // One window: there is one phone and one selection.
+        Window("Phone", id: "main") {
+            RootView().environmentObject(model).frame(minWidth: 860, minHeight: 520)
                 .onAppear { DevDriver.start(model) }
         }
-        .defaultSize(width: 1040, height: 680)
+        .defaultSize(width: 1100, height: 720)
         .commands { Menus(model: model) }
     }
 }
 
-/// The menu bar, laid out like Finder's. (⌘⌫ stays with the file view, so it can't fire while typing a search.)
+/// The menu bar, laid out like Finder's.
 private struct Menus: Commands {
     @ObservedObject var model: AppModel
 
+    private var connected: Bool { model.state == .connected }
+    private var inTrash: Bool { model.location == .trash }
+    private var hasSelection: Bool { model.selectionCount > 0 && !inTrash }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Add Files to Phone…") { model.chooseUpload() }.keyboardShortcut("o")
-                .disabled(model.state != .connected || model.location == .trash)
-            Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s")
-                .disabled(model.selectionCount == 0)
+            Button("Open") { model.openSelection() }.keyboardShortcut("o").disabled(!hasSelection)
+            Button("Quick Look") { model.quickLook() }.keyboardShortcut("y").disabled(!hasSelection)
+            Button("Get Info") { model.getInfo() }.keyboardShortcut("i").disabled(!connected || inTrash)
             Divider()
-            Button("Open") { model.openSelection() }.disabled(model.selectionCount == 0)
-            Button("Quick Look") { model.quickLook() }.keyboardShortcut("y").disabled(model.selectionCount == 0)
-            Button("Move to Trash") { if !model.deleteInPreview() { model.moveToTrash(model.selection()) } }.disabled(model.selectionCount == 0)
+            Button("Add Files to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(!connected || inTrash)
+            Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
+            Button("Share…") { model.share() }.disabled(!hasSelection)
+            Divider()
+            // One shortcut, as in Finder: ⌘⌫ deletes, and in Trash puts back.
+            Button(inTrash ? "Put Back" : "Move to Trash") { commandDelete() }
+                .keyboardShortcut(.delete)
+                .disabled(inTrash ? model.trashSelection.isEmpty : !connected)
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Find") { model.focusSearch() }.keyboardShortcut("f").disabled(!connected || inTrash)
         }
         CommandGroup(before: .toolbar) {
-            Button("as Icons") { model.viewMode = .icons }.keyboardShortcut("1")
-            Button("as List") { model.viewMode = .list }.keyboardShortcut("2")
+            Group {
+                Toggle("as Icons", isOn: mode(.icons)).keyboardShortcut("1")
+                Toggle("as List", isOn: mode(.list)).keyboardShortcut("2")
+                Toggle("as Gallery", isOn: mode(.gallery)).keyboardShortcut("4")
+            }.disabled(!connected || inTrash)
+            Divider()
+            SortMenu(model: model).disabled(!connected || inTrash)
+            FilterMenu(model: model).disabled(!connected || inTrash)
             Toggle("Show Hidden Files", isOn: $model.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
-            Button("Refresh") { model.refresh() }.keyboardShortcut("r").disabled(model.state != .connected)
+            Button("Refresh") { model.refresh() }.keyboardShortcut("r").disabled(!connected)
             Divider()
         }
         CommandMenu("Go") {
             Button("Back") { model.back() }.keyboardShortcut("[").disabled(!model.canGoBack)
             Button("Forward") { model.forward() }.keyboardShortcut("]").disabled(!model.canGoForward)
             Button("Enclosing Folder") { model.up() }.keyboardShortcut(.upArrow).disabled(!model.canGoUp)
+            Button("Open Selection") { model.openSelection() }.keyboardShortcut(.downArrow).disabled(!hasSelection)
             Divider()
-            ForEach(model.favorites) { f in Button(f.name) { model.open(f.path) } }
-            Button("Trash") { model.openTrash() }.disabled(model.state != .connected)
+            ForEach(model.favorites) { f in Button(f.name) { model.open(f.path) }.disabled(!connected) }
+            Button("Trash") { model.openTrash() }.disabled(!connected)
+            Divider()
+            Button("Disconnect") { model.disconnectByChoice() }.disabled(!connected)
+            Button("Forget This Phone…") { model.forgetPhone() }.disabled(model.pairedDevices.isEmpty)
         }
+        CommandGroup(replacing: .help) {}
+    }
+
+    private func mode(_ m: AppModel.ViewMode) -> Binding<Bool> {
+        Binding(get: { model.viewMode == m }, set: { if $0 { model.viewMode = m } })
+    }
+
+    private func commandDelete() {
+        // While typing, ⌘⌫ is the text system's "delete to start of line", never a file operation.
+        if let text = NSApp.keyWindow?.firstResponder as? NSText { return text.deleteToBeginningOfLine(nil) }
+        if inTrash { return model.restore(Array(model.trashSelection)) }
+        if !model.deleteInPreview() { model.moveToTrash(model.selection()) }
     }
 }

@@ -38,14 +38,18 @@ struct Favorite: Identifiable, Hashable {
 enum Plain {
     static func message(_ error: Error) -> String {
         if error is URLError {
-            return "Can’t reach your phone. Check that it is on the same Wi-Fi and and-mac is turned on."
+            return "Can’t reach your phone. Check that it is on the same Wi-Fi and the companion app is turned on."
         }
-        if error is PairingPayload.ParseError { return "That isn’t an and-mac code. Copy it again from the phone." }
+        if error is PairingPayload.ParseError { return "That isn’t a pairing code. Copy it again from your phone." }
         switch error {
         case ClientError.pinMismatch: return "This isn’t the phone you added. Scan its code again."
         case ClientError.server(let text): return text.prefix(1).uppercased() + text.dropFirst()
         case ClientError.http(let status): return "The phone couldn’t do that (error \(status))."
-        default: return (error as? CustomStringConvertible)?.description ?? error.localizedDescription
+        default:
+            // Every NSError "describes" itself with its whole userInfo; its localized text is the sentence.
+            let ns = error as NSError
+            if [NSCocoaErrorDomain, NSPOSIXErrorDomain].contains(ns.domain) { return ns.localizedDescription }
+            return (error as? CustomStringConvertible)?.description ?? ns.localizedDescription
         }
     }
 }

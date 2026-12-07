@@ -46,10 +46,33 @@ enum DevDriver {
         case "size":
             let n = argument.split(separator: " ").compactMap { Double($0) }
             if n.count == 2, let window { window.setFrame(NSRect(x: 80, y: 80, width: n[0], height: n[1]), display: true) }
+        case "responder":
+            let items = window?.toolbar?.items.map { String(describing: type(of: $0)) } ?? []
+            print("RESPONDER \(String(describing: window?.firstResponder)) key=\(window?.isKeyWindow == true) items=\(items)")
+            fflush(stdout)
+        case "menus":
+            for top in NSApp.mainMenu?.items ?? [] {
+                if let menu = top.submenu { menu.delegate?.menuNeedsUpdate?(menu); menu.update() }
+                for item in top.submenu?.items ?? [] where !item.isSeparatorItem {
+                    let m = item.keyEquivalentModifierMask
+                    let keys = item.keyEquivalent.isEmpty ? "" : (m.contains(.shift) ? "⇧" : "") + (m.contains(.command) ? "⌘" : "")
+                        + String(format: "U+%04X", item.keyEquivalent.unicodeScalars.first!.value)
+                    print("MENU \(top.submenu?.title ?? "") > \(item.title) \(keys) \(item.isEnabled ? "" : "(off)")")
+                }
+            }
+            fflush(stdout)
         case "key": press(argument)
         case "activate": NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
         default: model.drive(command, argument)
         }
+    }
+
+    /// SwiftUI fills its menus when they are about to open.
+    private static func refreshMenus() -> Bool {
+        for top in NSApp.mainMenu?.items ?? [] {
+            if let menu = top.submenu { menu.delegate?.menuNeedsUpdate?(menu); menu.update() }
+        }
+        return true
     }
 
     /// "space", "cmd+down", "shift+cmd+n", or a single character.
@@ -70,7 +93,10 @@ enum DevDriver {
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                            context: nil, characters: chars, charactersIgnoringModifiers: chars,
                                            isARepeat: false, keyCode: code) else { continue }
-            if flags.contains(.command), type == .keyDown, NSApp.mainMenu?.performKeyEquivalent(with: e) == true { continue }
+            // Menu shortcuts: asked directly, since a posted event only reaches the menu of the active app. A
+            // sheet (the preview) sees its keys first, as it would from the keyboard.
+            if flags.contains(.command), type == .keyDown, window.sheetParent == nil,
+               refreshMenus(), NSApp.mainMenu?.performKeyEquivalent(with: e) == true { continue }
             NSApp.postEvent(e, atStart: false)
         }
     }

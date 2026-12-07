@@ -30,23 +30,18 @@ enum FileIcon {
 
 /// Finder's list view: Name, Date Modified, Size, Kind; click a column to sort.
 final class FileTable: NSTableView {
-    var onKey: ((GridView.Key) -> Bool)?
+    var onKey: ((FileKey) -> Bool)?
+    var onDragEnd: (() -> Void)?
+    var isOnMac: (String) -> Bool = { _ in false }
     var menuForRow: ((Int?) -> NSMenu?)?
-
-    private static let dates: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        f.doesRelativeDateFormatting = true
-        return f
-    }()
 
     init() {
         super.init(frame: .zero)
         style = .inset
-        rowHeight = 24
+        rowHeight = Metric.listRowHeight
         usesAlternatingRowBackgroundColors = true
         allowsMultipleSelection = true
+        allowsColumnReordering = false
         columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         for (key, width) in [(AppModel.Sort.name, 300.0), (.modified, 170), (.size, 80), (.kind, 150)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key.rawValue))
@@ -70,22 +65,30 @@ final class FileTable: NSTableView {
     func cell(_ id: NSUserInterfaceItemIdentifier, for e: FileEntry, image: IOSurface?) -> NSView {
         if id.rawValue == AppModel.Sort.name.rawValue {
             let cell = makeView(withIdentifier: id, owner: nil) as? NameCell ?? NameCell(identifier: id)
-            cell.show(e, image: image)
+            cell.show(e, image: image, onMac: isOnMac(e.id))
             return cell
         }
         let text = makeView(withIdentifier: id, owner: nil) as? TextCell ?? TextCell(identifier: id)
         switch AppModel.Sort(rawValue: id.rawValue) {
-        case .modified:
-            text.label.stringValue = e.modifiedMs > 0
-                ? Self.dates.string(from: Date(timeIntervalSince1970: Double(e.modifiedMs) / 1000)) : "--"
-        case .size:
-            text.label.stringValue = e.kind == .directory ? "--"
-                : ByteCountFormatter.string(fromByteCount: Int64(e.size), countStyle: .file)
-        default:
-            text.label.stringValue = FileIcon.kind(of: e)
+        case .modified: text.label.stringValue = Format.date(ms: e.modifiedMs)
+        case .size: text.label.stringValue = e.kind == .directory ? "--" : Format.bytes(e.size)
+        default: text.label.stringValue = FileIcon.kind(of: e)
         }
+        text.label.alignment = id.rawValue == AppModel.Sort.size.rawValue ? .right : .natural
         return text
     }
+
+    /// The "on this Mac" marks changed.
+    func refreshMarks() {
+        let column = column(withIdentifier: NSUserInterfaceItemIdentifier(AppModel.Sort.name.rawValue))
+        guard column >= 0 else { return }
+        enumerateAvailableRowViews { row, _ in
+            if let cell = row.view(atColumn: column) as? NameCell { cell.mark(self.isOnMac(cell.entryId)) }
+        }
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { super.draggingExited(sender); onDragEnd?() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { super.draggingEnded(sender); onDragEnd?() }
 
     func setImage(_ image: IOSurface?, for id: String) {
         let column = column(withIdentifier: NSUserInterfaceItemIdentifier(AppModel.Sort.name.rawValue))
@@ -101,17 +104,19 @@ final class FileTable: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if let key = GridView.key(for: event), onKey?(key) == true { return }
+        if let key = FileKey(event), onKey?(key) == true { return }
         super.keyDown(with: event)
     }
 
-    final class TextCell: NSView {
+    final class TextCell: NSTableCellView {
         let label = NSTextField(labelWithString: "")
         init(identifier: NSUserInterfaceItemIdentifier) {
             super.init(frame: .zero)
             self.identifier = identifier
             label.textColor = .secondaryLabelColor
+            label.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
             label.lineBreakMode = .byTruncatingTail
+            textField = label            // lets the table colour it on selection
             addSubview(label)
         }
         required init?(coder: NSCoder) { fatalError("not used") }
@@ -121,10 +126,11 @@ final class FileTable: NSTableView {
         }
     }
 
-    final class NameCell: NSView {
+    final class NameCell: NSTableCellView {
         private let icon = NSImageView()
         private let thumb = NSView()
         private let label = NSTextField(labelWithString: "")
+        private let badge = NSImageView()
         private(set) var entryId = ""
 
         init(identifier: NSUserInterfaceItemIdentifier) {
@@ -133,16 +139,23 @@ final class FileTable: NSTableView {
             thumb.wantsLayer = true
             thumb.layer?.contentsGravity = .resizeAspect
             label.lineBreakMode = .byTruncatingMiddle
-            for v in [icon, thumb, label] as [NSView] { addSubview(v) }
+            textField = label            // lets the table colour it on selection
+            badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "On this Mac")
+            badge.contentTintColor = .secondaryLabelColor
+            badge.toolTip = "A copy of this file is on this Mac"
+            for v in [icon, thumb, label, badge] as [NSView] { addSubview(v) }
         }
         required init?(coder: NSCoder) { fatalError("not used") }
 
-        func show(_ e: FileEntry, image: IOSurface?) {
+        func show(_ e: FileEntry, image: IOSurface?, onMac: Bool) {
             entryId = e.id
             label.stringValue = e.name
             icon.image = FileIcon.image(for: e)
+            mark(onMac)
             setThumb(image)
         }
+
+        func mark(_ onMac: Bool) { badge.isHidden = !onMac; needsLayout = true }
 
         func setThumb(_ image: IOSurface?) {
             thumb.layer?.contents = image
@@ -151,10 +164,13 @@ final class FileTable: NSTableView {
 
         override func layout() {
             super.layout()
-            let box = NSRect(x: 0, y: (bounds.height - 20) / 2, width: 20, height: 20)
+            let box = NSRect(x: 0, y: (bounds.height - Metric.listIcon) / 2, width: Metric.listIcon, height: Metric.listIcon)
             icon.frame = box
             thumb.frame = box
-            label.frame = NSRect(x: 26, y: (bounds.height - 17) / 2, width: max(0, bounds.width - 26), height: 17)
+            let x = box.maxX + Space.s
+            let trailing = badge.isHidden ? 0 : Metric.listIcon + Space.xs
+            label.frame = NSRect(x: x, y: (bounds.height - 17) / 2, width: max(0, bounds.width - x - trailing), height: 17)
+            badge.frame = NSRect(x: bounds.width - Metric.listIcon, y: box.minY, width: Metric.listIcon, height: Metric.listIcon)
         }
     }
 }

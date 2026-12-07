@@ -1,0 +1,286 @@
+import AppKit
+import AVKit
+import ImageIO
+import PDFKit
+import Quartz
+import UniformTypeIdentifiers
+import AndMacCore
+
+/// One file's renderer. `stop` cancels whatever it was loading.
+@MainActor
+class PreviewContent {
+    enum Event { case ready(info: String?), failed(String) }
+    typealias Report = @MainActor (Event) -> Void
+
+    let view: NSView
+    var loads: Bool { true }
+    init(view: NSView) { self.view = view }
+    func start() {}
+    func stop() {}
+
+    /// The renderer for this file. `autoplay` is for the popup; the gallery waits for a click.
+    static func make(_ e: FileEntry, context: PreviewContext, placeholder: IOSurface?, autoplay: Bool,
+                     report: @escaping Report) -> PreviewContent {
+        let ext = (e.name as NSString).pathExtension.lowercased()
+        switch e.kind {
+        case .directory: return IconContent(e, note: "Folder")
+        case _ where e.size == 0: return IconContent(e, note: "This file is empty.")
+        case .image: return ImageContent(e, context: context, placeholder: placeholder, report: report)
+        case .video, .audio: return MediaContent(e, context: context, autoplay: autoplay, report: report)
+        case _ where ext == "pdf": return DocumentContent(e, context: context, pdf: true, report: report)
+        case .document: return DocumentContent(e, context: context, pdf: false, report: report)
+        case .apk, .archive: return IconContent(e, note: "No preview for this type.")
+        default:
+            // Source code, JSON, logs and the like arrive as "other": Quick Look reads anything macOS can.
+            return UTType(filenameExtension: ext)?.conforms(to: .text) == true && e.size < 20_000_000
+                ? DocumentContent(e, context: context, pdf: false, report: report)
+                : IconContent(e, note: "No preview for this type.")
+        }
+    }
+}
+
+/// A large file icon with its name and a line of explanation.
+private func iconStack(_ e: FileEntry, note: String) -> NSView {
+    let image = NSImageView(image: FileIcon.image(for: e))
+    image.imageScaling = .scaleProportionallyUpOrDown
+    let title = NSTextField(labelWithString: e.name)
+    title.font = Fonts.title
+    title.lineBreakMode = .byTruncatingMiddle
+    let label = NSTextField(labelWithString: note)
+    label.textColor = .secondaryLabelColor
+    let stack = NSStackView(views: [image, title, label])
+    stack.orientation = .vertical
+    stack.alignment = .centerX
+    stack.spacing = Space.s
+    let box = NSView()
+    box.addSubview(stack)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    NSLayoutConstraint.activate([
+        image.widthAnchor.constraint(equalToConstant: Metric.previewIcon),
+        image.heightAnchor.constraint(equalToConstant: Metric.previewIcon),
+        title.widthAnchor.constraint(lessThanOrEqualTo: box.widthAnchor, constant: -Space.xl),
+        stack.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+        stack.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+    ])
+    return box
+}
+
+private final class IconContent: PreviewContent {
+    override var loads: Bool { false }
+    init(_ e: FileEntry, note: String) { super.init(view: iconStack(e, note: note)) }
+}
+
+private final class ImageContent: PreviewContent {
+    private let entry: FileEntry
+    private let context: PreviewContext
+    private let report: Report
+    private var task: Task<Void, Never>?
+    private var stopped = StopFlag()
+
+    final class StopFlag: @unchecked Sendable { var stop = false }
+
+    init(_ e: FileEntry, context: PreviewContext, placeholder: IOSurface?, report: @escaping Report) {
+        entry = e
+        self.context = context
+        self.report = report
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.contentsGravity = .resizeAspect
+        view.layer?.contents = placeholder       // the grid thumbnail until the original arrives
+        super.init(view: view)
+    }
+
+    private struct Decoded: @unchecked Sendable {
+        let image: CGImage
+        let animated: Bool
+        let info: String?
+    }
+
+    override func start() {
+        let e = entry, context = context
+        task = Task { [weak self] in
+            do {
+                let url = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
+                let decoded = await Task.detached(priority: .userInitiated) { Self.decode(url) }.value
+                guard let self, !Task.isCancelled else { return }
+                guard let decoded else { return self.report(.failed("macOS cannot decode this image.")) }
+                self.view.layer?.contents = decoded.image
+                if decoded.animated { self.animate(url) }
+                self.report(.ready(info: decoded.info))
+            } catch {
+                if !Task.isCancelled { self?.report(.failed(Plain.message(error))) }
+            }
+        }
+    }
+
+    /// Oriented, and no larger than a big screen needs: a 50 MP original would cost 200 MB decoded.
+    nonisolated private static func decode(_ url: URL) -> Decoded? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary)
+        else { return nil }
+        let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
+        let animated = CGImageSourceGetCount(source) > 1 && [UTType.gif, .webP, .png].contains { type?.conforms(to: $0) == true }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let tiff = properties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let exif = properties?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        var info: [String] = []
+        if let model = tiff?[kCGImagePropertyTIFFModel] as? String { info.append(model) }
+        if let f = exif?[kCGImagePropertyExifFNumber] as? Double { info.append(String(format: "ƒ/%.1f", f)) }
+        if let t = exif?[kCGImagePropertyExifExposureTime] as? Double, t > 0 {
+            info.append(t < 1 ? "1/\(Int((1 / t).rounded())) s" : String(format: "%.1f s", t))
+        }
+        if let iso = (exif?[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first { info.append("ISO \(iso)") }
+        if animated { info.append("\(CGImageSourceGetCount(source)) frames") }
+        return Decoded(image: image, animated: animated, info: info.isEmpty ? nil : info.joined(separator: "  ·  "))
+    }
+
+    private func animate(_ url: URL) {
+        let flag = stopped, layer = view.layer
+        CGAnimateImageAtURLWithBlock(url as CFURL, nil) { _, frame, stop in
+            if flag.stop { stop.pointee = true; return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            layer?.contents = frame
+            CATransaction.commit()
+        }
+    }
+
+    override func stop() {
+        stopped.stop = true
+        task?.cancel()
+    }
+}
+
+private final class MediaContent: PreviewContent {
+    private let source: PhoneAsset
+    private let player: AVPlayer
+    private let playerView = AVPlayerView()
+    private let isVideo: Bool
+    private let autoplay: Bool
+    private let report: Report
+    private var observations: [NSKeyValueObservation] = []
+    private var reported = false
+
+    init(_ e: FileEntry, context: PreviewContext, autoplay: Bool, report: @escaping Report) {
+        source = PhoneAsset(client: context.client, entry: e)
+        player = AVPlayer(playerItem: AVPlayerItem(asset: source.asset))
+        isVideo = e.kind == .video
+        self.autoplay = autoplay
+        self.report = report
+        playerView.controlsStyle = .inline
+        playerView.player = player
+        super.init(view: isVideo ? playerView : AudioView(art: iconStack(e, note: "Audio"), player: playerView))
+    }
+
+    /// Sound has nothing to show: the file's icon, with the transport controls under it.
+    private final class AudioView: NSView {
+        private let art: NSView
+        private let player: NSView
+        init(art: NSView, player: NSView) {
+            self.art = art
+            self.player = player
+            super.init(frame: .zero)
+            addSubview(art)
+            addSubview(player)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func layout() {
+            super.layout()
+            let height: CGFloat = 40
+            let width = min(bounds.width, Metric.textColumn + Space.xxl)
+            player.frame = NSRect(x: (bounds.width - width) / 2, y: Space.s, width: width, height: height)
+            art.frame = NSRect(x: 0, y: height + Space.l, width: bounds.width, height: max(0, bounds.height - height - Space.l))
+        }
+    }
+
+    override func start() {
+        let done: @MainActor () -> Void = { [weak self] in
+            guard let self, !self.reported else { return }
+            self.reported = true
+            self.report(.ready(info: nil))
+        }
+        if isVideo {
+            observations.append(playerView.observe(\.isReadyForDisplay, options: [.new]) { v, _ in
+                if v.isReadyForDisplay { Task { @MainActor in done() } }
+            })
+        }
+        if let item = player.currentItem {
+            let video = isVideo, report = report
+            observations.append(item.observe(\.status, options: [.new]) { item, _ in
+                let status = item.status, why = item.error?.localizedDescription
+                Task { @MainActor in
+                    if status == .failed { report(.failed("Cannot play this file: \(why ?? "unsupported format").")) }
+                    else if status == .readyToPlay && !video { done() }
+                }
+            })
+        }
+        player.isMuted = ProcessInfo.processInfo.environment["ANDMAC_MUTE"] != nil   // dev aid: silent test runs
+        if autoplay { player.play() }
+    }
+
+    override func stop() {
+        observations = []
+        player.pause()
+        source.cancel()
+        player.replaceCurrentItem(with: nil)
+    }
+}
+
+private final class DocumentContent: PreviewContent {
+    private let entry: FileEntry
+    private let context: PreviewContext
+    private let pdf: Bool
+    private let report: Report
+    private var task: Task<Void, Never>?
+
+    init(_ e: FileEntry, context: PreviewContext, pdf: Bool, report: @escaping Report) {
+        entry = e
+        self.context = context
+        self.pdf = pdf
+        self.report = report
+        super.init(view: NSView())
+    }
+
+    override func start() {
+        let e = entry, context = context
+        task = Task { [weak self] in
+            do {
+                let url = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
+                guard let self, !Task.isCancelled else { return }
+                self.render(url)
+            } catch {
+                if !Task.isCancelled { self?.report(.failed(Plain.message(error))) }
+            }
+        }
+    }
+
+    private func render(_ url: URL) {
+        let child: NSView
+        if pdf {
+            guard let document = PDFDocument(url: url) else { return report(.failed("This PDF cannot be opened.")) }
+            let v = PDFView()
+            v.autoScales = true
+            v.document = document
+            child = v
+            report(.ready(info: "\(document.pageCount) pages"))
+        } else {
+            guard let v = QLPreviewView(frame: view.bounds, style: .normal) else { return report(.failed("Quick Look is unavailable.")) }
+            v.previewItem = url as NSURL
+            child = v
+            report(.ready(info: nil))
+        }
+        child.frame = view.bounds
+        child.autoresizingMask = [.width, .height]
+        view.addSubview(child)
+    }
+
+    override func stop() {
+        task?.cancel()
+        view.subviews.compactMap { $0 as? QLPreviewView }.forEach { $0.close() }
+    }
+}
