@@ -77,6 +77,7 @@ private final class ImageContent: PreviewContent {
     private let report: Report
     private var task: Task<Void, Never>?
     private var stopped = StopFlag()
+    private let zoom = ZoomView()
 
     final class StopFlag: @unchecked Sendable { var stop = false }
 
@@ -84,11 +85,8 @@ private final class ImageContent: PreviewContent {
         entry = e
         self.context = context
         self.report = report
-        let view = NSView()
-        view.wantsLayer = true
-        view.layer?.contentsGravity = .resizeAspect
-        view.layer?.contents = placeholder       // the grid thumbnail until the original arrives
-        super.init(view: view)
+        zoom.imageLayer?.contents = placeholder       // the grid thumbnail until the original arrives
+        super.init(view: zoom)
     }
 
     private struct Decoded: @unchecked Sendable {
@@ -105,7 +103,7 @@ private final class ImageContent: PreviewContent {
                 let decoded = await Task.detached(priority: .userInitiated) { Self.decode(url) }.value
                 guard let self, !Task.isCancelled else { return }
                 guard let decoded else { return self.report(.failed("macOS cannot decode this image.")) }
-                self.view.layer?.contents = decoded.image
+                self.zoom.imageLayer?.contents = decoded.image
                 if decoded.animated { self.animate(url) }
                 self.report(.ready(info: decoded.info))
             } catch {
@@ -141,7 +139,7 @@ private final class ImageContent: PreviewContent {
     }
 
     private func animate(_ url: URL) {
-        let flag = stopped, layer = view.layer
+        let flag = stopped, layer = zoom.imageLayer
         CGAnimateImageAtURLWithBlock(url as CFURL, nil) { _, frame, stop in
             if flag.stop { stop.pointee = true; return }
             CATransaction.begin(); CATransaction.setDisableActions(true)

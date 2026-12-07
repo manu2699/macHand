@@ -248,6 +248,13 @@ final class PreviewOverlay: NSVisualEffectView {
             switch e.charactersIgnoringModifiers {
             case "z" where deleted != nil: undoDelete()
             case "s": saveClicked()
+            case "=", "+", "-", "0":
+                guard let zoom = content?.view as? ZoomView else { return false }
+                switch e.charactersIgnoringModifiers {
+                case "-": zoom.zoomOut()
+                case "0": zoom.zoomToFit()
+                default: zoom.zoomIn()
+                }
             default: return false
             }
             return true
