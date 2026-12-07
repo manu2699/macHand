@@ -47,8 +47,6 @@ struct ConnectView: View {
 
 struct BrowserView: View {
     @EnvironmentObject var model: AppModel
-    private let columns = [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 10)]
-
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -58,14 +56,7 @@ struct BrowserView: View {
                 Button("Disconnect") { model.disconnect() }
             }.padding(8)
             Divider()
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(model.entries, id: \.id) { e in
-                        Cell(entry: e).onAppear { model.cellAppeared(e) }
-                            .onTapGesture(count: 2) { if e.kind == .directory { model.open(e.id) } }
-                    }
-                }.padding(12)
-            }
+            ThumbGrid()
             Divider()
             HStack(spacing: 12) {
                 Text("\(model.deviceName) · \(model.endpoint) · \(model.protocolName)")
@@ -75,52 +66,6 @@ struct BrowserView: View {
                 Text(model.statsLine)
                 if let e = model.error { Text(e).foregroundStyle(.red) }
             }.font(.caption).foregroundStyle(.secondary).padding(6)
-        }
-    }
-}
-
-struct Cell: View {
-    @EnvironmentObject var model: AppModel
-    let entry: FileEntry
-
-    var body: some View {
-        // Reading thumbTick makes the cell refresh when any thumbnail arrives.
-        let _ = model.thumbTick
-        VStack(spacing: 4) {
-            // Square base decides the cell size; content is an overlay so a fill-scaled image can't resize it.
-            Color.clear
-                .aspectRatio(1, contentMode: .fit)
-                .overlay {
-                    // T0 placeholder: grey box until a thumbnail arrives.
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.18))
-                        if entry.kind == .directory {
-                            Image(systemName: "folder.fill").font(.system(size: 40)).foregroundStyle(.blue.opacity(0.7))
-                        } else if let img = model.image(for: entry.id) {
-                            Image(nsImage: img).resizable().scaledToFill()
-                        } else if entry.thumbVersion.isEmpty || model.thumbFailed(entry.id) {
-                            Image(systemName: TypeIcon.symbol(for: entry.kind)).font(.system(size: 32)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(entry.name).font(.caption).lineLimit(1).truncationMode(.middle)
-        }
-    }
-}
-
-/// SF Symbol shown when a file has no thumbnail (never an endless grey placeholder).
-enum TypeIcon {
-    static func symbol(for kind: Andmac_V1_FileKind) -> String {
-        switch kind {
-        case .directory: return "folder.fill"
-        case .image: return "photo"
-        case .video: return "film"
-        case .audio: return "music.note"
-        case .document: return "doc.text"
-        case .apk: return "app.badge"
-        case .archive: return "doc.zipper"
-        default: return "doc"
         }
     }
 }

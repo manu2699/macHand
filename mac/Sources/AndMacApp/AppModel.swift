@@ -18,8 +18,8 @@ final class AppModel: ObservableObject {
     @Published var path = ""
     @Published var entries: [FileEntry] = []
     @Published var loading = false
-    /// Bumped whenever a thumbnail lands so cells re-read the image cache.
-    @Published var thumbTick = 0
+    /// Bumped on every folder open so the grid knows to start over.
+    private(set) var listingRevision = 0
     @Published var statsLine = ""
 
     private var store: CredentialStore?
@@ -27,10 +27,21 @@ final class AppModel: ObservableObject {
     private var loader: ThumbLoader?
     private var cache: ThumbCache?
     private var rootPath = ""
-    private let images = NSCache<NSString, NSImage>()
+    private let images: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.totalCostLimit = 256 * 1024 * 1024   // decoded bytes (003: memory cache bounded by cost)
+        return c
+    }()
+    /// Grid hook: a thumbnail (or failure) arrived for this id.
+    var onThumb: ((String) -> Void)?
+    private var visible: [FileEntry] = []
+    private var byId: [String: FileEntry] = [:]
+    private let metadata = MetadataBox()
+    private(set) var listSeconds: Double?
+    private(set) var firstThumbSeconds: Double?
+    private(set) var firstScreenSeconds: Double?
+    private var statsScheduled = false
     private var failed = Set<String>()
-    private var pendingVisible: [String: FileEntry] = [:]
-    private var flushScheduled = false
     private var listStart = Date()
     private var listTask: Task<Void, Never>?
 
@@ -88,12 +99,15 @@ final class AppModel: ObservableObject {
                 conn = c
                 cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
                 let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
-                await l.setHandler { [weak self] id, data in
-                    guard let img = NSImage(data: data) else { return }
-                    Task { @MainActor in self?.thumbArrived(id: id, image: img) }
+                let metadata = self.metadata
+                await l.setHandler { [weak self] id, data, isPreview in
+                    guard let entry = metadata[id], let cg = ThumbImage.decode(data, entry: entry, isPreview: isPreview) else { return }
+                    let cost = cg.bytesPerRow * cg.height
+                    let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                    Task { @MainActor in self?.thumbArrived(id: id, image: img, cost: cost) }
                 }
                 await l.setFailureHandler { [weak self] id in
-                    Task { @MainActor in self?.failed.insert(id); self?.thumbTick &+= 1 }
+                    Task { @MainActor in self?.failed.insert(id); self?.onThumb?(id); self?.checkFirstScreen() }
                 }
                 loader = l
                 deviceName = c.hello.device.name
@@ -121,7 +135,9 @@ final class AppModel: ObservableObject {
         entries = []
         images.removeAllObjects()
         failed = []
-        pendingVisible = [:]
+        visible = []; byId = [:]; metadata.clear()
+        listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil
+        listingRevision += 1
         loading = true
         listStart = Date()
         listTask = Task {
@@ -131,14 +147,17 @@ final class AppModel: ObservableObject {
                 for try await page in conn.client.list(id: newPath) {
                     if !page.error.isEmpty { self.error = page.error; break }
                     all += page.entries
+                    for e in page.entries { self.byId[e.id] = e }
+                    metadata.add(page.entries)
                     self.entries = all
                 }
             } catch { if !Task.isCancelled { self.error = "\(error)" } }
             self.loading = false
+            self.listSeconds = Date().timeIntervalSince(self.listStart)
             self.protocolName = conn.client.negotiatedProtocols.joined(separator: ",")
             // Folder warm-up (003): after visible cells are requested, fetch the rest at low priority.
             try? await Task.sleep(nanoseconds: 600_000_000)
-            if !Task.isCancelled { await loader.request(all, priority: 5) }
+            if !Task.isCancelled { await loader.warmUp(all) }
         }
     }
 
@@ -151,27 +170,50 @@ final class AppModel: ObservableObject {
 
     func image(for id: String) -> NSImage? { images.object(forKey: id as NSString) }
 
-    private func thumbArrived(id: String, image: NSImage) {
-        images.setObject(image, forKey: id as NSString)
-        thumbTick &+= 1
+    /// The grid's visible cells plus what it expects next; replaces the previous call.
+    func viewport(visible: [FileEntry], ahead: [FileEntry]) {
+        self.visible = visible
+        Task { await loader?.setViewport(visible: visible, ahead: ahead) }
+        checkFirstScreen()
+    }
+
+    /// True when every visible cell shows its final state (image, folder / type icon).
+    var viewportFilled: Bool {
+        !visible.isEmpty && visible.allSatisfy { $0.thumbVersion.isEmpty || failed.contains($0.id) || image(for: $0.id) != nil }
+    }
+
+    private func checkFirstScreen() {
+        if firstScreenSeconds == nil && viewportFilled { firstScreenSeconds = Date().timeIntervalSince(listStart) }
+    }
+
+    func loaderSummary() async -> String {
+        guard let s = await loader?.stats else { return "" }
+        return "fetched=\(s.fetched) cacheHits=\(s.cacheHits) t1=\(s.t1Fetched) failed=\(s.failed) cancelledBatches=\(s.cancelledBatches)"
+    }
+
+    private func thumbArrived(id: String, image: NSImage, cost: Int) {
+        guard byId[id] != nil else { return }   // left that folder
+        images.setObject(image, forKey: id as NSString, cost: cost)
+        if firstThumbSeconds == nil { firstThumbSeconds = Date().timeIntervalSince(listStart) }
+        onThumb?(id)
+        checkFirstScreen()
+        guard !statsScheduled else { return }   // throttled: each update re-renders SwiftUI
+        statsScheduled = true
         Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            statsScheduled = false
             if let s = await loader?.stats {
-                statsLine = "thumbs: \(s.fetched) fetched, \(s.cacheHits) cached, first in \(Int((s.firstThumbSeconds ?? 0) * 1000)) ms"
+                statsLine = "thumbs: \(s.fetched) fetched, \(s.cacheHits) cached, first in \(Int((firstThumbSeconds ?? 0) * 1000)) ms"
             }
         }
     }
+}
 
-    /// Called by grid cells as they appear; batches them (debounced) into one high-priority request.
-    func cellAppeared(_ e: FileEntry) {
-        guard !e.thumbVersion.isEmpty, images.object(forKey: e.id as NSString) == nil else { return }
-        pendingVisible[e.id] = e
-        guard !flushScheduled else { return }
-        flushScheduled = true
-        Task {
-            try? await Task.sleep(nanoseconds: 40_000_000)
-            flushScheduled = false
-            let batch = Array(pendingVisible.values); pendingVisible = [:]
-            await loader?.request(batch, priority: 0)
-        }
-    }
+/// Listing metadata readable from the decode path, which runs off the main actor.
+final class MetadataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: FileEntry] = [:]
+    func add(_ list: [FileEntry]) { lock.lock(); defer { lock.unlock() }; for e in list { map[e.id] = e } }
+    func clear() { lock.lock(); defer { lock.unlock() }; map = [:] }
+    subscript(id: String) -> FileEntry? { lock.lock(); defer { lock.unlock() }; return map[id] }
 }

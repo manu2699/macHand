@@ -77,7 +77,7 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             let loader = ThumbLoader(client: conn.client, cache: cache, deviceId: device.deviceId)
             await loader.reset()
             let start = Date()
-            await loader.request(thumbable, priority: 0)
+            await loader.setViewport(visible: thumbable, ahead: [])
             await loader.waitUntilIdle()
             let s = await loader.stats
             if !s.errors.isEmpty { print("  failure reasons: \(s.errors)") }
