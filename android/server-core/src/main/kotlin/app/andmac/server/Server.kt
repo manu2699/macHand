@@ -11,6 +11,7 @@ import app.andmac.proto.TrashItem
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
+import app.andmac.proto.TrashSummary
 import app.andmac.proto.TrashTarget
 import app.andmac.proto.TreeRequest
 import app.andmac.proto.UploadResult
@@ -208,6 +209,10 @@ class AndMacServer(
                     )
                 }
                 call.respondBytes(TrashList.ADAPTER.encode(TrashList(items)), PROTO)
+            }
+            post("/trash/summary") {
+                val summary = withContext(Dispatchers.IO) { trash.summary() }
+                call.respondBytes(TrashSummary.ADAPTER.encode(summary), PROTO)
             }
             post("/trash/restore") {
                 val req = RestoreRequest.ADAPTER.decode(call.receive<ByteArray>())

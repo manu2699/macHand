@@ -24,7 +24,7 @@ struct TrashView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("\(Format.bytes(model.trashed.reduce(0) { $0 + $1.size })) still on the phone. Removed after 30 days.")
+                        Text("\(model.trashText). Removed after 30 days.")
                             .foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         Button("Put Back") { model.restore(Array(model.trashSelection)) }

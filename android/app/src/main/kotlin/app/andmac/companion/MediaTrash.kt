@@ -17,18 +17,21 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 004: images, video and audio use MediaStore's own trash (`IS_TRASHED`: 30-day auto-purge, restorable on the
- * phone). The file stays in its folder, renamed to `.trashed-<expiry>-<name>`.
+ * phone). The file stays in its folder, renamed to `.trashed-<expiry>-<name>`. Documents and other files that
+ * some app trashed this way are listed, restored and deleted too: they take storage like the rest.
  */
 class MediaStoreTrash(context: Context) : SystemTrash {
     private val resolver = context.contentResolver
     private val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
+    /** Only media goes into the system trash from here; everything else goes to our own folder (004). */
     override fun trash(file: File): String? {
         val (volume, type, row) = resolver.query(
             files, arrayOf(FileColumns.VOLUME_NAME, FileColumns.MEDIA_TYPE, FileColumns._ID),
             "${FileColumns.DATA} = ?", arrayOf(file.path), null,
         )?.use { if (it.moveToFirst()) Triple(it.getString(0), it.getInt(1), it.getLong(2)) else null } ?: return null
-        val uri = itemUri(volume, type, row) ?: return null
+        if (type !in MEDIA) return null
+        val uri = itemUri(volume, type, row)
         val rows = resolver.update(uri, trashed(true), null)
         check(rows == 1 && !file.exists()) { "the phone did not move it to the trash" }
         return "s:$volume:$type:$row"
@@ -37,17 +40,16 @@ class MediaStoreTrash(context: Context) : SystemTrash {
     override fun list(): List<TrashedFile> {
         val query = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${FileColumns.MEDIA_TYPE} IN (1,2,3)")
         }
         val columns = arrayOf(
             FileColumns.VOLUME_NAME, FileColumns.MEDIA_TYPE, FileColumns._ID, FileColumns.DATA,
-            FileColumns.SIZE, FileColumns.DATE_EXPIRES,
+            FileColumns.SIZE, FileColumns.DATE_EXPIRES, "format",
         )
         val out = ArrayList<TrashedFile>()
         resolver.query(files, columns, query, null)?.use { c ->
             while (c.moveToNext()) {
                 val path = File(c.getString(3) ?: continue)
-                if (isSamsungBin(path.path)) continue
+                if (isSamsungBin(path.path) || c.getInt(6) == FORMAT_FOLDER || path.isDirectory) continue
                 val name = path.name.replaceFirst(Regex("^\\.trashed-\\d+-"), "")
                 out += TrashedFile(
                     trashId = "s:${c.getString(0)}:${c.getInt(1)}:${c.getLong(2)}", name = name,
@@ -86,7 +88,7 @@ class MediaStoreTrash(context: Context) : SystemTrash {
     private fun uriOf(trashId: String): Uri {
         val parts = trashId.split(':')
         require(parts.size == 4 && parts[0] == "s") { "unknown trash id" }
-        return requireNotNull(itemUri(parts[1], parts[2].toInt(), parts[3].toLong())) { "unknown trash id" }
+        return itemUri(parts[1], parts[2].toInt(), parts[3].toLong())
     }
 
     /** Samsung Gallery's own bin. Only Gallery knows where those files came from, so we never touch them. */
@@ -95,14 +97,20 @@ class MediaStoreTrash(context: Context) : SystemTrash {
     private fun trashed(value: Boolean) =
         ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, if (value) 1 else 0) }
 
-    private fun itemUri(volume: String, type: Int, row: Long): Uri? {
+    private fun itemUri(volume: String, type: Int, row: Long): Uri {
         val collection = when (type) {
             FileColumns.MEDIA_TYPE_IMAGE -> MediaStore.Images.Media.getContentUri(volume)
             FileColumns.MEDIA_TYPE_VIDEO -> MediaStore.Video.Media.getContentUri(volume)
             FileColumns.MEDIA_TYPE_AUDIO -> MediaStore.Audio.Media.getContentUri(volume)
-            else -> return null
+            else -> MediaStore.Files.getContentUri(volume)
         }
         return ContentUris.withAppendedId(collection, row)
+    }
+
+    private companion object {
+        val MEDIA = setOf(FileColumns.MEDIA_TYPE_IMAGE, FileColumns.MEDIA_TYPE_VIDEO, FileColumns.MEDIA_TYPE_AUDIO)
+        /** MTP object format of a directory row. */
+        const val FORMAT_FOLDER = 0x3001
     }
 }
 

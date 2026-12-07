@@ -15,6 +15,7 @@ import app.andmac.proto.RestoreRequest
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
+import app.andmac.proto.TrashSummary
 import app.andmac.proto.TrashTarget
 import app.andmac.proto.TreeRequest
 import app.andmac.proto.UploadResult
@@ -705,5 +706,15 @@ class ServerIntegrationTest {
         assertEquals("", page.next_cursor)
         val paths = page.entries.map { File(it.parent, it.name).relativeTo(album.canonicalFile).path }.toSet()
         assertEquals(setOf("a.txt", "inner", "inner/b.txt", "inner/empty"), paths)
+    }
+
+    @Test
+    fun trashSummaryCountsFilesAndBytes() {
+        fun summary() = TrashSummary.ADAPTER.decode(post("/trash/summary", ByteArray(0)))
+        assertEquals(TrashSummary(), summary())
+        trashOne(album().path, 0)
+        trashOne(File(root, "notes.txt").path, 1000)
+        assertEquals(3, summary().count)
+        assertEquals(1006L, summary().bytes)
     }
 }

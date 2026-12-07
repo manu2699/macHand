@@ -52,7 +52,7 @@ struct StatusBar: View {
         ZStack {
             HStack(spacing: Space.xs) {
                 if model.loading { ProgressView().controlSize(.mini) }
-                Text(model.statusText).lineLimit(1).monospacedDigit()
+                Text(model.statusText).lineLimit(1).truncationMode(.middle).monospacedDigit().help(model.statusText)
             }
             .padding(.horizontal, 120)
             HStack {

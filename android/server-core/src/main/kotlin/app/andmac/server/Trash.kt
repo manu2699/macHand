@@ -185,6 +185,14 @@ class Trash(
         (grouped + single.values).sortedByDescending { it.expiresMs }
     }
 
+    /** How many files the trash holds and how much storage they still take. */
+    fun summary(): app.andmac.proto.TrashSummary {
+        val items = list()
+        return app.andmac.proto.TrashSummary(
+            count = items.sumOf { if (it.folder) it.fileCount else 1 }, bytes = items.sumOf { it.size },
+        )
+    }
+
     /** Puts a trashed item back (under a numbered name if its place is taken) and returns where it is. */
     fun restore(trashId: String): File = synchronized(LOCK) {
         if (trashId.startsWith(FOLDER)) return restoreFolder(trashId)

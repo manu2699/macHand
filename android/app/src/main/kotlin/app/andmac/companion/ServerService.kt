@@ -70,7 +70,8 @@ class ServerService : Service() {
         runCatching {
             val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
             val ids = Identity(this)
-            val roots = listOf(android.os.Environment.getExternalStorageDirectory()) + extraVolumeRoots()
+            val roots = storageRoots(this)
+            PurgeWorker.schedule(this)
             val scan: (File) -> Unit = { scanNow(this, it) }
             val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
             val source = FsFileSource(
@@ -100,10 +101,6 @@ class ServerService : Service() {
             stopSelf()
         }
     }
-
-    private fun extraVolumeRoots(): List<File> =
-        getSystemService(android.os.storage.StorageManager::class.java).storageVolumes
-            .filter { !it.isPrimary }.mapNotNull { it.directory }
 
     private fun startForegroundNotification() {
         val nm = getSystemService(NotificationManager::class.java)

@@ -90,6 +90,8 @@ final class AppModel: ObservableObject {
     var dragging: [FileEntry] = []
     var beginRename: () -> Void = {}
     @Published var trashed: [Andmac_V1_TrashItem] = []
+    /// Storage the phone's trash still takes.
+    @Published var trashSize: Int64 = 0
     private var seenUploads = Set<String>()
     private var savedCount = 0
     private var queue: TransferQueue?
@@ -371,6 +373,7 @@ final class AppModel: ObservableObject {
                 favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
                 updateCopies()
+                refreshTrashSize()
                 let client = c.client, transport = c.transport
                 await queue?.attach(deviceId: device.deviceId, source: client) {
                     // Same address first; otherwise find the phone again (new IP, replugged cable).
@@ -404,7 +407,7 @@ final class AppModel: ObservableObject {
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
-        search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil
+        search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
     }
 
     private func lostConnection() {
@@ -480,15 +483,25 @@ final class AppModel: ObservableObject {
 
     var volume: Andmac_V1_Volume? { volumes.first { path == $0.rootPath || path.hasPrefix($0.rootPath + "/") } }
 
+    /// "12.4 GB in Trash, still using phone storage"; empty when the trash holds nothing.
+    var trashText: String { trashSize > 0 ? "\(Format.bytes(trashSize)) in Trash, still using phone storage" : "" }
+
+    func refreshTrashSize() {
+        guard let client = conn?.client else { return }
+        Task { if let s = try? await client.trashSummary() { trashSize = Int64(s.bytes) } }
+    }
+
     var statusText: String {
         if location == .trash {
-            return trashSelection.isEmpty ? Format.count(trashed.count, "item")
+            let count = trashSelection.isEmpty ? Format.count(trashed.count, "item")
                 : "\(trashSelection.count) of \(Format.count(trashed.count, "item")) selected"
+            return trashText.isEmpty ? count : "\(count), \(trashText)"
         }
         var text = selectionCount > 0 ? "\(selectionCount.formatted()) of \(Format.count(entries.count, "item")) selected"
                                       : Format.count(entries.count, "item")
         // A volume that reports no size says nothing about free space.
         if let v = volume, v.totalBytes > 0 { text += ", \(Format.bytes(v.freeBytes)) available" }
+        if trashSize > 0 { text += ", \(Format.bytes(trashSize)) in Trash" }
         return text
     }
 
@@ -822,6 +835,7 @@ final class AppModel: ObservableObject {
         guard let conn else { throw URLError(.notConnectedToInternet) }
         let folder = path
         let results = try await conn.client.trash(items, only: only)
+        refreshTrashSize()
         // A folder that kept something stays on screen.
         let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
@@ -870,6 +884,7 @@ final class AppModel: ObservableObject {
             notice = "Put back \(Format.count(done, "item"))"
             if let failed = results.first(where: { !$0.error.isEmpty }) { error = "Couldn’t put it back: \(failed.error)" }
             if location == .trash { trashed = try await conn.client.trashList() }
+            refreshTrashSize()
             refresh()
             return done == trashIds.count
         } catch {
@@ -906,6 +921,7 @@ final class AppModel: ObservableObject {
                     error = "Couldn’t delete \(Format.count(results.count - done.count, "file")): \(failed.error)"
                 }
                 trashed = try await conn.client.trashList()
+                refreshTrashSize()
             } catch { self.error = Plain.message(error) }
         }
     }
@@ -938,6 +954,7 @@ final class AppModel: ObservableObject {
             let done = Set(results.filter { $0.error.isEmpty }.map(\.id))
             let left = trashIds.filter { !done.contains($0) }
             undoable = left
+            refreshTrashSize()
             notice = left.isEmpty ? "Deleted \(Format.count(done.count, noun)) permanently"
                 : "\(Format.count(left.count, noun)) could not be deleted and \(left.count == 1 ? "is" : "are") in Trash"
             return left.isEmpty ? .deleted : .trashed(left[0])
@@ -978,7 +995,10 @@ final class AppModel: ObservableObject {
         trashSelection = []
         notice = ""; undoable = []; error = nil
         Task {
-            do { trashed = try await conn.client.trashList() } catch { self.error = Plain.message(error) }
+            do {
+                trashed = try await conn.client.trashList()
+                trashSize = trashed.reduce(0) { $0 + Int64($1.size) }
+            } catch { self.error = Plain.message(error) }
         }
     }
 
