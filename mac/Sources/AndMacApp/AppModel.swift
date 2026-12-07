@@ -26,6 +26,12 @@ final class AppModel: ObservableObject {
     @Published var statsLine = ""
 
     @Published var transfers: [Transfer] = []
+    /// "Moved 3 files to the phone's trash", with the ids Undo restores.
+    @Published var notice = ""
+    @Published var undoable: [String] = []
+    @Published var showingTrash = false
+    @Published var trashed: [Andmac_V1_TrashItem] = []
+    private var seenUploads = Set<String>()
     private var queue: TransferQueue?
     private var transferTimer: Task<Void, Never>?
     let promiser = DragPromiser()
@@ -174,6 +180,101 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Mac → phone
+
+    func chooseUpload() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Upload"
+        if panel.runModal() == .OK { upload(panel.urls) }
+    }
+
+    /// Into the folder on screen. Names already there are asked about (Android storage ignores case).
+    func upload(_ urls: [URL]) {
+        guard let queue, state == .connected else { return }
+        let files = urls.filter { !$0.hasDirectoryPath }
+        error = files.count < urls.count ? "Folders are not uploaded yet: choose files." : nil
+        let taken = Set(entries.map { $0.name.lowercased() })
+        let folder = path
+        let plan = ConflictPrompt.plan(files, taken: { taken.contains($0.lastPathComponent.lowercased()) },
+                                       where: (folder as NSString).lastPathComponent,
+                                       note: "Replace moves the old file to the phone's trash.")
+        Task {
+            for (url, conflict) in plan {
+                do { try await queue.upload(url, to: folder, conflict: conflict) } catch { self.error = "\(error)" }
+            }
+        }
+    }
+
+    // MARK: Delete (004: always to a recoverable trash)
+
+    func moveToTrash(_ chosen: [FileEntry]) {
+        let files = chosen.filter { $0.kind != .directory }
+        guard let conn else { return }
+        error = files.count < chosen.count ? "Folders are not deleted yet: open one and select its files." : nil
+        guard !files.isEmpty else { return }
+        let folder = path
+        Task {
+            do {
+                let results = try await conn.client.trash(files)
+                let done = results.filter { $0.error.isEmpty }
+                let gone = Set(done.map(\.id))
+                if folder == path { show(entries.filter { !gone.contains($0.id) }) }
+                undoable = done.map(\.trashID)
+                notice = done.isEmpty ? "" : "Moved \(done.count) file\(done.count == 1 ? "" : "s") to the phone's trash"
+                if let failed = results.first(where: { !$0.error.isEmpty }) {
+                    error = "\(results.count - done.count) not deleted: \(failed.error)"
+                }
+            } catch { self.error = "\(error)" }
+        }
+    }
+
+    func restore(_ trashIds: [String]) {
+        guard let conn, !trashIds.isEmpty else { return }
+        Task {
+            do {
+                let results = try await conn.client.restore(trashIds)
+                undoable.removeAll { trashIds.contains($0) }
+                let done = results.filter { $0.error.isEmpty }.count
+                notice = "Restored \(done) file\(done == 1 ? "" : "s")"
+                if let failed = results.first(where: { !$0.error.isEmpty }) { error = "not restored: \(failed.error)" }
+                if showingTrash { trashed = try await conn.client.trashList() }
+                refresh()
+            } catch { self.error = "\(error)" }
+        }
+    }
+
+    func openTrash() {
+        guard let conn else { return }
+        Task {
+            do { trashed = try await conn.client.trashList(); showingTrash = true } catch { self.error = "\(error)" }
+        }
+    }
+
+    /// Re-lists the folder on screen, keeping the thumbnails and the scroll position.
+    func refresh() {
+        guard let conn, !loading else { return }
+        let folder = path
+        Task {
+            var all: [FileEntry] = []
+            do {
+                for try await page in conn.client.list(id: folder) where !page.provisional { all += page.entries }
+            } catch { return }
+            guard folder == path else { return }
+            byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            metadata.add(all)
+            show(all)
+        }
+    }
+
+    private func apply(_ list: [Transfer]) {
+        if list != transfers { transfers = list }
+        let uploaded = list.filter { $0.isUpload && $0.state == .done && !seenUploads.contains($0.id) }
+        seenUploads.formUnion(uploaded.map(\.id))
+        if state == .connected, uploaded.contains(where: { $0.fileId == path }) { refresh() }
+    }
+
     func transferAction(_ action: @escaping (TransferQueue) async -> Void) {
         guard let queue else { return }
         Task { await action(queue) }
@@ -187,13 +288,12 @@ final class AppModel: ObservableObject {
         transferTimer = Task {
             while true {
                 let list = await queue.snapshot()
-                if list != transfers { transfers = list }
+                apply(list)
                 if !list.contains(where: { $0.state == .running || $0.state == .verifying }) { break }
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
             transferTimer = nil
-            let list = await queue.snapshot()
-            if list != transfers { transfers = list }
+            apply(await queue.snapshot())
         }
     }
 
@@ -201,6 +301,7 @@ final class AppModel: ObservableObject {
         guard let conn, let loader else { return }
         listTask?.cancel()
         path = newPath
+        notice = ""; undoable = []
         entries = []
         images.removeAll()
         failed = []

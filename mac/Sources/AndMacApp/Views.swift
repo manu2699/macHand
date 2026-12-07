@@ -54,6 +54,8 @@ struct BrowserView: View {
                 Text(model.path).font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 Spacer()
                 Button("Copy to…") { model.copyToFolder(model.selection()) }
+                Button("Upload…") { model.chooseUpload() }
+                Button("Trash") { model.openTrash() }
                 Button("Disconnect") { model.disconnect() }
             }.padding(8)
             Divider()
@@ -67,10 +69,13 @@ struct BrowserView: View {
                 Text("\(model.deviceName) · \(model.endpoint) · \(model.protocolName)")
                 Text("\(model.entries.count) items")
                 if model.loading { ProgressView().controlSize(.mini) }
+                if !model.notice.isEmpty { Text(model.notice) }
+                if !model.undoable.isEmpty { Button("Undo") { model.restore(model.undoable) }.controlSize(.small) }
                 Spacer()
                 Text(model.statsLine)
                 if let e = model.error { Text(e).foregroundStyle(.red) }
             }.font(.caption).foregroundStyle(.secondary).padding(6)
         }
+        .sheet(isPresented: $model.showingTrash) { TrashSheet().environmentObject(model) }
     }
 }

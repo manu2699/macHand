@@ -6,6 +6,12 @@ import app.andmac.proto.FileKind
 import app.andmac.proto.HelloResponse
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
+import app.andmac.proto.ItemResults
+import app.andmac.proto.RestoreRequest
+import app.andmac.proto.TrashList
+import app.andmac.proto.TrashRequest
+import app.andmac.proto.TrashTarget
+import app.andmac.proto.UploadResult
 import app.andmac.proto.ThumbBatchRequest
 import app.andmac.proto.ThumbFormat
 import app.andmac.proto.ThumbFrame
@@ -68,6 +74,7 @@ class ServerIntegrationTest {
                 override fun info() = DeviceInfo(device_id = "d1", name = "test")
                 override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
             },
+            Trash(listOf(root), now = { now }),
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -329,6 +336,109 @@ class ServerIntegrationTest {
         assertEquals(1000L, h.size)
         assertEquals(f.lastModified(), h.modified_ms)
         assertTrue(h.sha256.toByteArray().contentEquals(java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())))
+    }
+
+    private fun post(path: String, body: ByteArray): ByteArray =
+        client.send(req(path).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofByteArray()).body()
+
+    private fun trashOne(id: String, size: Long) = ItemResults.ADAPTER.decode(
+        post("/trash", TrashRequest.ADAPTER.encode(TrashRequest(listOf(TrashTarget(id = id, size = size))))),
+    ).results.single()
+
+    private fun trashList() = TrashList.ADAPTER.decode(post("/trash/list", ByteArray(0))).items
+
+    /** Names in a (small, unindexed) folder: one frame. */
+    private fun names(dir: File): List<String> {
+        val framed = post("/list", ListDirRequest.ADAPTER.encode(ListDirRequest(id = dir.path)))
+        return ListDirPage.ADAPTER.decode(framed.copyOfRange(4, framed.size)).entries.map { it.name }
+    }
+
+    @Test
+    fun deletedFilesGoToATrashAndComeBack() {
+        val f = File(root, "notes.txt")
+        assertTrue(trashOne(f.path, 999).error.isNotEmpty())          // not the file that was listed
+        assertTrue(f.exists())
+        val done = trashOne(f.path, 1000)
+        assertEquals("", done.error)
+        assertTrue(!f.exists())
+        assertTrue("notes.txt" !in names(root) && Trash.DIRECTORY !in names(root))
+        val item = trashList().single()
+        assertEquals(done.trash_id, item.trash_id)
+        assertEquals(f.canonicalPath, item.original_path)
+        f.writeText("someone else now")
+        val back = ItemResults.ADAPTER.decode(
+            post("/trash/restore", RestoreRequest.ADAPTER.encode(RestoreRequest(listOf(done.trash_id)))),
+        ).results.single()
+        assertEquals("notes 2.txt", File(back.path).name)              // never overwrites
+        assertEquals(1000L, File(back.path).length())
+        assertEquals("someone else now", f.readText())
+        assertTrue(trashList().isEmpty())
+    }
+
+    @Test
+    fun trashIsPurgedAfterThirtyDays() {
+        val id = trashOne(File(root, "notes.txt").path, 1000).trash_id
+        now += Trash.KEEP_MS - 1
+        assertEquals(1, trashList().size)
+        now += 2
+        assertTrue(trashList().isEmpty())
+        assertTrue(!File(File(root, Trash.DIRECTORY), id.removePrefix("a:")).exists())
+    }
+
+    private var uploadId = "test-upload-1"
+
+    private fun put(content: ByteArray, from: Int, to: Int, name: String, extra: String = "", sha: String? = null): HttpResponse<ByteArray> {
+        val digest = sha ?: java.security.MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        val path = "/upload?dir=${URLEncoder.encode(root.path, "UTF-8")}&upload=$uploadId" +
+            "&name=${URLEncoder.encode(name, "UTF-8")}&size=${content.size}&modified=1500000000000&sha256=$digest$extra"
+        val request = req(path).PUT(HttpRequest.BodyPublishers.ofByteArray(content.copyOfRange(from, to)))
+            .header("Content-Range", "bytes $from-${to - 1}/${content.size}").build()
+        return client.send(request, HttpResponse.BodyHandlers.ofByteArray())
+    }
+
+    private fun offset(): Long {
+        val path = "/upload?dir=${URLEncoder.encode(root.path, "UTF-8")}&upload=$uploadId"
+        val r = client.send(req(path).method("HEAD", HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding())
+        assertEquals(200, r.statusCode())
+        return r.headers().firstValue(UPLOAD_OFFSET).get().toLong()
+    }
+
+    @Test
+    fun uploadResumesVerifiesAndKeepsTheDate() {
+        val content = ByteArray(200_000) { (it * 7).toByte() }
+        assertEquals(0, offset())
+        val first = put(content, 0, 70_000, "up.bin")
+        assertEquals(202, first.statusCode())
+        assertEquals(70_000, offset())
+        assertTrue("up.bin" !in names(root) && names(root).none { it.startsWith(Uploads.PREFIX) })
+        assertEquals(409, put(content, 0, content.size, "up.bin").statusCode())      // not where it left off
+        val last = put(content, 70_000, content.size, "up.bin")
+        assertEquals(200, last.statusCode())
+        val f = File(root, "up.bin")
+        assertTrue(f.readBytes().contentEquals(content))
+        assertEquals(1_500_000_000_000L, f.lastModified())
+        assertEquals(f.canonicalPath, UploadResult.ADAPTER.decode(last.body()).path)
+        // The answer got lost and the sender asks again: same file, no second copy.
+        assertEquals(f.canonicalPath, UploadResult.ADAPTER.decode(put(content, 70_000, content.size, "up.bin").body()).path)
+        assertTrue(!File(root, "up 2.bin").exists())
+    }
+
+    @Test
+    fun uploadConflictsAndBadData() {
+        val content = "new".toByteArray()
+        val existing = File(root, "notes.txt")
+        assertEquals(422, put(content, 0, 3, "x.txt", sha = "00").statusCode())
+        assertTrue(!File(root, "x.txt").exists() && root.list()!!.none { it.startsWith(Uploads.PREFIX) })
+        assertEquals(400, put(content, 0, 3, "../escape.txt").statusCode())
+        uploadId = "test-upload-skip"
+        assertTrue(UploadResult.ADAPTER.decode(put(content, 0, 3, "notes.txt", "&conflict=skip").body()).skipped)
+        assertEquals(1000L, existing.length())
+        uploadId = "test-upload-rename"
+        assertEquals("notes 2.txt", File(UploadResult.ADAPTER.decode(put(content, 0, 3, "notes.txt").body()).path).name)
+        uploadId = "test-upload-replace"
+        assertEquals(200, put(content, 0, 3, "notes.txt", "&conflict=replace").statusCode())
+        assertEquals("new", existing.readText())
+        assertEquals(1000L, trashList().single().size)                  // the replaced file is recoverable
     }
 
     @Test

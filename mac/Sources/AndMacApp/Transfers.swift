@@ -44,15 +44,32 @@ enum CopyPanel {
     }
 
     static func plan(_ entries: [FileEntry], into folder: URL) -> [(FileEntry, URL, ConflictPolicy)] {
-        var plan: [(FileEntry, URL, ConflictPolicy)] = []
+        let targets = entries.map { ($0, folder.appendingPathComponent(PreviewCache.safeName($0.name))) }
+        return ConflictPrompt.plan(targets, taken: { FileManager.default.fileExists(atPath: $0.1.path) },
+                                   name: { $0.0.name }, where: folder.lastPathComponent)
+            .map { ($0.0.0, $0.0.1, $0.1) }
+    }
+}
+
+/// Skip / keep both / replace for names already taken, optionally answered once for all. Skipped items are
+/// left out of the result.
+@MainActor
+enum ConflictPrompt {
+    static func plan(_ urls: [URL], taken: (URL) -> Bool, where place: String, note: String = "") -> [(URL, ConflictPolicy)] {
+        plan(urls, taken: taken, name: \.lastPathComponent, where: place, note: note)
+    }
+
+    static func plan<T>(_ items: [T], taken: (T) -> Bool, name: (T) -> String, where place: String,
+                        note: String = "") -> [(T, ConflictPolicy)] {
+        var plan: [(T, ConflictPolicy)] = []
         var forAll: NSApplication.ModalResponse?
-        for e in entries {
-            let target = folder.appendingPathComponent(PreviewCache.safeName(e.name))
-            guard FileManager.default.fileExists(atPath: target.path) else { plan.append((e, target, .rename)); continue }
+        for item in items {
+            guard taken(item) else { plan.append((item, .rename)); continue }
             var answer = forAll
             if answer == nil {
                 let alert = NSAlert()
-                alert.messageText = "“\(e.name)” already exists in \(folder.lastPathComponent)"
+                alert.messageText = "“\(name(item))” already exists in \(place)"
+                alert.informativeText = note
                 alert.addButton(withTitle: "Keep Both")
                 alert.addButton(withTitle: "Skip")
                 alert.addButton(withTitle: "Replace")
@@ -62,12 +79,45 @@ enum CopyPanel {
                 if alert.suppressionButton?.state == .on { forAll = answer }
             }
             switch answer {
-            case .alertFirstButtonReturn: plan.append((e, target, .rename))
-            case .alertThirdButtonReturn: plan.append((e, target, .replace))
+            case .alertFirstButtonReturn: plan.append((item, .rename))
+            case .alertThirdButtonReturn: plan.append((item, .replace))
             default: break
             }
         }
         return plan
+    }
+}
+
+/// Both kinds of trash on the phone as one list (004).
+struct TrashSheet: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Phone trash").font(.headline)
+            if model.trashed.isEmpty { Text("Nothing here.").foregroundStyle(.secondary) }
+            List(model.trashed, id: \.trashID) { item in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(item.name).lineLimit(1).truncationMode(.middle)
+                        Text(detail(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                    Spacer()
+                    Button("Restore") { model.restore([item.trashID]) }
+                }
+            }
+            HStack {
+                Text("Files are removed for good after 30 days.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Close") { model.showingTrash = false }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(14).frame(width: 520, height: 380)
+    }
+
+    private func detail(_ item: Andmac_V1_TrashItem) -> String {
+        let days = max(0, Int((Double(item.expiresMs) / 1000 - Date().timeIntervalSince1970) / 86400))
+        let size = ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file)
+        return "\(size) · \(days) days left · \((item.originalPath as NSString).deletingLastPathComponent)"
     }
 }
 
@@ -110,6 +160,7 @@ private struct TransferRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            Image(systemName: t.isUpload ? "arrow.up.circle" : "arrow.down.circle").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.name).lineLimit(1).truncationMode(.middle)
                 if !t.state.finished { ProgressView(value: Double(t.done), total: Double(max(t.size, 1))) }
@@ -120,9 +171,9 @@ private struct TransferRow: View {
             case .running, .queued, .waiting: button("pause.fill", "Pause") { await $0.pause(t.id) }
             case .paused, .failed: button("play.fill", "Resume") { await $0.resume(t.id) }
             case .done:
-                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t.destination)]) } label: {
+                if !t.isUpload { Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t.destination)]) } label: {
                     Image(systemName: "magnifyingglass")
-                }.help("Show in Finder")
+                }.help("Show in Finder") }
             case .verifying, .cancelled: EmptyView()
             }
             if !t.state.finished { button("xmark", "Cancel") { await $0.cancel(t.id) } }
@@ -139,7 +190,10 @@ private struct TransferRow: View {
         case .verifying: return "checking the copy…"
         case .waiting: return "waiting for the phone · \(amount)"
         case .paused: return "paused · \(amount)"
-        case .done: return "\(bytes(t.size)) · verified · \((t.destination as NSString).deletingLastPathComponent)"
+        case .done:
+            let place = t.isUpload ? "on the phone in \((t.fileId as NSString).lastPathComponent)"
+                                   : (t.destination as NSString).deletingLastPathComponent
+            return "\(bytes(t.size)) · verified · \(place)"
         case .failed: return t.error ?? "failed"
         case .cancelled: return "cancelled"
         }

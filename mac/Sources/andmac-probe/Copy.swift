@@ -4,6 +4,19 @@ import AndMacCore
 /// Drives one phone → Mac copy through `TransferQueue`, printing progress. The queue is persisted in the
 /// state directory, so killing the probe and running it again with the same arguments resumes.
 enum Copy {
+    static func upload(conn: Connector.Result, device: PairedDevice, file: String, directory: String,
+                       conflict: ConflictPolicy, state: String) async throws {
+        let queue = try TransferQueue(database: nil)
+        let client = conn.client
+        await queue.attach(deviceId: device.deviceId, source: client) { client }
+        let start = Date()
+        let key = try await queue.upload(URL(fileURLWithPath: file), to: directory, conflict: conflict)
+        guard let t = await queue.wait(key) else { return }
+        let seconds = Date().timeIntervalSince(start)
+        print(String(format: "upload %@: %@ %.1f MB in %.2f s = %.1f MB/s %@", t.state.rawValue, t.name,
+                     Double(t.size) / 1e6, seconds, Double(t.size) / 1e6 / seconds, t.error ?? ""))
+    }
+
     static func run(conn: Connector.Result, device: PairedDevice, store: CredentialStore, transport: Transport,
                     id: String, directory: String, state: String) async throws {
         let queue = try TransferQueue(database: URL(fileURLWithPath: state + "/transfers.sqlite"))

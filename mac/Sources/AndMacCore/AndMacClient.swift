@@ -151,6 +151,72 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return try Andmac_V1_HashResponse(serializedBytes: try await unary(req))
     }
 
+    // MARK: Trash (004)
+
+    /// Moves files to the phone's recoverable trash. `size` guards against acting on a changed file.
+    public func trash(_ items: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
+        var r = Andmac_V1_TrashRequest()
+        r.items = items.map { var t = Andmac_V1_TrashTarget(); t.id = $0.id; t.size = $0.size; return t }
+        var req = request("/trash", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = 300
+        return try Andmac_V1_ItemResults(serializedBytes: try await unary(req)).results
+    }
+
+    public func trashList() async throws -> [Andmac_V1_TrashItem] {
+        try Andmac_V1_TrashList(serializedBytes: try await unary(request("/trash/list", method: "POST", body: Data()))).items
+    }
+
+    public func restore(_ trashIds: [String]) async throws -> [Andmac_V1_ItemResult] {
+        var r = Andmac_V1_RestoreRequest(); r.trashIds = trashIds
+        var req = request("/trash/restore", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = 300
+        return try Andmac_V1_ItemResults(serializedBytes: try await unary(req)).results
+    }
+
+    // MARK: Upload (001: PUT with Content-Range, HEAD to resume)
+
+    private func uploadRequest(_ spec: UploadSpec, method: String, all: Bool) -> URLRequest {
+        func escape(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+        var query = "dir=\(escape(spec.directory))&upload=\(spec.id)&size=\(spec.size)"
+        if all {
+            query += "&name=\(escape(spec.name))&modified=\(spec.modifiedMs)&sha256=\(spec.sha256)&conflict=\(spec.conflict.rawValue)"
+        }
+        return request("/upload?" + query, method: method)
+    }
+
+    private func upload(_ req: URLRequest, from data: Data, channel: FileChannel) async throws -> (Data, HTTPURLResponse) {
+        let (body, response) = try await fileSession(channel).upload(for: req, from: data)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else { throw ClientError.http(http.statusCode) }
+        return (body, http)
+    }
+
+    public func uploadOffset(_ spec: UploadSpec, channel: FileChannel) async throws -> Int64 {
+        let (_, response) = try await fileSession(channel).data(for: uploadRequest(spec, method: "HEAD", all: false))
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200, let offset = http.value(forHTTPHeaderField: "Upload-Offset").flatMap({ Int64($0) }) else {
+            throw ClientError.http(http.statusCode)
+        }
+        return offset
+    }
+
+    public func uploadChunk(_ spec: UploadSpec, offset: Int64, data: Data, channel: FileChannel) async throws -> UploadStep {
+        var req = uploadRequest(spec, method: "PUT", all: true)
+        req.setValue("bytes \(offset)-\(offset + Int64(data.count) - 1)/\(spec.size)", forHTTPHeaderField: "Content-Range")
+        req.timeoutInterval = 600          // the last one waits for the phone to verify and index the file
+        let (body, http) = try await upload(req, from: data, channel: channel)
+        if http.statusCode == 202 {
+            guard let next = http.value(forHTTPHeaderField: "Upload-Offset").flatMap({ Int64($0) }) else { throw URLError(.badServerResponse) }
+            return .more(next)
+        }
+        let result = try Andmac_V1_UploadResult(serializedBytes: body)
+        return .done(path: result.path, skipped: result.skipped)
+    }
+
+    public func abortUpload(_ spec: UploadSpec) async throws {
+        _ = try await unary(uploadRequest(spec, method: "DELETE", all: false))
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

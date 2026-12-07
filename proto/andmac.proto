@@ -12,6 +12,14 @@
 //   POST /thumbs           ThumbBatchRequest -> stream of frames, each a ThumbFrame (completion order)
 //   GET  /file?id=<id>     plain HTTP bytes, supports Range / 206 (no protobuf)
 //   POST /hash             HashRequest   -> HashResponse   (integrity check of a copy)
+//   POST /trash            TrashRequest  -> ItemResults    (delete = move to a recoverable trash, 004)
+//   POST /trash/list       (empty)       -> TrashList
+//   POST /trash/restore    RestoreRequest-> ItemResults
+//   Upload (001: PUT with Content-Range, HEAD to resume). Query: dir=<folder id>&upload=<random id>
+//   HEAD   /upload?...     -> header Upload-Offset: bytes already received
+//   PUT    /upload?...&name=&size=&modified=&sha256=&conflict=rename|replace|skip
+//          body = the bytes named by Content-Range. 202 + Upload-Offset until complete, then UploadResult.
+//   DELETE /upload?...     -> drops the partial upload
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -104,6 +112,48 @@ message HashResponse {
   bytes sha256 = 1;          // of the whole file
   uint64 size = 2;           // bytes hashed
   int64 modified_ms = 3;     // exact modification time, for the copy
+}
+
+message TrashTarget {
+  string id = 1;
+  uint64 size = 2;           // as listed; a file that no longer matches is not touched
+}
+
+message TrashRequest {
+  repeated TrashTarget items = 1;
+}
+
+message ItemResult {
+  string id = 1;             // the file id (trash) or trash id (restore) asked about
+  string trash_id = 2;       // trash: how to restore it
+  string path = 3;           // restore: where it is now
+  string error = 4;          // non-empty = nothing happened to this item
+}
+
+message ItemResults {
+  repeated ItemResult results = 1;
+}
+
+message TrashItem {
+  string trash_id = 1;
+  string name = 2;
+  string original_path = 3;
+  uint64 size = 4;
+  int64 expires_ms = 5;      // removed for good after this
+}
+
+message TrashList {
+  repeated TrashItem items = 1;
+}
+
+message RestoreRequest {
+  repeated string trash_ids = 1;
+}
+
+message UploadResult {
+  string path = 1;           // where the file landed
+  bool skipped = 2;          // conflict=skip and the name was taken
+  int64 modified_ms = 3;     // modification time the phone actually kept
 }
 
 enum SortKey {

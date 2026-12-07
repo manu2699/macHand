@@ -38,6 +38,30 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         print("protocol negotiated: \(conn.client.negotiatedProtocols)")
         for v in conn.hello.volumes { print("volume \(v.id): \(v.rootPath) free \(v.freeBytes / 1_000_000) MB of \(v.totalBytes / 1_000_000) MB") }
 
+        // --upload <file> --to <phone dir> [--conflict rename|replace|skip]
+        if let file = arg("--upload") {
+            return try await Copy.upload(conn: conn, device: device, file: file, directory: arg("--to") ?? "",
+                                         conflict: ConflictPolicy(rawValue: arg("--conflict") ?? "") ?? .rename, state: stateDir)
+        }
+        // --trash <id> | --trash-list | --restore <trash id>
+        if let id = arg("--trash") {
+            let t = Date()
+            let r = try await conn.client.trash([try await conn.client.stat(id: id)])
+            print("trash \(id): id=\(r[0].trashID) error=\(r[0].error) (\(ms(Date().timeIntervalSince(t))))")
+            return
+        }
+        if flag("--trash-list") {
+            for i in try await conn.client.trashList() {
+                print("\(i.trashID) \(i.originalPath) \(i.size) B, \((i.expiresMs / 1000 - Int64(Date().timeIntervalSince1970)) / 86400) days left")
+            }
+            return
+        }
+        if let id = arg("--restore") {
+            let r = try await conn.client.restore([id])
+            print("restore \(id): path=\(r[0].path) error=\(r[0].error)")
+            return
+        }
+
         // --copy <id> --to <dir> [--wait-only] runs one copy through the app's transfer queue.
         if let id = arg("--copy") {
             return try await Copy.run(conn: conn, device: device, store: store, transport: transport, id: id,

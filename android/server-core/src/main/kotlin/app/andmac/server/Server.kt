@@ -4,6 +4,13 @@ import app.andmac.proto.FileKind
 import app.andmac.proto.HashRequest
 import app.andmac.proto.HashResponse
 import app.andmac.proto.HelloResponse
+import app.andmac.proto.ItemResult
+import app.andmac.proto.ItemResults
+import app.andmac.proto.RestoreRequest
+import app.andmac.proto.TrashItem
+import app.andmac.proto.TrashList
+import app.andmac.proto.TrashRequest
+import app.andmac.proto.UploadResult
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
 import app.andmac.proto.PairRequest
@@ -35,7 +42,11 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondFile
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.header
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.put
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeFully
@@ -48,6 +59,7 @@ const val PROTOCOL_VERSION = 2
 val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
+const val UPLOAD_OFFSET = "Upload-Offset"
 
 class ServerConfig(
     val identity: TlsIdentity,
@@ -62,6 +74,8 @@ class AndMacServer(
     private val files: FileSource,
     private val thumbs: ThumbService,
     private val device: DeviceProvider,
+    private val trash: Trash,
+    private val uploads: Uploads = Uploads(trash),
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -121,7 +135,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -137,6 +151,77 @@ class AndMacServer(
                 val f = files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
                 val body = withContext(Dispatchers.IO) { hashOf(f) }
                 call.respondBytes(HashResponse.ADAPTER.encode(body), PROTO)
+            }
+            post("/trash") {
+                val req = TrashRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val results = withContext(Dispatchers.IO) {
+                    req.items.map { item ->
+                        runCatching {
+                            val f = files.resolveFile(item.id) ?: error("not found")
+                            // A path can be reused: never delete something other than what was listed.
+                            check(f.length() == item.size) { "the file has changed; refresh first" }
+                            ItemResult(id = item.id, trash_id = trash.trash(f))
+                        }.getOrElse { ItemResult(id = item.id, error = it.message ?: it.javaClass.simpleName) }
+                    }
+                }
+                call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
+            }
+            post("/trash/list") {
+                val items = withContext(Dispatchers.IO) { trash.list() }.map {
+                    TrashItem(trash_id = it.trashId, name = it.name, original_path = it.originalPath, size = it.size, expires_ms = it.expiresMs)
+                }
+                call.respondBytes(TrashList.ADAPTER.encode(TrashList(items)), PROTO)
+            }
+            post("/trash/restore") {
+                val req = RestoreRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val results = withContext(Dispatchers.IO) {
+                    req.trash_ids.map { id ->
+                        runCatching { ItemResult(id = id, path = trash.restore(id).path) }
+                            .getOrElse { ItemResult(id = id, error = it.message ?: it.javaClass.simpleName) }
+                    }
+                }
+                call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
+            }
+            // HEAD is answered by AutoHeadResponse from this GET.
+            get("/upload") {
+                val (dir, upload) = uploadTarget(call) ?: return@get
+                call.response.header(UPLOAD_OFFSET, uploads.offset(dir, upload, call.request.queryParameters["size"]?.toLongOrNull()).toString())
+                call.respond(HttpStatusCode.OK)
+            }
+            delete("/upload") {
+                val (dir, upload) = uploadTarget(call) ?: return@delete
+                uploads.abort(dir, upload)
+                call.respond(HttpStatusCode.OK)
+            }
+            put("/upload") {
+                val (dir, upload) = uploadTarget(call) ?: return@put
+                val q = call.request.queryParameters
+                val size = q["size"]?.toLongOrNull()
+                val name = q["name"]
+                val sha = q["sha256"]
+                if (size == null || size < 0 || name == null || !Uploads.isFileName(name) || sha == null) {
+                    return@put call.respond(HttpStatusCode.BadRequest)
+                }
+                val start = call.request.headers["Content-Range"]?.let { Regex("bytes (\\d+)-").find(it) }
+                    ?.groupValues?.get(1)?.toLong() ?: 0L
+                // All of it arrived last time but the answer did not: do not store it twice.
+                uploads.finished(upload)?.let { return@put call.respondBytes(UploadResult.ADAPTER.encode(it), PROTO) }
+                try {
+                    val received = withContext(Dispatchers.IO) { uploads.append(dir, upload, start, size, call.receiveChannel()) }
+                    if (received < size) {
+                        call.response.header(UPLOAD_OFFSET, received.toString())
+                        return@put call.respond(HttpStatusCode.Accepted)
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        uploads.finish(dir, upload, name, sha, q["modified"]?.toLongOrNull() ?: 0, q["conflict"] ?: "rename")
+                    }
+                    call.respondBytes(UploadResult.ADAPTER.encode(result), PROTO)
+                } catch (e: Uploads.Conflict) {
+                    call.response.header(UPLOAD_OFFSET, e.offset.toString())
+                    call.respond(HttpStatusCode.Conflict)
+                } catch (e: Uploads.Corrupt) {
+                    call.respond(HttpStatusCode.UnprocessableEntity)
+                }
             }
             post("/list") {
                 val req = ListDirRequest.ADAPTER.decode(call.receive<ByteArray>())
@@ -187,6 +272,16 @@ class AndMacServer(
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
         }
+    }
+
+    private suspend fun uploadTarget(call: ApplicationCall): Pair<File, String>? {
+        val dir = call.request.queryParameters["dir"]?.let { files.resolveDirectory(it) }
+        val upload = call.request.queryParameters["upload"]
+        if (dir == null || upload == null || !upload.matches(Regex("[A-Za-z0-9-]{8,64}"))) {
+            call.respond(HttpStatusCode.NotFound)
+            return null
+        }
+        return dir to upload
     }
 
     private fun clientFingerprint(call: ApplicationCall): String? {

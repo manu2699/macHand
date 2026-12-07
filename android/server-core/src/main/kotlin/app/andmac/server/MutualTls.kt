@@ -4,6 +4,9 @@ import io.netty.bootstrap.ServerBootstrap
 import io.netty.channel.Channel
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.handler.codec.http2.Http2CodecUtil
+import io.netty.handler.codec.http2.Http2ConnectionHandler
+import io.netty.handler.codec.http2.Http2Settings
 import io.netty.handler.ssl.ApplicationProtocolConfig
 import io.netty.handler.ssl.ApplicationProtocolNames
 import io.netty.handler.ssl.ClientAuth
@@ -74,13 +77,35 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
      * it does nothing.
      */
     private fun keepFlushing(channel: Channel) {
+        var widened = false
         val task = channel.eventLoop().scheduleWithFixedDelay(
-            { channel.flush() }, FLUSH_MS, FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS,
+            {
+                if (!widened) widened = widenReceiveWindow(channel)
+                channel.flush()
+            },
+            FLUSH_MS, FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS,
         )
         channel.closeFuture().addListener { task.cancel(false) }
     }
 
+    /**
+     * Uploads crawl through HTTP/2's default 64 KB receive window, and Ktor has no setting for it: once ALPN
+     * has put the codec in the pipeline, announce a bigger one. Returns false while there is no codec yet.
+     */
+    private fun widenReceiveWindow(channel: Channel): Boolean {
+        val codec = channel.pipeline().get(Http2ConnectionHandler::class.java) ?: return false
+        val context = channel.pipeline().context(codec)
+        codec.encoder().writeSettings(context, Http2Settings().initialWindowSize(STREAM_WINDOW), context.newPromise())
+        val connection = codec.connection()
+        codec.decoder().flowController().incrementWindowSize(
+            connection.connectionStream(), CONNECTION_WINDOW - Http2CodecUtil.DEFAULT_WINDOW_SIZE,
+        )
+        return true
+    }
+
     companion object {
+        private const val STREAM_WINDOW = 2 shl 20
+        private const val CONNECTION_WINDOW = 8 shl 20
         private const val FLUSH_MS = 25L
 
         /** SHA-256 of the client's certificate on this connection (HTTP/2 streams live on child channels). */

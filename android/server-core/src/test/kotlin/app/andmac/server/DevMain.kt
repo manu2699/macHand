@@ -19,6 +19,7 @@ fun main(args: Array<String>) {
             override fun info() = DeviceInfo(device_id = "dev", name = "JVM dev server", model = "jvm")
             override fun volumes() = listOf(Volume(id = "dev", label = "root", root_path = root.path))
         },
+        Trash(listOf(root)),
     )
     server.start()
     val code = pairing.startPairing(ttlMs = 600_000)

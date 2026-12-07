@@ -2,8 +2,26 @@ import Foundation
 import CryptoKit
 import GRDB
 
+public struct UploadSpec: Sendable, Equatable {
+    public let id: String          // chosen by the Mac; names the partial file on the phone
+    public let directory: String
+    public let name: String
+    public let size: Int64
+    public let modifiedMs: Int64
+    public let sha256: String
+    public let conflict: ConflictPolicy
+}
+
+public enum UploadStep: Sendable, Equatable {
+    case more(Int64)                              // phone has this many bytes
+    case done(path: String, skipped: Bool)
+}
+
 /// What a copy needs from the phone; the client, or a fake in tests.
 public protocol TransferSource: RangeSource {
+    func uploadOffset(_ spec: UploadSpec, channel: FileChannel) async throws -> Int64
+    func uploadChunk(_ spec: UploadSpec, offset: Int64, data: Data, channel: FileChannel) async throws -> UploadStep
+    func abortUpload(_ spec: UploadSpec) async throws
     func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64)
 }
 
@@ -15,7 +33,7 @@ extension AndMacClient: TransferSource {
 }
 
 /// What to do when the destination name is taken.
-public enum ConflictPolicy: String, Codable, Sendable { case rename, replace }
+public enum ConflictPolicy: String, Codable, Sendable { case rename, replace, skip }
 
 public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
@@ -34,6 +52,8 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     /// Where the copy should land; replaced by the name actually used when done.
     public var destination: String
     public let conflict: ConflictPolicy
+    /// Mac → phone: `fileId` is the phone folder and `destination` the file on the Mac.
+    public var isUpload = false
     public var state: State = .queued
     public var done: Int64 = 0
     public var error: String?
@@ -44,12 +64,12 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public var remainingSeconds: Double? { speed > 0 && state == .running ? Double(size - done) / speed : nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, state, done, error, created
+        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, state, done, error, created
     }
 }
 
-/// Phone → Mac copies (CLAUDE.md "File operations"): a few at a time on their own connections, resumed from
-/// the partial file after a disconnect or restart (Range, 001), verified against the phone's SHA-256 before
+/// Copies in both directions (CLAUDE.md "File operations"): a few at a time on their own connections, resumed
+/// from the partial file after a disconnect or restart (Range / Content-Range, 001), verified by SHA-256 before
 /// they take their final name, with the original modification time. State is kept in SQLite (002).
 public actor TransferQueue {
     private final class Progress: @unchecked Sendable {
@@ -71,6 +91,7 @@ public actor TransferQueue {
     private let concurrency: Int
     private let retryDelay: TimeInterval
     private static let maxAttempts = 60
+    static let uploadChunkSize = 4 << 20
 
     private var transfers: [Transfer] = []
     private var running: [String: Running] = [:]
@@ -101,7 +122,7 @@ public actor TransferQueue {
                 var t = stored
                 if !t.state.finished && t.state != .paused { t.state = .queued }
                 // The partial file, not the last saved number, says how far it got.
-                if !t.state.finished {
+                if !t.state.finished && !t.isUpload {
                     let attributes = try? FileManager.default.attributesOfItem(atPath: Self.partFile(t).path)
                     t.done = (attributes?[.size] as? Int64) ?? 0
                 }
@@ -148,6 +169,21 @@ public actor TransferQueue {
         return t.id
     }
 
+    @discardableResult
+    public func upload(_ file: URL, to directory: String, conflict: ConflictPolicy = .rename) throws -> String {
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw TransferError.notAFile }
+        let modified = (attributes[.modificationDate] as? Date) ?? Date()
+        var t = Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: directory, name: file.lastPathComponent,
+                         size: (attributes[.size] as? Int64) ?? 0, modifiedMs: Int64(modified.timeIntervalSince1970 * 1000),
+                         destination: file.path, conflict: conflict, created: Date())
+        t.isUpload = true
+        transfers.append(t)
+        save(t)
+        pump()
+        return t.id
+    }
+
     public func pause(_ id: String) {
         guard let t = transfer(id), !t.state.finished else { return }
         stop(id)
@@ -166,7 +202,14 @@ public actor TransferQueue {
     public func cancel(_ id: String) {
         guard let t = transfer(id), !t.state.finished else { return }
         stop(id)
-        try? FileManager.default.removeItem(at: Self.partFile(t))
+        if t.isUpload {
+            if let source, t.deviceId == deviceId {
+                let spec = Self.spec(t, sha256: "")
+                Task { try? await source.abortUpload(spec) }
+            }
+        } else {
+            try? FileManager.default.removeItem(at: Self.partFile(t))
+        }
         update(id) { $0.state = .cancelled; $0.error = nil }
         pump()
     }
@@ -242,9 +285,10 @@ public actor TransferQueue {
             update(t.id) { $0.state = .running; $0.error = nil }
             let task = Task {
                 do {
-                    let landed = try await Self.copy(t, from: source, channel: .bulk(slot), progress: progress) {
-                        await self.update(t.id) { $0.state = .verifying }
-                    }
+                    let verifying = { @Sendable in await self.update(t.id) { $0.state = .verifying } }
+                    let landed = t.isUpload
+                        ? try await Self.send(t, to: source, channel: .bulk(slot), progress: progress, verifying: verifying)
+                        : try await Self.copy(t, from: source, channel: .bulk(slot), progress: progress, verifying: verifying)
                     self.finish(t.id, progress: progress, result: .success(landed))
                 } catch {
                     self.finish(t.id, progress: progress, result: .failure(error))
@@ -254,14 +298,17 @@ public actor TransferQueue {
         }
     }
 
-    private func finish(_ id: String, progress: Progress, result: Result<URL, Error>) {
+    private func finish(_ id: String, progress: Progress, result: Result<String, Error>) {
         // Paused, cancelled or detached transfers have already been dealt with.
         guard let r = running[id], r.progress === progress else { return }
         running[id] = nil
         switch result {
-        case .success(let url):
+        case .success(let path):
             attempts[id] = nil
-            update(id) { $0.state = .done; $0.done = $0.size; $0.destination = url.path; $0.error = nil }
+            update(id) { t in
+                t.state = .done; t.done = t.size; t.error = nil
+                if !t.isUpload { t.destination = path }
+            }
         case .failure(let error):
             attempts[id, default: 0] += 1
             if Self.isTemporary(error), attempts[id]! < Self.maxAttempts {
@@ -288,6 +335,8 @@ public actor TransferQueue {
     /// Worth retrying: the link dropped, as opposed to the phone saying no.
     static func isTemporary(_ error: Error) -> Bool {
         if error is URLError { return true }
+        // The phone is still draining the request that was cut off, or has a different offset: ask again.
+        if case ClientError.http(409) = error { return true }
         if case DownloadError.short = error { return true }
         return false
     }
@@ -304,7 +353,7 @@ public actor TransferQueue {
     }
 
     private static func copy(_ t: Transfer, from source: TransferSource, channel: FileChannel, progress: Progress,
-                             verifying: @escaping () async -> Void) async throws -> URL {
+                             verifying: @escaping @Sendable () async -> Void) async throws -> String {
         let part = partFile(t)
         // The phone hashes while the bytes travel.
         async let expected = source.fileHash(id: t.fileId)
@@ -323,7 +372,37 @@ public actor TransferQueue {
         try Task.checkCancellation()
         let modified = Date(timeIntervalSince1970: Double(phone.modifiedMs) / 1000)
         try FileManager.default.setAttributes([.modificationDate: modified, .creationDate: modified], ofItemAtPath: part.path)
-        return try place(part, at: URL(fileURLWithPath: t.destination), conflict: t.conflict)
+        return try place(part, at: URL(fileURLWithPath: t.destination), conflict: t.conflict).path
+    }
+
+    private static func spec(_ t: Transfer, sha256: String) -> UploadSpec {
+        UploadSpec(id: t.id, directory: t.fileId, name: t.name, size: t.size, modifiedMs: t.modifiedMs,
+                   sha256: sha256, conflict: t.conflict)
+    }
+
+    /// One upload, in pieces so an interrupted one continues where the phone says it is.
+    private static func send(_ t: Transfer, to target: TransferSource, channel: FileChannel, progress: Progress,
+                             verifying: @escaping @Sendable () async -> Void) async throws -> String {
+        let url = URL(fileURLWithPath: t.destination)
+        let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? -1
+        guard size == t.size else { throw TransferError.changedOnMac }
+        let spec = spec(t, sha256: try sha256(of: url).map { String(format: "%02x", $0) }.joined())
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var offset = try await target.uploadOffset(spec, channel: channel)
+        while true {
+            try Task.checkCancellation()
+            progress.done = offset
+            try file.seek(toOffset: UInt64(offset))
+            let chunk = try file.read(upToCount: uploadChunkSize) ?? Data()
+            if offset + Int64(chunk.count) >= t.size { await verifying() }
+            switch try await target.uploadChunk(spec, offset: offset, data: chunk, channel: channel) {
+            case .done(let path, _): return path
+            case .more(let next):
+                guard next > offset else { throw URLError(.badServerResponse) }
+                offset = next
+            }
+        }
     }
 
     static func sha256(of url: URL) throws -> Data {
@@ -373,9 +452,11 @@ public actor TransferQueue {
 }
 
 public enum TransferError: Error, CustomStringConvertible {
-    case changed, corrupt
+    case changed, corrupt, changedOnMac, notAFile
     public var description: String {
         switch self {
+        case .changedOnMac: return "the file changed on the Mac during the copy"
+        case .notAFile: return "folders are not uploaded yet"
         case .changed: return "the file changed on the phone during the copy"
         case .corrupt: return "the copy does not match the phone's checksum"
         }

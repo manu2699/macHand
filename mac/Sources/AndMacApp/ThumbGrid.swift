@@ -26,6 +26,7 @@ struct ThumbGrid: NSViewRepresentable {
         grid.allowsMultipleSelection = true
         grid.delegate = context.coordinator
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
+        grid.registerForDraggedTypes([.fileURL])       // files dropped from Finder are uploaded
         let open = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleClicked(_:)))
         open.numberOfClicksRequired = 2
         open.delaysPrimaryMouseButtonEvents = false
@@ -64,6 +65,7 @@ struct ThumbGrid: NSViewRepresentable {
         private var bench: GridBench?
         private weak var overlay: PreviewOverlay?
         private var devSelected = false
+        private var devUploaded = false
 
         init(model: AppModel) { self.model = model }
 
@@ -183,6 +185,21 @@ struct ThumbGrid: NSViewRepresentable {
             return model.promiser.provider(for: items[indexPath.item])
         }
 
+        func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
+                            proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
+                            dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
+            draggingInfo.draggingSource as? NSCollectionView === collectionView ? [] : .copy
+        }
+
+        func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
+                            indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
+            let urls = draggingInfo.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                                   options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            guard !urls.isEmpty else { return false }
+            DispatchQueue.main.async { [model] in model.upload(urls) }   // after the drag ends; may open an alert
+            return true
+        }
+
         private func menu(at index: IndexPath?) -> NSMenu? {
             guard let grid, let index else { return nil }
             if !grid.selectionIndexPaths.contains(index) {
@@ -193,10 +210,14 @@ struct ThumbGrid: NSViewRepresentable {
             let copy = NSMenuItem(title: "Copy to…", action: #selector(copyClicked), keyEquivalent: "")
             copy.target = self
             menu.addItem(copy)
+            let trash = NSMenuItem(title: "Move to Trash", action: #selector(trashClicked), keyEquivalent: "\u{8}")
+            trash.target = self
+            menu.addItem(trash)
             return menu
         }
 
         @objc private func copyClicked() { model.copyToFolder(selected) }
+        @objc private func trashClicked() { model.moveToTrash(selected) }
 
         private var firstSelected: FileEntry? {
             grid?.selectionIndexPaths.map(\.item).min().flatMap { $0 < items.count ? items[$0] : nil }
@@ -207,6 +228,7 @@ struct ThumbGrid: NSViewRepresentable {
             switch key {
             case .space: if e.kind != .directory { preview(e) }
             case .open: activate(e)
+            case .trash: model.moveToTrash(selected)
             }
             return true
         }
@@ -220,6 +242,18 @@ struct ThumbGrid: NSViewRepresentable {
 
         /// Dev aid: ANDMAC_SELECT=<file name> selects it once listed (then ANDMAC_KEYS can press Space).
         private func selectForDevelopment() {
+            // ANDMAC_TRASH_VIEW=<seconds> opens the trash sheet then.
+            if !devUploaded, let t = ProcessInfo.processInfo.environment["ANDMAC_TRASH_VIEW"].flatMap(Double.init) {
+                devUploaded = true
+                Timer.scheduledTimer(withTimeInterval: t, repeats: false) { [model] _ in MainActor.assumeIsolated { model.openTrash() } }
+            }
+            // ANDMAC_UPLOAD=<file> does what dropping it on the grid does, once the folder is listed.
+            if !devUploaded, let file = ProcessInfo.processInfo.environment["ANDMAC_UPLOAD"], !model.loading, !items.isEmpty {
+                devUploaded = true
+                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [model] _ in
+                    MainActor.assumeIsolated { model.upload([URL(fileURLWithPath: file)]) }
+                }
+            }
             guard !devSelected, let name = ProcessInfo.processInfo.environment["ANDMAC_SELECT"], let grid,
                   !model.loading, let e = items.first(where: { $0.name == name }) else { return }
             devSelected = true
@@ -242,7 +276,7 @@ struct ThumbGrid: NSViewRepresentable {
 
 /// The collection view, with Quick Look's keys on top of its own arrow-key selection.
 final class GridView: NSCollectionView {
-    enum Key { case space, open }
+    enum Key { case space, open, trash }
     var onKey: ((Key) -> Bool)?
     var menuForItem: ((IndexPath?) -> NSMenu?)?
 
@@ -255,6 +289,7 @@ final class GridView: NSCollectionView {
         switch event.keyCode {
         case 49: key = .space
         case 36, 76: key = .open
+        case 51 where event.modifierFlags.contains(.command): key = .trash      // ⌘⌫, as in Finder
         default: key = nil
         }
         if let key, onKey?(key) == true { return }

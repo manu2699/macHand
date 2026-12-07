@@ -26,6 +26,8 @@ class FsFileSource(
 
     override fun resolveFile(id: String): File? = resolve(id)?.takeIf { it.isFile }
 
+    override fun resolveDirectory(id: String): File? = resolve(id)?.takeIf { it.isDirectory }
+
     override fun stat(id: String, withMeta: Boolean): FileEntry? {
         val f = resolve(id) ?: return null
         val attrs = readAttrs(f) ?: return null
@@ -41,7 +43,8 @@ class FsFileSource(
         val indexMs = (System.nanoTime() - t0) / 1_000_000
         return object : DirListing {
             override val indexed: List<FileEntry> = meta.mapNotNull { (path, m) ->
-                if (m.isDirectory) toEntry(File(path), true, 0, maxOf(m.modifiedMs, 0), m)
+                if (isHidden(path.substringAfterLast('/'))) null
+                else if (m.isDirectory) toEntry(File(path), true, 0, maxOf(m.modifiedMs, 0), m)
                 else if (m.size >= 0 && m.modifiedMs >= 0) toEntry(File(path), false, m.size, m.modifiedMs, m)
                 else null
             }
@@ -57,6 +60,7 @@ class FsFileSource(
         var statted = 0
         val out = ArrayList<FileEntry>(names.size)
         for (name in names) {
+            if (isHidden(name)) continue
             val f = File(dir, name)
             val m = meta[f.path]
             if (m != null && !m.isDirectory && m.size >= 0 && m.modifiedMs >= 0) {
@@ -105,6 +109,10 @@ class FsFileSource(
     }
 
     companion object {
+        /** Trashed files and half-received uploads are not part of a folder's contents. */
+        fun isHidden(name: String): Boolean =
+            name == Trash.DIRECTORY || name.startsWith(".trashed-") || name.startsWith(Uploads.PREFIX)
+
         fun thumbVersion(mtime: Long, size: Long): String = "%x-%x".format(mtime, size)
 
         fun guessMime(name: String): String =

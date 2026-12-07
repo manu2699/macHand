@@ -19,6 +19,9 @@ interface FileSource {
 
     /** The real file behind [id] for ranged reads; null if missing, a directory, or outside roots. */
     fun resolveFile(id: String): File?
+
+    /** The directory behind [id]; null if missing, not a directory, or outside roots. */
+    fun resolveDirectory(id: String): File?
 }
 
 /** A directory listing in two steps: what the index knows (fast), then the real directory contents. */
@@ -57,6 +60,19 @@ data class MediaMeta(
     val stableId: String = "",
     val isDirectory: Boolean = false,
 )
+
+/** The platform's own trash for media (004). */
+interface SystemTrash {
+    /** Moves a media file to the system trash and returns how to restore it; null if this is not media. */
+    fun trash(file: File): String?
+
+    fun list(): List<TrashedFile>
+
+    /** Puts it back; returns where it is now. */
+    fun restore(trashId: String): File
+}
+
+data class TrashedFile(val trashId: String, val name: String, val originalPath: String, val size: Long, val expiresMs: Long)
 
 /** Ids are either absolute paths (directories, unindexed files) or index ids with this prefix (005). */
 const val STABLE_ID_PREFIX = "m:"

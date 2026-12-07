@@ -34,6 +34,31 @@ private final class FakePhone: TransferSource, @unchecked Sendable {
         }
     }
 
+    // Upload side: what the phone has received, and what it ended up with.
+    var received = Data()
+    var uploadDrops: [Int] = []        // one entry per chunk: bytes kept before the link fails
+    private(set) var uploadOffsets: [Int64] = []
+    private(set) var finishedSpec: UploadSpec?
+    private(set) var aborted = false
+
+    func uploadOffset(_ spec: UploadSpec, channel: FileChannel) async throws -> Int64 { Int64(received.count) }
+
+    func uploadChunk(_ spec: UploadSpec, offset: Int64, data: Data, channel: FileChannel) async throws -> UploadStep {
+        if stall { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        uploadOffsets.append(offset)
+        guard offset == Int64(received.count) else { throw ClientError.http(409) }
+        if !uploadDrops.isEmpty {
+            received.append(data.prefix(uploadDrops.removeFirst()))
+            throw URLError(.networkConnectionLost)
+        }
+        received.append(data)
+        if Int64(received.count) < spec.size { return .more(Int64(received.count)) }
+        finishedSpec = spec
+        return .done(path: spec.directory + "/" + spec.name, skipped: false)
+    }
+
+    func abortUpload(_ spec: UploadSpec) async throws { aborted = true }
+
     func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64) {
         (wrongHash ? Data(count: 32) : Data(SHA256.hash(data: content)), Int64(content.count), modifiedMs)
     }
@@ -121,6 +146,35 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         #expect(await after.snapshot().first?.done == 1000)
         #expect(await after.snapshot().first?.state == .queued)
         await q.detach()
+    }
+
+    @Test func uploadContinuesWhereThePhoneSaysItIs() async throws {
+        let big = Data((0 ..< (TransferQueue.uploadChunkSize + 5000)).map { UInt8(truncatingIfNeeded: $0 &* 13) })
+        let phone = FakePhone(Data()), file = tempDir().appendingPathComponent("up.mp4")
+        try big.write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_500_000_000)], ofItemAtPath: file.path)
+        phone.uploadDrops = [3000]
+        let q = try await queue(phone)
+        let id = try await q.upload(file, to: "/p/dir", conflict: .replace)
+        #expect(await q.wait(id)?.state == .done)
+        #expect(phone.received == big)
+        #expect(phone.uploadOffsets == [0, 3000, 3000 + Int64(TransferQueue.uploadChunkSize)])
+        let spec = try #require(phone.finishedSpec)
+        #expect(spec.modifiedMs == 1_500_000_000_000)
+        #expect(spec.sha256 == SHA256.hash(data: big).map { String(format: "%02x", $0) }.joined())
+        #expect(spec.conflict == .replace)
+    }
+
+    @Test func cancellingAnUploadTellsThePhone() async throws {
+        let phone = FakePhone(Data()), file = tempDir().appendingPathComponent("up.bin")
+        try content.write(to: file)
+        phone.stall = true
+        let q = try await queue(phone)
+        let id = try await q.upload(file, to: "/p/dir")
+        await q.cancel(id)
+        while !phone.aborted { try await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(await q.snapshot().first?.state == .cancelled)
+        #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test func cancelRemovesThePartialFile() async throws {
