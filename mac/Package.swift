@@ -26,7 +26,11 @@ let package = Package(
         ),
         .executableTarget(
             name: "AndMacApp", dependencies: ["AndMacCore"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            exclude: ["Info.plist"],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            // No app bundle yet: embed the plist (Local Network usage text) in the binary.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
+                                           "-Xlinker", "\(Context.packageDirectory)/Sources/AndMacApp/Info.plist"])]
         ),
         .executableTarget(
             name: "andmac-probe", dependencies: ["AndMacCore"],

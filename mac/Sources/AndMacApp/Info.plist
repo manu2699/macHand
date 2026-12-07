@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>and-mac</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>and-mac finds and connects to your phone on the local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_andmac._tcp</string>
+    </array>
+</dict>
+</plist>

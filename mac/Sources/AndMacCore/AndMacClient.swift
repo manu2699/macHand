@@ -101,8 +101,11 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return data
     }
 
-    public func hello() async throws -> HelloResponse {
-        try HelloResponse(serializedBytes: try await unary(request("/hello")))
+    /// `timeout` is short while probing candidate addresses: a stale one must not stall the connect.
+    public func hello(timeout: TimeInterval = 30) async throws -> HelloResponse {
+        var r = request("/hello")
+        r.timeoutInterval = timeout
+        return try HelloResponse(serializedBytes: try await unary(r))
     }
 
     /// Redeem the one-time code from the phone's QR; the phone then pins this client's certificate.

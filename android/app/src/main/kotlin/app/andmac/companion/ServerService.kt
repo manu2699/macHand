@@ -36,6 +36,7 @@ object ServerState {
 /** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
 class ServerService : Service() {
     private var server: AndMacServer? = null
+    private var advertiser: Advertiser? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
@@ -73,6 +74,7 @@ class ServerService : Service() {
             val s = AndMacServer(ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this)), source, thumbs, provider)
             s.start()
             server = s
+            advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
             ServerState.set(
                 ServerStatus(
                     running = true, port = s.boundPort, fingerprint = identity.fingerprintHex,
@@ -107,6 +109,7 @@ class ServerService : Service() {
     }
 
     override fun onDestroy() {
+        advertiser?.stop(); advertiser = null
         server?.stop(); server = null
         wakeLock?.takeIf { it.isHeld }?.release(); wifiLock?.takeIf { it.isHeld }?.release()
         ServerState.set(ServerStatus())

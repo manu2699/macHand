@@ -111,7 +111,8 @@ final class AppModel: ObservableObject {
                 }
                 loader = l
                 deviceName = c.hello.device.name
-                endpoint = "\(c.transport.rawValue) · \(c.endpoint)"
+                endpoint = "\(c.transport.rawValue) · \(c.endpoint)\(c.discovered ? " (Bonjour)" : "")"
+                pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
                 open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"] ?? rootPath)   // env: dev aid

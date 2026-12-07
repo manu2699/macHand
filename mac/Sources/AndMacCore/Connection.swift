@@ -10,6 +10,7 @@ public enum Connector {
         public let transport: Transport
         public let endpoint: String
         public let connectSeconds: Double
+        public let discovered: Bool     // the address came from Bonjour
     }
 
     private static func endpoints(_ addresses: [PairingPayload.Address], _ transport: Transport) throws -> [(String, Int)] {
@@ -19,16 +20,32 @@ public enum Connector {
         }
     }
 
+    /// 001 order: what Bonjour says now, then the last address that worked, then the others from the QR.
+    static func candidates(discovered: PairingPayload.Address?, saved: [PairingPayload.Address]) -> [PairingPayload.Address] {
+        guard let discovered else { return saved }
+        return [discovered] + saved.filter { $0 != discovered }
+    }
+
     public static func connect(_ d: PairedDevice, store: CredentialStore, via transport: Transport) async throws -> Result {
         let t0 = Date()
         let identity = try store.identity()
-        var lastError: Error = ClientError.server("no address to try")
-        for (host, port) in try endpoints(d.addresses, transport) {
+        var found: PairingPayload.Address?
+        var lastError: Error = ClientError.server("phone not found: is its server running on this network?")
+        if transport == .wifi {
+            do { found = try await Discovery.find(deviceId: d.deviceId) } catch { lastError = error }
+        }
+        let addresses = candidates(discovered: found, saved: d.addresses)
+        for (host, port) in try endpoints(addresses, transport) {
             let client = AndMacClient(host: host, port: port, fingerprint: d.fingerprint, identity: identity)
             do {
-                let hello = try await client.hello()
+                let hello = try await client.hello(timeout: 5)
+                if transport == .wifi {      // remember what worked, for networks without Bonjour
+                    let ordered = candidates(discovered: .init(host: host, port: port), saved: d.addresses)
+                    if ordered != d.addresses { var updated = d; updated.addresses = ordered; try? store.save(updated) }
+                }
                 return Result(client: client, hello: hello, transport: transport, endpoint: "\(host):\(port)",
-                              connectSeconds: Date().timeIntervalSince(t0))
+                              connectSeconds: Date().timeIntervalSince(t0),
+                              discovered: found == PairingPayload.Address(host: host, port: port))
             } catch { lastError = readable(error, refused: "the phone does not recognise this Mac: pair again") }
         }
         throw lastError

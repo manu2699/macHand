@@ -33,7 +33,7 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             return
         }
         let conn = try await Connector.connect(device, store: store, via: transport)
-        print("connected via \(transport.rawValue) to \(conn.endpoint) in \(ms(conn.connectSeconds))")
+        print("connected via \(transport.rawValue) to \(conn.endpoint)\(conn.discovered ? " (Bonjour)" : "") in \(ms(conn.connectSeconds))")
         print("device: \(conn.hello.device.name) android \(conn.hello.device.androidRelease) (sdk \(conn.hello.device.sdkInt)), protocol v\(conn.hello.protocolVersion)")
         print("protocol negotiated: \(conn.client.negotiatedProtocols)")
         for v in conn.hello.volumes { print("volume \(v.id): \(v.rootPath) free \(v.freeBytes / 1_000_000) MB of \(v.totalBytes / 1_000_000) MB") }

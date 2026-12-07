@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import Security
+import Network
 @testable import AndMacCore
 
 @Suite struct ProtoTests {
@@ -144,5 +145,30 @@ import Security
         #expect(try store.devices().sorted { $0.deviceId < $1.deviceId } == [a, b])
         try store.remove(deviceId: "a"); try store.remove(deviceId: "b")
         #expect(try store.devices().isEmpty)
+    }
+}
+
+@Suite struct DiscoveryTests {
+    @Test func discoveredAddressGoesFirstWithoutDuplicates() {
+        let a = PairingPayload.Address(host: "10.0.0.1", port: 1), b = PairingPayload.Address(host: "10.0.0.2", port: 1)
+        #expect(Connector.candidates(discovered: b, saved: [a, b]) == [b, a])
+        #expect(Connector.candidates(discovered: nil, saved: [a]) == [a])
+    }
+
+    /// Real mDNS on this machine, under a test-only service type.
+    @Test func findsAdvertisedServiceByDeviceId() async throws {
+        let type = "_andmactest._tcp", id = UUID().uuidString
+        let listener = try NWListener(using: .tcp)
+        listener.service = NWListener.Service(name: "t-\(id.prefix(8))", type: type, txtRecord: NWTXTRecord(["id": id]))
+        listener.newConnectionHandler = { $0.start(queue: .global()) }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        #expect(ready.wait(timeout: .now() + 5) == .success)
+        let found = try await Discovery.find(deviceId: id, type: type, timeout: 8)
+        #expect(found?.port == Int(listener.port!.rawValue))
+        #expect(found?.host.split(separator: ".").count == 4)
+        #expect(try await Discovery.find(deviceId: "someone-else", type: type, timeout: 1) == nil)
     }
 }
