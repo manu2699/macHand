@@ -167,6 +167,39 @@ class ServerIntegrationTest {
         assertTrue(status(client).map { it == 401 }.getOrDefault(true))
     }
 
+    /** Stand-in for MediaStore: an id table that follows renames. */
+    private class FakeIndex(val paths: MutableMap<String, String>) : MetaEnricher {
+        override fun enrich(dir: File) = paths.entries.filter { File(it.value).parentFile == dir }
+            .associate { it.value to MediaMeta(stableId = it.key) }
+        override fun pathOf(stableId: String) = paths[stableId]
+    }
+
+    @Test
+    fun stableIdSurvivesRenameAndMove() {
+        val dir = root.canonicalFile
+        val index = FakeIndex(mutableMapOf("m:v:7" to File(dir, "img0.jpg").path))
+        val source = FsFileSource(listOf(dir), index)
+        val before = source.list(dir.path)!!.associateBy { it.name }
+        assertEquals("m:v:7", before.getValue("img0.jpg").id)
+        assertEquals(File(dir, "img1.jpg").path, before.getValue("img1.jpg").id)   // unindexed: path
+        assertEquals(File(dir, "sub").path, before.getValue("sub").id)             // directory: path
+
+        val moved = File(dir, "sub/renamed.jpg")
+        assertTrue(File(dir, "img0.jpg").renameTo(moved))
+        index.paths["m:v:7"] = moved.path
+        assertEquals(moved, source.resolveFile("m:v:7"))
+        val after = source.stat("m:v:7")!!
+        assertEquals("m:v:7", after.id)
+        assertEquals(before.getValue("img0.jpg").thumb_version, after.thumb_version)   // so the cache still hits
+    }
+
+    @Test
+    fun indexCannotEscapeRoots() {
+        val source = FsFileSource(listOf(File(root, "sub")), FakeIndex(mutableMapOf("m:v:1" to File(root, "notes.txt").path)))
+        assertEquals(null, source.resolveFile("m:v:1"))
+        assertEquals(null, source.resolveFile("m:v:404"))
+    }
+
     @Test
     fun emptyMediaFilesGetNoThumbVersion() {
         File(root, ".temp-recording.mp4").createNewFile()

@@ -86,8 +86,9 @@ class ThumbService(
     }
 
     private fun versionOf(id: String): Pair<File, app.andmac.proto.FileEntry>? {
-        val entry = source.stat(id, withMeta = false) ?: return null
+        // Resolve the id once (an index lookup for stable ids), then work from the path.
         val file = source.resolveFile(id) ?: return null
+        val entry = source.stat(file.path, withMeta = false) ?: return null
         return file to entry
     }
 

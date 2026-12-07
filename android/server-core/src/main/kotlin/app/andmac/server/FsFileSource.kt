@@ -17,7 +17,8 @@ class FsFileSource(
 
     private fun resolve(id: String): File? {
         if (id.isEmpty()) return null
-        val f = File(id)
+        // Index ids are looked up fresh every time: a remembered path could by now name a different file.
+        val f = File(if (id.startsWith(STABLE_ID_PREFIX)) enricher?.pathOf(id) ?: return null else id)
         val canon = runCatching { f.canonicalFile }.getOrNull() ?: return null
         val inside = canonicalRoots.any { canon == it || canon.path.startsWith(it.path + File.separator) }
         return if (inside) canon else null
@@ -76,7 +77,7 @@ class FsFileSource(
         // Empty files (e.g. aborted camera recordings, `.temp-*.mp4`) can never be thumbnailed.
         val thumbable = size > 0 && (kind == FileKind.FILE_KIND_IMAGE || kind == FileKind.FILE_KIND_VIDEO)
         return FileEntry(
-            id = f.path,
+            id = meta?.stableId?.takeIf { !isDir && it.isNotEmpty() } ?: f.path,
             name = f.name,
             kind = kind,
             size = size.toULongOrZero(),

@@ -73,8 +73,8 @@ enum FileKind {
   FILE_KIND_OTHER = 8;
 }
 
-// One directory entry / file metadata record. `id` is an opaque string; in P0 it is the
-// absolute path on the phone. Clients must treat it as opaque.
+// One directory entry / file metadata record. `id` is an opaque string (docs/decisions/005-file-ids.md):
+// indexed files get an id that survives rename and move; directories and unindexed files use their path.
 message FileEntry {
   string id = 1;
   string name = 2;

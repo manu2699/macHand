@@ -16,6 +16,7 @@ import app.andmac.proto.Volume
 import app.andmac.server.DeviceProvider
 import app.andmac.server.MediaMeta
 import app.andmac.server.MetaEnricher
+import app.andmac.server.STABLE_ID_PREFIX
 import app.andmac.server.ThumbGenerator
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -81,6 +82,7 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
             MediaStore.Files.FileColumns.HEIGHT, MediaStore.Files.FileColumns.ORIENTATION,
             MediaStore.Files.FileColumns.DURATION, MediaStore.Files.FileColumns.MIME_TYPE,
             MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns._ID,
         )
         val primary = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
         val dirPath = dir.path.trimEnd('/') + "/"
@@ -100,12 +102,30 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
                     out[dirPath + name] = MediaMeta(
                         width = c.getInt(1), height = c.getInt(2), orientation = exifFromDegrees(c.getInt(3)),
                         durationMs = c.getLong(4), mime = c.getString(5) ?: "",
-                        size = c.getLong(6), modifiedMs = c.getLong(7) * 1000,
+                        // NULL until MediaProvider has scanned a fresh file: -1 makes the lister stat it.
+                        size = if (c.isNull(6)) -1 else c.getLong(6),
+                        modifiedMs = if (c.isNull(7)) -1 else c.getLong(7) * 1000,
+                        stableId = idPrefix() + c.getLong(8),
                     )
                 }
             }
         }
         return out
+    }
+
+    /** MediaStore ids are only meaningful while [MediaStore.getVersion] is unchanged, so it is part of the id. */
+    private fun idPrefix(): String = STABLE_ID_PREFIX +
+        Integer.toHexString(MediaStore.getVersion(context, MediaStore.VOLUME_EXTERNAL).hashCode()) + ":"
+
+    override fun pathOf(stableId: String): String? {
+        val prefix = idPrefix()
+        if (!stableId.startsWith(prefix)) return null
+        val row = stableId.removePrefix(prefix).toLongOrNull() ?: return null
+        val uri = android.content.ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), row)
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(MediaStore.Files.FileColumns.DATA), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
     }
 
     private fun escapeLike(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

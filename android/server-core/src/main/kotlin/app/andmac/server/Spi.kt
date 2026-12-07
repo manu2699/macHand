@@ -41,9 +41,17 @@ data class MediaMeta(
     /** From the index when known; lets listing skip a per-file stat. -1 = unknown. */
     val size: Long = -1,
     val modifiedMs: Long = -1,
+    /** Opaque id that survives rename and move ([STABLE_ID_PREFIX]...); empty = identify by path. */
+    val stableId: String = "",
 )
 
-fun interface MetaEnricher {
+/** Ids are either absolute paths (directories, unindexed files) or index ids with this prefix (005). */
+const val STABLE_ID_PREFIX = "m:"
+
+interface MetaEnricher {
     /** Metadata for files directly inside [dir], keyed by absolute path, for whatever the index knows. */
     fun enrich(dir: File): Map<String, MediaMeta>
+
+    /** Current path of a [MediaMeta.stableId]; null if it no longer exists. */
+    fun pathOf(stableId: String): String? = null
 }

@@ -335,8 +335,8 @@ public nonisolated struct Andmac_V1_Volume: Sendable {
   public init() {}
 }
 
-/// One directory entry / file metadata record. `id` is an opaque string; in P0 it is the
-/// absolute path on the phone. Clients must treat it as opaque.
+/// One directory entry / file metadata record. `id` is an opaque string (docs/decisions/005-file-ids.md):
+/// indexed files get an id that survives rename and move; directories and unindexed files use their path.
 public nonisolated struct Andmac_V1_FileEntry: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
