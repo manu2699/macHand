@@ -109,6 +109,13 @@ struct Toast: View {
                         .inlineButton().help("Dismiss").accessibilityLabel("Dismiss")
                 }
             }
+            if let opening = model.opening {
+                capsule {
+                    ProgressView().controlSize(.small)
+                    Text(opening).lineLimit(1).truncationMode(.middle)
+                    Button("Cancel") { model.cancelOpening() }.smallButton()
+                }
+            }
             if !model.notice.isEmpty {
                 capsule {
                     Text(model.notice).lineLimit(2)
@@ -119,6 +126,7 @@ struct Toast: View {
         .padding(Space.m)
         .animation(Motion.standard, value: model.error)
         .animation(Motion.standard, value: model.notice)
+        .animation(Motion.standard, value: model.opening)
     }
 
     private func capsule<C: View>(@ViewBuilder _ content: () -> C) -> some View {

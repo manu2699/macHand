@@ -390,8 +390,11 @@ struct ThumbGrid: NSViewRepresentable {
             activate(items[path.item])
         }
 
-        private func activate(_ e: FileEntry) {
-            if e.kind == .directory { model.open(e.id) } else { preview(e) }
+        /// Double-click, Return, ⌘O: into a folder, or the file (with the rest of the selection) in its app.
+        private func activate(_ e: FileEntry, with app: URL? = nil) {
+            if e.kind == .directory { return model.open(e.id) }
+            let chosen = selected.contains { $0.id == e.id } ? selected.filter { $0.kind != .directory } : [e]
+            model.openInApps(chosen, with: app) { preview($0) }
         }
 
         private func preview(_ e: FileEntry) {
@@ -493,6 +496,7 @@ struct ThumbGrid: NSViewRepresentable {
             let files = chosen.filter { $0.kind != .directory }
             let subject = chosen.count == 1 ? "“\(chosen[0].name)”" : "\(chosen.count) Items"
             add("Open", "arrow.up.forward.square", #selector(openClicked))
+            if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
             if !files.isEmpty {
                 menu.addItem(.separator())
                 add("Move to Trash", "trash", #selector(trashClicked))
@@ -508,6 +512,40 @@ struct ThumbGrid: NSViewRepresentable {
             return menu
         }
 
+        /// Finder's Open With: the usual app first, then the others that take this kind of file.
+        private func openWith(_ e: FileEntry, in menu: NSMenu) {
+            let parent = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
+            parent.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+            let list = NSMenu()
+            func add(_ app: URL, _ title: String) {
+                let item = NSMenuItem(title: title, action: #selector(openWithClicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = app
+                let icon = NSWorkspace.shared.icon(forFile: app.path)
+                icon.size = NSSize(width: Metric.listIcon, height: Metric.listIcon)
+                item.image = icon
+                list.addItem(item)
+            }
+            let usual = Handoff.defaultApp(for: e)
+            if let usual { add(usual, "\(Handoff.name(usual)) (default)") }
+            let others = Handoff.apps(for: e).filter { $0 != usual }
+                .sorted { Handoff.name($0).localizedStandardCompare(Handoff.name($1)) == .orderedAscending }
+            if usual != nil, !others.isEmpty { list.addItem(.separator()) }
+            for app in others { add(app, Handoff.name(app)) }
+            if list.numberOfItems > 0 { list.addItem(.separator()) }
+            let other = NSMenuItem(title: "Other…", action: #selector(openWithOtherClicked), keyEquivalent: "")
+            other.target = self
+            list.addItem(other)
+            parent.submenu = list
+            menu.addItem(parent)
+        }
+
+        @objc private func openWithClicked(_ item: NSMenuItem) {
+            if let app = item.representedObject as? URL, let e = firstSelected { activate(e, with: app) }
+        }
+        @objc private func openWithOtherClicked() {
+            if let app = Handoff.chooseApp(), let e = firstSelected { activate(e, with: app) }
+        }
         @objc private func openClicked() { if let e = firstSelected { activate(e) } }
         @objc private func lookClicked() { model.quickLook() }
         @objc private func addClicked() { model.chooseUpload() }

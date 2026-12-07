@@ -287,3 +287,53 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         #expect(!DragOut.moves(byDefault: false, option: true, command: true))
     }
 }
+
+@Suite struct OpenedFilesTests {
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent("opened-\(UUID().uuidString)")
+
+    private func setUp() throws -> (OpenedFiles, URL, FileEntry) {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("source")
+        try Data("from the phone".utf8).write(to: source)
+        var e = FileEntry()
+        e.id = "7"; e.name = "Notes.docx"; e.size = 14; e.modifiedMs = 1_700_000_000_000
+        return (OpenedFiles(directory: root.appendingPathComponent("opened")), source, e)
+    }
+
+    @Test func copyKeepsTheNameAndIsQuarantined() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (files, source, e) = try setUp()
+        let copy = try files.place(source, e, deviceId: "phone")
+        #expect(copy.lastPathComponent == "Notes.docx")
+        #expect(try copy.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil)
+    }
+
+    @Test func savedChangesSurviveReopeningAndPruning() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (files, source, e) = try setUp()
+        let copy = try files.place(source, e, deviceId: "phone")
+        try Data("edited on the Mac".utf8).write(to: copy)
+        #expect(try files.place(source, e, deviceId: "phone") == copy)
+        files.prune(olderThan: 60, now: Date().addingTimeInterval(3600))
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "edited on the Mac")
+    }
+
+    @Test func untouchedCopyIsPrunedOnlyWhenOld() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (files, source, e) = try setUp()
+        let copy = try files.place(source, e, deviceId: "phone")
+        files.prune(olderThan: 60)
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+        files.prune(olderThan: 60, now: Date().addingTimeInterval(3600))
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    @Test func thingsThatRunAreNeverHandedOver() {
+        for name in ["a.command", "a.sh", "a.py", "a.pkg", "a.dmg", "a.app", "a.webloc", "a.terminal", "a.scpt", "a.jar"] {
+            #expect(OpenedFiles.isRunnable(name), "\(name)")
+        }
+        for name in ["a.docx", "a.pdf", "a.jpg", "a.mp4", "a.txt", "a.zip", "a.apk", "noextension"] {
+            #expect(!OpenedFiles.isRunnable(name), "\(name)")
+        }
+    }
+}

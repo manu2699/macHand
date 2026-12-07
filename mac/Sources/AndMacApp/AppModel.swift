@@ -96,6 +96,9 @@ final class AppModel: ObservableObject {
     /// Content view hook: the "on this Mac" marks changed.
     var onMarks: (() -> Void)?
     private var errorTask: Task<Void, Never>?
+    /// "Opening “x”…" while a file is on its way to another app.
+    @Published var opening: String?
+    private var openTask: Task<Void, Never>?
     /// Closes the preview popup; false when there is none.
     var closePreview: () -> Bool = { false }
     /// Deletes the file shown in the preview popup; false when there is none.
@@ -136,6 +139,7 @@ final class AppModel: ObservableObject {
             }
         } catch { self.error = Plain.message(error) }
         promiser.copy = { [weak self] promise, url, done in self?.fulfil(promise, at: url, done: done) }
+        Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -550,6 +554,54 @@ final class AppModel: ObservableObject {
             self.error = kept + ": " + Plain.message(error)
             return false
         }
+    }
+
+    // MARK: Open in an app on this Mac
+
+    /// Double-click and ⌘O: a copy of each file opens in its app, as in Finder. A file no app takes, or one
+    /// that would run, is previewed instead. `with` is the choice from Open With.
+    func openInApps(_ files: [FileEntry], with chosen: URL? = nil, preview: (FileEntry) -> Void) {
+        guard let context = previewContext, let first = files.first else { return }
+        if files.count > 10 { error = "Opening the first 10 files only." }
+        let wanted: [(FileEntry, URL)] = files.prefix(10).compactMap { e in
+            guard !OpenedFiles.isRunnable(e.name), let app = chosen ?? Handoff.defaultApp(for: e) else { return nil }
+            return (e, app)
+        }
+        guard !wanted.isEmpty else {
+            if OpenedFiles.isRunnable(first.name) {
+                undoable = []
+                notice = "This file could run on your Mac, so it is only previewed."
+            }
+            return preview(first)
+        }
+        openTask?.cancel()
+        opening = wanted.count == 1 ? "Opening “\(wanted[0].0.name)” in \(Handoff.name(wanted[0].1))…"
+            : "Opening \(Format.count(wanted.count, "file"))…"
+        openTask = Task {
+            do {
+                for (e, app) in wanted {
+                    let cached = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
+                    try Task.checkCancellation()
+                    let copy = try OpenedFiles().place(cached, e, deviceId: context.deviceId)
+                    Handoff.launch(copy, with: app) { self.error = Plain.message($0) }
+                }
+                opening = nil
+                // Only where somebody might type into it.
+                if wanted.contains(where: { ![.image, .video, .audio].contains($0.0.kind) }) {
+                    undoable = []
+                    notice = "Opened a copy. Changes you save stay on this Mac."
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                opening = nil
+                self.error = Plain.message(error)
+            }
+        }
+    }
+
+    func cancelOpening() {
+        openTask?.cancel()
+        opening = nil
     }
 
     // MARK: Mac → phone

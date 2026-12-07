@@ -150,6 +150,23 @@ Inactive window: `screenshots/sidebar/after-inactive.png`. Sizes were set for th
 (`-NSTableViewDefaultSizeMode 1|2|3`). Only medium was compared with Finder (the Mac's own setting); small and
 large keep the same proportion. The Finder crop itself is not in the repository, since it shows your desktop.
 
+## Opening files in Mac apps
+
+- Space / ⌘Y: Quick Look preview, as before.
+- Double-click, Return, ⌘O, ⌘↓ or "Open": the file is copied to
+  `~/Library/Application Support/and-mac/opened` and opened in the Mac's default app for that type
+  (for example LibreOffice for `.docx`). Up to 10 files at once.
+- Right-click → Open With: pick another app, or "Other…".
+- A big file must finish copying first. A toast shows this, with Cancel.
+- It is a copy. Changes saved on the Mac do not go back to the phone.
+- Files that could run on the Mac (scripts, installers, disk images, links) are only previewed. So are
+  types no app claims. Copies are quarantined, like downloads.
+- Copies not opened for 7 days are removed at launch, unless they were changed.
+
+Checked against the dev server with launching replaced by a log line: docx, txt, json, zip chose the
+default app; a shell script and an apk were only previewed; Space did not launch anything. Not checked:
+a real launch, the Open With submenu entries and "Other…", cancelling a long copy.
+
 ## Remaining issues
 
 Not built:
@@ -158,6 +175,7 @@ Not built:
 - Recents and smart folders: need a recursive query on the phone. Left out rather than shown dead.
 - Rename, New Folder, and copy/delete/upload of folders (Return opens instead of renaming).
 - Column view; dropping onto a subfolder.
+- Sending edits made in a Mac app back to the phone.
 - The "on this Mac" mark lasts only while the transfer list is not cleared; it needs its own record.
 
 Not checked on screen (needs a person or a phone): drag highlight and drag to Finder, share picker, camera
