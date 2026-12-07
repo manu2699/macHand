@@ -86,7 +86,9 @@ enum DevDriver {
             "return": (36, "\r"), "delete": (51, "\u{7f}"), "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
             "tab": (48, "\t"),
         ]
-        let (code, chars) = codes[name] ?? (0, name)
+        var (code, chars) = codes[name] ?? (0, name)
+        // The menu's ⌘⌫ equivalent is backspace; a real keyboard event is matched to it, a synthetic DEL is not.
+        if name == "delete", flags.contains(.command) { chars = "\u{8}" }
         if name == "return", NSApp.modalWindow === window, let button = window.defaultButtonCell { return button.performClick(nil) }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,

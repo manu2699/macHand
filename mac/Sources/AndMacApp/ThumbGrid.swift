@@ -71,6 +71,7 @@ struct ThumbGrid: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.show(model.viewMode)
         context.coordinator.listingChanged()
+        context.coordinator.covered(model.location == .trash)
     }
 
     /// Losing the phone takes this view away; the preview popup must go with it.
@@ -104,7 +105,7 @@ struct ThumbGrid: NSViewRepresentable {
             grid.onType = { [weak self] text in self?.typeSelect(text) }
             grid.onDragEnd = { [weak container] in container?.ring.isHidden = true }
             table.onDragEnd = grid.onDragEnd
-            table.isOnMac = { [weak self] id in self?.model.onMac.contains(id) ?? false }
+            table.isOnMac = { [weak self] e in self?.model.isOnMac(e) ?? false }
             model.share = { [weak self] in self?.share() }
             model.onMarks = { [weak self] in self?.refreshMarks() }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
@@ -124,7 +125,7 @@ struct ThumbGrid: NSViewRepresentable {
                                                    name: NSView.boundsDidChangeNotification, object: tableScroll.contentView)
             overlay.placeholder = { [weak self] id in self?.model.image(for: id) }
             overlay.onShow = { [weak self] e in self?.reveal(e) }
-            overlay.onClose = { [weak self] in self?.focus() }
+            overlay.onClose = { [weak self] in self?.focus(); self?.galleryFollows() }
             overlay.onDelete = { [weak self] e in await self?.model.trash([e]).first }
             overlay.onRestore = { [weak self] id in await self?.model.putBack([id]) ?? false }
             overlay.onSave = { [weak self] e in self?.model.copyToFolder([e], quietly: true) }
@@ -149,6 +150,7 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         private func focus() {
+            guard !isCovered else { return }
             let view: NSView? = mode == .list ? table : grid
             view?.window?.makeFirstResponder(view)
         }
@@ -174,9 +176,24 @@ struct ThumbGrid: NSViewRepresentable {
             if previous != nil { DispatchQueue.main.async { [weak self] in self?.focus() } }
         }
 
+        private var isCovered = false
+
+        /// Trash lies over the files: nothing underneath may keep playing or take keys.
+        func covered(_ now: Bool) {
+            guard now != isCovered else { return }
+            isCovered = now
+            if now {
+                container?.gallery.show(nil, context: nil, placeholder: nil)
+                container?.window?.makeFirstResponder(nil)
+            } else {
+                galleryFollows()
+                DispatchQueue.main.async { [weak self] in self?.focus() }
+            }
+        }
+
         /// The gallery always shows something: the selection, or else the first file.
         private func galleryFollows() {
-            guard mode == .gallery, let gallery = container?.gallery else { container?.gallery.show(nil, context: nil, placeholder: nil); return }
+            guard mode == .gallery, !isCovered, !overlay.isOpen, let gallery = container?.gallery else { container?.gallery.show(nil, context: nil, placeholder: nil); return }
             if selectedIndices.isEmpty, let first = items.first(where: { $0.kind != .directory }) ?? items.first {
                 select([first.id])
                 return
@@ -197,7 +214,9 @@ struct ThumbGrid: NSViewRepresentable {
 
         private func refreshMarks() {
             table?.refreshMarks()
-            for case let item as ThumbItem in grid?.visibleItems() ?? [] { item.mark(model.onMac.contains(item.entryId)) }
+            for case let item as ThumbItem in grid?.visibleItems() ?? [] {
+                if let e = items.first(where: { $0.id == item.entryId }) { item.mark(model.isOnMac(e)) }
+            }
         }
 
         /// Both, always: AppKit may lay out the hidden view too, and it must not remember an older listing.
@@ -305,7 +324,7 @@ struct ThumbGrid: NSViewRepresentable {
             let item = collectionView.makeItem(withIdentifier: ThumbItem.reuseId, for: indexPath) as! ThumbItem
             guard indexPath.item < items.count else { return item }
             let e = items[indexPath.item]
-            item.show(e, image: model.image(for: e.id), failed: model.thumbFailed(e.id), onMac: model.onMac.contains(e.id))
+            item.show(e, image: model.image(for: e.id), failed: model.thumbFailed(e.id), onMac: model.isOnMac(e))
             return item
         }
 
@@ -374,6 +393,7 @@ struct ThumbGrid: NSViewRepresentable {
         private func preview(_ e: FileEntry) {
             guard let context = model.previewContext else { return }
             guard let window = grid?.window else { return }
+            container?.gallery.show(nil, context: nil, placeholder: nil)     // one player at a time
             overlay.open(items, at: e, context: context, over: window)
         }
 
@@ -515,7 +535,7 @@ struct ThumbGrid: NSViewRepresentable {
         private var firstSelected: FileEntry? { selectedIndices.first.map { items[$0] } }
 
         private func handle(_ key: FileKey) -> Bool {
-            guard let e = firstSelected else { return false }
+            guard !isCovered, let e = firstSelected else { return false }
             switch key {
             case .space: if e.kind != .directory { preview(e) }
             case .open: activate(e)

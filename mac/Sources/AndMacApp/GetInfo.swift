@@ -8,7 +8,7 @@ enum InfoPanel {
     private static var open: [String: NSPanel] = [:]
 
     static func show(_ e: FileEntry, model: AppModel) {
-        if let panel = open[e.id] { return panel.makeKeyAndOrderFront(nil) }
+        if let panel = open[e.id], panel.isVisible { return panel.makeKeyAndOrderFront(nil) }
         let volume = model.volumes.first { $0.rootPath == e.id }
         var rows: [(String, String)] = [("Kind", volume != nil ? "Phone storage" : FileIcon.kind(of: e))]
         if let volume, volume.totalBytes > 0 {
@@ -24,7 +24,7 @@ enum InfoPanel {
         if e.modifiedMs > 0 { rows.append(("Modified", Format.date(ms: e.modifiedMs))) }
         if let size = PreviewOverlay.dimensions(e) { rows.append(("Dimensions", size)) }
         if e.durationMs > 0 { rows.append(("Duration", Format.clock(ms: e.durationMs))) }
-        if e.kind != .directory { rows.append(("On this Mac", model.onMac.contains(e.id) ? "Yes" : "Not copied")) }
+        if e.kind != .directory { rows.append(("On this Mac", model.isOnMac(e) ? "Yes" : "Not copied")) }
         let thumb = model.image(for: e.id)
 
         let view = InfoView(name: e.name, icon: FileIcon.image(for: e), thumbnail: thumb, rows: rows)
@@ -34,12 +34,9 @@ enum InfoPanel {
         panel.isReleasedWhenClosed = false
         panel.setContentSize(panel.contentViewController!.view.fittingSize)
         panel.center()
-        let offset = CGFloat(open.count) * Space.xl
+        let offset = CGFloat(open.values.filter(\.isVisible).count) * Space.xl
         panel.setFrameOrigin(NSPoint(x: panel.frame.minX + offset, y: panel.frame.minY - offset))
         open[e.id] = panel
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
-            MainActor.assumeIsolated { open[e.id] = nil }
-        }
         panel.makeKeyAndOrderFront(nil)
     }
 }

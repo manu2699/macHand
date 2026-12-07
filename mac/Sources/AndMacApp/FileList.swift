@@ -32,7 +32,7 @@ enum FileIcon {
 final class FileTable: NSTableView {
     var onKey: ((FileKey) -> Bool)?
     var onDragEnd: (() -> Void)?
-    var isOnMac: (String) -> Bool = { _ in false }
+    var isOnMac: (FileEntry) -> Bool = { _ in false }
     var menuForRow: ((Int?) -> NSMenu?)?
 
     init() {
@@ -43,11 +43,12 @@ final class FileTable: NSTableView {
         allowsMultipleSelection = true
         allowsColumnReordering = false
         columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        for (key, width) in [(AppModel.Sort.name, 300.0), (.modified, 170), (.size, 80), (.kind, 150)] {
+        // Name takes what the others leave, and never less than a readable file name.
+        for (key, width, least) in [(AppModel.Sort.name, 240.0, 200.0), (.modified, 168, 128), (.size, 72, 56), (.kind, 112, 80)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key.rawValue))
             column.title = key.rawValue
             column.width = width
-            column.minWidth = 70
+            column.minWidth = least
             column.sortDescriptorPrototype = NSSortDescriptor(key: key.rawValue, ascending: key == .name || key == .kind)
             addTableColumn(column)
         }
@@ -65,7 +66,7 @@ final class FileTable: NSTableView {
     func cell(_ id: NSUserInterfaceItemIdentifier, for e: FileEntry, image: IOSurface?) -> NSView {
         if id.rawValue == AppModel.Sort.name.rawValue {
             let cell = makeView(withIdentifier: id, owner: nil) as? NameCell ?? NameCell(identifier: id)
-            cell.show(e, image: image, onMac: isOnMac(e.id))
+            cell.show(e, image: image, onMac: isOnMac(e))
             return cell
         }
         let text = makeView(withIdentifier: id, owner: nil) as? TextCell ?? TextCell(identifier: id)
@@ -83,7 +84,7 @@ final class FileTable: NSTableView {
         let column = column(withIdentifier: NSUserInterfaceItemIdentifier(AppModel.Sort.name.rawValue))
         guard column >= 0 else { return }
         enumerateAvailableRowViews { row, _ in
-            if let cell = row.view(atColumn: column) as? NameCell { cell.mark(self.isOnMac(cell.entryId)) }
+            if let cell = row.view(atColumn: column) as? NameCell, let e = cell.entry { cell.mark(self.isOnMac(e)) }
         }
     }
 
@@ -131,7 +132,8 @@ final class FileTable: NSTableView {
         private let thumb = NSView()
         private let label = NSTextField(labelWithString: "")
         private let badge = NSImageView()
-        private(set) var entryId = ""
+        private(set) var entry: FileEntry?
+        var entryId: String { entry?.id ?? "" }
 
         init(identifier: NSUserInterfaceItemIdentifier) {
             super.init(frame: .zero)
@@ -148,7 +150,7 @@ final class FileTable: NSTableView {
         required init?(coder: NSCoder) { fatalError("not used") }
 
         func show(_ e: FileEntry, image: IOSurface?, onMac: Bool) {
-            entryId = e.id
+            entry = e
             label.stringValue = e.name
             icon.image = FileIcon.image(for: e)
             mark(onMac)

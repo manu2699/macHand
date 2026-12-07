@@ -47,8 +47,8 @@ final class AppModel: ObservableObject {
     /// Loading has taken long enough to say so.
     @Published var slow = false
     @Published var filter = Filter.all { didSet { if filter != oldValue { present() } } }
-    /// Phone file ids this Mac has a verified copy of (from the transfer list, until it is cleared).
-    @Published private(set) var onMac = Set<String>()
+    /// Files of this phone with a verified copy on this Mac, by id (from the transfer list, until cleared).
+    private var copies: [String: Transfer] = [:]
     @Published var trashSelection = Set<String>()
     @Published private(set) var stayDisconnected = false
     @Published var search = "" { didSet { if search != oldValue { present() } } }
@@ -297,6 +297,7 @@ final class AppModel: ObservableObject {
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
+                updateCopies()
                 let client = c.client, transport = c.transport
                 await queue?.attach(deviceId: device.deviceId, source: client) {
                     // Same address first; otherwise find the phone again (new IP, replugged cable).
@@ -614,13 +615,26 @@ final class AppModel: ObservableObject {
     private func apply(_ list: [Transfer]) {
         if list != transfers {
             transfers = list
-            let copied = Set(list.filter { !$0.isUpload && $0.state == .done && FileManager.default.fileExists(atPath: $0.destination) }
-                .map(\.fileId))
-            if copied != onMac { onMac = copied; onMarks?() }
+            updateCopies()
         }
         let uploaded = list.filter { $0.isUpload && $0.state == .done && !seenUploads.contains($0.id) }
         seenUploads.formUnion(uploaded.map(\.id))
         if state == .connected, uploaded.contains(where: { $0.fileId == path }) { refresh() }
+    }
+
+    private func updateCopies() {
+        let phone = previewContext?.deviceId
+        let done = transfers.filter {
+            !$0.isUpload && $0.state == .done && $0.deviceId == phone && FileManager.default.fileExists(atPath: $0.destination)
+        }
+        let fresh = Dictionary(done.map { ($0.fileId, $0) }, uniquingKeysWith: { _, later in later })
+        if fresh != copies { copies = fresh; onMarks?() }
+    }
+
+    /// The copy must be of the file as it is now: same size and date.
+    func isOnMac(_ e: FileEntry) -> Bool {
+        guard let t = copies[e.id] else { return false }
+        return t.size == Int64(e.size) && t.modifiedMs == e.modifiedMs
     }
 
     func transferAction(_ action: @escaping (TransferQueue) async -> Void) {

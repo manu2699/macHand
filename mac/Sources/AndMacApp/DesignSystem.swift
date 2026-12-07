@@ -121,8 +121,8 @@ struct StateView<Actions: View>: View {
                 .accessibilityHidden(true)
             Text(title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
             if !message.isEmpty {
-                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                // No `fixedSize`: measured at zero width it asks for a very tall view and pushes the bars out.
+                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(4)
             }
             // A fixed slot, so switching between "busy" and "waiting" does not move anything.
             ProgressView().controlSize(.small).opacity(busy ? 1 : 0).accessibilityHidden(!busy)
