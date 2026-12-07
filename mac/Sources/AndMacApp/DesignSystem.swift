@@ -62,6 +62,12 @@ enum Contrast {
     static var increased: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
 }
 
+/// Colours that carry meaning. Everything else is the accent or a semantic label colour.
+enum Tint {
+    /// A failure, or a button that destroys.
+    static var error: Color { Color(nsColor: .systemRed) }
+}
+
 // MARK: - Controls
 //
 // Five, and no others:
@@ -76,7 +82,7 @@ extension View {
     func secondaryButton() -> some View { buttonStyle(.bordered).controlSize(.large) }
     /// Compact secondary, for bars and popovers.
     func smallButton() -> some View { buttonStyle(.bordered).controlSize(.small) }
-    func destructiveButton() -> some View { buttonStyle(.bordered).controlSize(.large).foregroundStyle(.red) }
+    func destructiveButton() -> some View { buttonStyle(.bordered).controlSize(.large).foregroundStyle(Tint.error) }
     func inlineButton() -> some View { buttonStyle(.borderless) }
 }
 

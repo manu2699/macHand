@@ -91,4 +91,4 @@ files). Screenshots: `screenshots/before/`. Status column: result of the redesig
 |---|---|---|
 | Y1 | Spacing, radius and font sizes are literals in every file (2, 3, 6, 8, 10, 12, 14, 18…). | Fixed |
 | Y2 | At least five button styles: bordered, borderedProminent, borderless, accessoryBar, custom NSButtons. | Fixed |
-| Y3 | Toast and transfer animations do not consider Reduce Motion (they have no transitions at all). | Fixed; Reduce Motion setting not tried on screen |
+| Y3 | Toast and transfer animations do not consider Reduce Motion (they have no transitions at all). | Fixed; motion not judged by eye |

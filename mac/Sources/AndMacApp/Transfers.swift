@@ -173,7 +173,7 @@ private struct TransferRow: View {
                     ProgressView(value: Double(t.done), total: Double(max(t.size, 1))).controlSize(.small)
                 }
                 Text(detail).font(.subheadline).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(t.state == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(t.state == .failed ? AnyShapeStyle(Tint.error) : AnyShapeStyle(.secondary))
                     .help(detail)
             }
             Spacer(minLength: 0)

@@ -7,23 +7,55 @@ import AndMacCore
 enum FileIcon {
     private static var cache: [String: NSImage] = [:]
 
+    /// Phone files that macOS reads wrongly (".bin" as MacBinary), or only knows through whatever apps happen to
+    /// be installed on this Mac, which then lend them their own name and icon.
+    private static let phoneTypes: [String: (kind: String, type: UTType)] = [
+        "apk": ("Android app", .data), "bin": ("BIN file", .data), "dat": ("DAT file", .data),
+        "opus": ("Opus audio", .audio), "m4a": ("MPEG-4 audio", .audio), "3gp": ("3GP video", .movie),
+        "mkv": ("Matroska video", .movie), "heic": ("HEIC image", .heic), "dng": ("DNG raw image", .rawImage),
+    ]
+
+    private static func ext(_ e: FileEntry) -> String { (e.name as NSString).pathExtension.lowercased() }
+
     static func type(of e: FileEntry) -> UTType {
         if e.kind == .directory { return .folder }
-        return UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
+        return phoneTypes[ext(e)]?.type ?? UTType(filenameExtension: ext(e)) ?? .data
     }
 
     static func image(for e: FileEntry) -> NSImage {
-        let type = type(of: e)
-        if let cached = cache[type.identifier] { return cached }
-        let image = NSWorkspace.shared.icon(for: type)
-        cache[type.identifier] = image
+        let type = type(of: e), package = ext(e) == "apk" && e.kind != .directory
+        let key = package ? "apk" : type.identifier
+        if let cached = cache[key] { return cached }
+        var image = NSWorkspace.shared.icon(for: type)
+        if package { image = labelled(image, symbol: "shippingbox.fill") }
+        cache[key] = image
         return image
+    }
+
+    /// macOS has no icon for an Android package: its blank page, with a box on it.
+    private static func labelled(_ page: NSImage, symbol: String) -> NSImage {
+        NSImage(size: page.size, flipped: false) { rect in
+            page.draw(in: rect)
+            let style = NSImage.SymbolConfiguration(pointSize: rect.width, weight: .regular)
+                .applying(.init(paletteColors: [.systemGray]))
+            guard let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(style) else { return true }
+            let scale = rect.width * 0.5 / max(glyph.size.width, glyph.size.height)
+            let size = NSSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
+            glyph.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                                  width: size.width, height: size.height))
+            return true
+        }
     }
 
     static func kind(of e: FileEntry) -> String {
         if e.kind == .directory { return "Folder" }
-        if (e.name as NSString).pathExtension.lowercased() == "apk" { return "Android app" }
-        let description = type(of: e).localizedDescription ?? "Document"
+        if let known = phoneTypes[ext(e)] { return known.kind }
+        let type = type(of: e)
+        // A type macOS made up on the spot, or no type at all: name the extension rather than guess.
+        guard type != .data, !type.isDynamic, let description = type.localizedDescription else {
+            return ext(e).isEmpty ? "Document" : "\(ext(e).uppercased()) file"
+        }
         return description.prefix(1).uppercased() + description.dropFirst()
     }
 }

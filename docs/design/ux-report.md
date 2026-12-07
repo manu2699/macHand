@@ -28,6 +28,11 @@ connection with transport and speed; Disconnect and Forget live in its menu).
 ⌘⌫ Move to Trash (Put Back in Trash; deletes text while typing), ⇧⌘O add files, ⌘S save to Mac, ⇧⌘. hidden
 files, ⌘R refresh. Context menus follow Finder's order and wording.
 
+**File types.** Icons are macOS's own type icons; image and video rows show the phone's thumbnail. Where macOS
+reads a phone file wrongly or borrows from apps installed on this Mac (`.apk .bin .dat .opus .m4a .3gp .mkv
+.heic .dng`), the app sets Kind and icon itself; unknown types read "XYZ file" or "Document". `.apk` has a
+box on the blank page. System document icons are pale at list size, as they are in Finder.
+
 **Preview.** Follows light and dark, uses the window material, close on the left, icon actions on the right,
 position and Undo in the footer. Unsupported types and audio show icon and name.
 
@@ -48,6 +53,7 @@ user's accent.
 | `Radius` | small 4, medium 8, large 12 |
 | `Metric` | bar and list row 24, list icon 16, grid cell 120×152, film cell 72×72, text column 400 |
 | `Fonts` | body, title, label (12 pt), caption |
+| `Tint` | `error` (system red), the only status colour |
 | `Motion`, `Contrast` | no animation with Reduce Motion; stronger fills with Increase Contrast |
 
 | Control style | Use |
@@ -84,7 +90,8 @@ Shots are light unless named.
 | Get Info | – | <img src="screenshots/after/info.png" width="380"> |
 
 Also in `screenshots/after/`: video preview, dark preview, list in dark, the 860×520 minimum, disconnected,
-dark pairing, and pink accent (`grid-pink.png`, `list-pink.png`).
+dark pairing, pink accent (`grid-pink.png`, `list-pink.png`), graphite (`list-graphite.png`) and the
+accessibility settings (`contrast-grid.png`, `contrast-preview.png`).
 
 ## Verification
 
@@ -92,6 +99,11 @@ dark pairing, and pink accent (`grid-pink.png`, `list-pink.png`).
 - By driving the app: view and navigation shortcuts, ⌘I, ⌘F, type-to-select, preview keys and Undo, ⌘⌫ in
   files, Trash and the search field, automatic reconnect after a lost link, light, dark, pink accent, forced
   high-contrast appearances, minimum window size.
+- Reduce Motion, Reduce Transparency, Increase Contrast and the graphite accent were set for the app's process
+  only, with launch arguments (`-reduceMotion YES -reduceTransparency YES -increaseContrast YES`,
+  `-AppleAccentColor '<integer>-1</integer>'`). The app reads them as on; the Mac's settings were not changed,
+  so parts drawn by the system outside the app may differ under the real settings. Motion itself cannot be
+  judged from still shots.
 - Scrolling benchmark (`ANDMAC_BENCH`) matches the baseline; no frame over 50 ms.
 
 ## Remaining issues
@@ -104,8 +116,7 @@ Not built:
 - Column view; dropping onto a subfolder.
 - The "on this Mac" mark lasts only while the transfer list is not cleared; it needs its own record.
 
-Not checked on screen (needs a person, a phone or a system setting): Reduce Motion, Reduce Transparency, the
-real Increase Contrast setting, graphite accent, drag highlight and drag to Finder, share picker, camera
+Not checked on screen (needs a person or a phone): drag highlight and drag to Finder, share picker, camera
 scanner, progress and speed of a long transfer, the "Loading…" state, the USB indicator.
 
 Elsewhere:
