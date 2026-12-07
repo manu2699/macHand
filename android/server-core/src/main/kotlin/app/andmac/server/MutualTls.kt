@@ -57,6 +57,7 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
                 (msg as Channel).pipeline().addLast("andmac-tls-swap", object : ChannelInboundHandlerAdapter() {
                     override fun channelActive(c: ChannelHandlerContext) {
                         c.pipeline().replace("ssl", "ssl", SslHandler(context.newEngine(c.alloc())))
+                        keepFlushing(c.channel())
                         c.pipeline().remove(this)
                         c.fireChannelActive()
                     }
@@ -66,7 +67,22 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
         })
     }
 
+    /**
+     * Ktor 3.0.3 over HTTP/2 can leave a response written but not flushed when it races the end of a read:
+     * the bytes then sit until the client happens to send something else (seen as a 15 s stall on a 2-byte
+     * range read). A flush from the tail of the connection's pipeline releases them; with nothing pending
+     * it does nothing.
+     */
+    private fun keepFlushing(channel: Channel) {
+        val task = channel.eventLoop().scheduleWithFixedDelay(
+            { channel.flush() }, FLUSH_MS, FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
+        channel.closeFuture().addListener { task.cancel(false) }
+    }
+
     companion object {
+        private const val FLUSH_MS = 25L
+
         /** SHA-256 of the client's certificate on this connection (HTTP/2 streams live on child channels). */
         fun peerFingerprint(channel: Channel): String? {
             val ssl = generateSequence(channel) { it.parent() }.firstNotNullOfOrNull { it.pipeline().get(SslHandler::class.java) }
