@@ -10,12 +10,16 @@ import java.net.URLConnection
  * escapes). On Android with All files access this sees all shared storage.
  */
 class FsFileSource(
-    private val roots: List<File>,
+    /** Asked every time: a memory card can be put in or taken out while the Mac is connected. */
+    private val roots: () -> List<File>,
     private val enricher: MetaEnricher? = null,
     /** Folders that are in the trash although still on disk. */
     private val trashed: (File) -> Boolean = { false },
 ) : FileSource {
-    private val canonicalRoots = roots.map { it.canonicalFile }
+    constructor(roots: List<File>, enricher: MetaEnricher? = null, trashed: (File) -> Boolean = { false }) :
+        this({ roots }, enricher, trashed)
+
+    private val canonicalRoots get() = roots().map { it.canonicalFile }
 
     private fun resolve(id: String): File? {
         if (id.isEmpty()) return null

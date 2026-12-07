@@ -39,6 +39,7 @@ object ServerState {
 class ServerService : Service() {
     private var server: AndMacServer? = null
     private var advertiser: Advertiser? = null
+    private var volumes: Volumes? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
@@ -70,7 +71,7 @@ class ServerService : Service() {
         runCatching {
             val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
             val ids = Identity(this)
-            val roots = storageRoots(this)
+            val roots = Volumes(this).also { volumes = it }
             PurgeWorker.schedule(this)
             val scan: (File) -> Unit = { scanNow(this, it) }
             val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
@@ -84,7 +85,7 @@ class ServerService : Service() {
             val provider = AndroidDeviceProvider(this, ids.deviceId)
             kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
-            val ops = app.andmac.server.FileOps({ roots }, trash, scan)
+            val ops = app.andmac.server.FileOps(roots, trash, scan)
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
             s.start()
             server = s
@@ -121,6 +122,7 @@ class ServerService : Service() {
     override fun onDestroy() {
         advertiser?.stop(); advertiser = null
         server?.stop(); server = null
+        volumes?.close(); volumes = null
         wakeLock?.takeIf { it.isHeld }?.release(); wifiLock?.takeIf { it.isHeld }?.release()
         ServerState.set(ServerStatus())
         super.onDestroy()

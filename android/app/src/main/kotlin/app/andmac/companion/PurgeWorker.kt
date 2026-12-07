@@ -3,6 +3,7 @@ package app.andmac.companion
 import android.content.Context
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -18,6 +19,25 @@ fun storageRoots(context: Context): List<File> {
     val others = context.getSystemService(StorageManager::class.java).storageVolumes
         .filter { !it.isPrimary }.mapNotNull { it.directory }
     return listOf(primary) + others
+}
+
+/** [storageRoots] kept up to date as cards come and go. */
+class Volumes(private val context: Context) : () -> List<File>, AutoCloseable {
+    private val manager = context.getSystemService(StorageManager::class.java)
+    @Volatile private var roots = storageRoots(context)
+    private val callback = object : StorageManager.StorageVolumeCallback() {
+        override fun onStateChanged(volume: StorageVolume) {
+            roots = storageRoots(context)
+        }
+    }
+
+    init {
+        manager.registerStorageVolumeCallback(context.mainExecutor, callback)
+    }
+
+    override fun invoke(): List<File> = roots
+
+    override fun close() = manager.unregisterStorageVolumeCallback(callback)
 }
 
 /**

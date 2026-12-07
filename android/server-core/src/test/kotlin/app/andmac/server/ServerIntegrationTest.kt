@@ -824,4 +824,19 @@ class ServerIntegrationTest {
             assertEquals(1, summary.count)
         }
     }
+
+    @Test
+    fun aCardPutInLaterIsServedAndTakenOutIsNot() {
+        val card = Files.createTempDirectory("andmac-card").toFile().canonicalFile
+        File(card, "song.mp3").writeText("x")
+        var roots = listOf(root)
+        val source = FsFileSource({ roots })
+        assertEquals(null, source.list(card.path))
+        roots = listOf(root, card)
+        assertEquals(listOf("song.mp3"), source.list(card.path)!!.map { it.name })
+        assertEquals(listOf("song.mp3"), source.search("song", "", emptySet())!!.toList().flatten().map { it.name })
+        roots = listOf(root)
+        assertEquals(null, source.list(card.path))
+        card.deleteRecursively()
+    }
 }
