@@ -243,6 +243,32 @@ public actor TransferQueue {
         return await withCheckedContinuation { waiters[id, default: []].append($0) }
     }
 
+    // MARK: Moving off the phone
+
+    /// A copy, then — only once that copy is verified and in place — `trash` for the original. Anything else
+    /// (failed, cancelled, a changed file) leaves the phone as it was. `copied` hears how the copy ended.
+    @discardableResult
+    public func move(_ e: FileEntry, to destination: URL, copied: @Sendable (Transfer?) -> Void = { _ in },
+                     trash: @Sendable (FileEntry) async -> Bool) async -> Bool {
+        let t = await wait(download(e, to: destination))
+        copied(t)
+        // `done` means the SHA-256 matched the phone's; the file must also still be where it was put.
+        guard let t, t.state == .done, t.size == Int64(e.size),
+              (try? FileManager.default.attributesOfItem(atPath: t.destination)[.size] as? Int64) == t.size else { return false }
+        return await trash(e)
+    }
+
+    /// False for temporary and app-private folders, where an app dropped on keeps its own passing copy.
+    public static func isLastingPlace(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let library = home.path + "/Library/"
+        if path.hasPrefix(library) {
+            // iCloud Drive and the cloud storage folders are places people file things in.
+            return ["Mobile Documents/", "CloudStorage/"].contains { path.hasPrefix(library + $0) }
+        }
+        return !["/private/var/", "/var/", "/private/tmp/", "/tmp/"].contains { path.hasPrefix($0) }
+    }
+
     // MARK: Running
 
     private func transfer(_ id: String) -> Transfer? { transfers.first { $0.id == id } }

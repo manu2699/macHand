@@ -4,13 +4,21 @@ import AndMacCore
 
 /// Keys the file views handle themselves, on top of AppKit's own arrow-key selection.
 enum FileKey {
-    case space, open, trash
+    case space, open, trash, deleteForGood
+    /// A delete key held down: swallowed, so it cannot sweep through the folder.
+    case held
 
     init?(_ event: NSEvent) {
         switch event.keyCode {
         case 49: self = .space
         case 36, 76: self = .open
-        case 51 where event.modifierFlags.contains(.command): self = .trash      // ⌘⌫, as in Finder
+        case 51, 117:                                // ⌫ and ⌦
+            switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
+            case [], .command: self = .trash
+            case .shift: self = .deleteForGood
+            default: return nil                      // ⌥⌘⌫ and ⇧⌘⌫ belong to the menu
+            }
+            if event.isARepeat { self = .held }
         default: return nil
         }
     }

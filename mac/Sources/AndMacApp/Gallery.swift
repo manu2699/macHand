@@ -12,6 +12,13 @@ final class BrowserContainer: NSView {
 
     var mode: AppModel.ViewMode = .icons { didSet { needsLayout = true } }
 
+    /// The gallery's large picture or document may hold the keyboard; delete keys still reach the selection.
+    var onKey: ((FileKey) -> Bool)?
+    override func keyDown(with event: NSEvent) {
+        if let key = FileKey(event), key != .space, key != .open, onKey?(key) == true { return }
+        super.keyDown(with: event)
+    }
+
     init(scroll: NSScrollView, tableScroll: NSScrollView) {
         self.scroll = scroll
         self.tableScroll = tableScroll

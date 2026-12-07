@@ -3,28 +3,63 @@ import AppKit
 import UniformTypeIdentifiers
 import AndMacCore
 
+/// One drag out of the window, however many files. Like Finder between disks, but the other way round: it moves
+/// unless Option is held when the files are dropped.
+@MainActor
+final class DragBatch {
+    private var move: Bool?
+    private var waiting: [CheckedContinuation<Bool, Never>] = []
+    /// What the move has put in the phone's trash, for one Undo.
+    var trashIds: [String] = []
+
+    func decide(move: Bool) {
+        self.move = move
+        waiting.forEach { $0.resume(returning: move) }
+        waiting = []
+    }
+
+    func isMove() async -> Bool {
+        if let move { return move }
+        return await withCheckedContinuation { waiting.append($0) }
+    }
+}
+
+struct DragPromise {
+    let entry: FileEntry
+    let batch: DragBatch
+}
+
 /// Drag from the grid to Finder (002): the file is promised and fetched through the transfer queue only if
 /// it is dropped somewhere.
 final class DragPromiser: NSObject, NSFilePromiseProviderDelegate {
     /// Copies the entry to exactly this URL; returns when it is there (or not).
-    var copy: ((FileEntry, URL, @escaping (Error?) -> Void) -> Void)?
+    var copy: ((DragPromise, URL, @escaping (Error?) -> Void) -> Void)?
     private let queue = OperationQueue()
+    @MainActor private var batch: DragBatch?
 
-    func provider(for e: FileEntry) -> NSFilePromiseProvider {
+    /// The drag is over. A drag that was dropped nowhere moves nothing.
+    @MainActor func ended(_ operation: NSDragOperation) {
+        batch?.decide(move: operation != [] && !operation.contains(.delete) && !NSEvent.modifierFlags.contains(.option))
+        batch = nil
+    }
+
+    @MainActor func provider(for e: FileEntry) -> NSFilePromiseProvider {
         let type = UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
         let p = NSFilePromiseProvider(fileType: type.identifier, delegate: self)
-        p.userInfo = e
+        let batch = batch ?? DragBatch()
+        self.batch = batch
+        p.userInfo = DragPromise(entry: e, batch: batch)
         return p
     }
 
     func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        (p.userInfo as? FileEntry).map { PreviewCache.safeName($0.name) } ?? "file"
+        (p.userInfo as? DragPromise).map { PreviewCache.safeName($0.entry.name) } ?? "file"
     }
 
     func filePromiseProvider(_ p: NSFilePromiseProvider, writePromiseTo url: URL,
                              completionHandler: @escaping (Error?) -> Void) {
-        guard let e = p.userInfo as? FileEntry, let copy else { return completionHandler(CocoaError(.fileWriteUnknown)) }
-        DispatchQueue.main.async { copy(e, url, completionHandler) }
+        guard let promise = p.userInfo as? DragPromise, let copy else { return completionHandler(CocoaError(.fileWriteUnknown)) }
+        DispatchQueue.main.async { copy(promise, url, completionHandler) }
     }
 
     func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }

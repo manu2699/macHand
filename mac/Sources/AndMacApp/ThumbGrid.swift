@@ -20,7 +20,7 @@ struct ThumbGrid: NSViewRepresentable {
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
         grid.delegate = context.coordinator
-        grid.setDraggingSourceOperationMask(.copy, forLocal: false)
+        grid.setDraggingSourceOperationMask([.move, .copy], forLocal: false)
         grid.registerForDraggedTypes([.fileURL])       // files dropped from Finder are uploaded
         let open = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleClicked(_:)))
         open.numberOfClicksRequired = 2
@@ -36,7 +36,7 @@ struct ThumbGrid: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.rowDoubleClicked)
-        table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.setDraggingSourceOperationMask([.move, .copy], forLocal: false)
         table.registerForDraggedTypes([.fileURL])
         let tableScroll = NSScrollView()
         tableScroll.documentView = table
@@ -102,6 +102,7 @@ struct ThumbGrid: NSViewRepresentable {
 
         func attach(grid: GridView, scroll: NSScrollView, table: FileTable, tableScroll: NSScrollView, container: BrowserContainer) {
             self.container = container
+            container.onKey = { [weak self] key in self?.handle(key) ?? false }
             grid.onType = { [weak self] text in self?.typeSelect(text) }
             grid.onDragEnd = { [weak container] in container?.ring.isHidden = true }
             table.onDragEnd = grid.onDragEnd
@@ -127,6 +128,7 @@ struct ThumbGrid: NSViewRepresentable {
             overlay.onShow = { [weak self] e in self?.reveal(e) }
             overlay.onClose = { [weak self] in self?.focus(); self?.galleryFollows() }
             overlay.onDelete = { [weak self] e in await self?.model.trash([e]).first }
+            overlay.onDeleteForGood = { [weak self] e in await self?.model.deleteLive([e]) }
             overlay.onRestore = { [weak self] id in await self?.model.putBack([id]) ?? false }
             overlay.onSave = { [weak self] e in self?.model.copyToFolder([e], quietly: true) }
             model.deleteInPreview = { [weak self] in
@@ -297,9 +299,11 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard row < items.count, items[row].kind != .directory else { return nil }
-            return model.promiser.provider(for: items[row])
+            row < items.count ? dragged(items[row]) : nil
         }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                       operation: NSDragOperation) { model.promiser.ended(operation) }
 
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation: NSTableView.DropOperation) -> NSDragOperation {
@@ -408,8 +412,22 @@ struct ThumbGrid: NSViewRepresentable {
         // MARK: Drag out and context menu
 
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-            guard indexPath.item < items.count, items[indexPath.item].kind != .directory else { return nil }
-            return model.promiser.provider(for: items[indexPath.item])
+            indexPath.item < items.count ? dragged(items[indexPath.item]) : nil
+        }
+
+        func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
+                            endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
+            model.promiser.ended(operation)
+        }
+
+        private func dragged(_ e: FileEntry) -> NSPasteboardWriting? {
+            guard e.kind != .directory else {
+                DispatchQueue.main.async { [model] in
+                    model.error = "Whole folders can’t be saved yet. Open the folder and select the files."
+                }
+                return nil
+            }
+            return model.promiser.provider(for: e)
         }
 
         func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
@@ -540,6 +558,8 @@ struct ThumbGrid: NSViewRepresentable {
             case .space: if e.kind != .directory { preview(e) }
             case .open: activate(e)
             case .trash: model.moveToTrash(selected)
+            case .deleteForGood: model.deleteForGood(selected)
+            case .held: break
             }
             return true
         }

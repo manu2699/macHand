@@ -35,7 +35,7 @@ struct TrashView: View {
                     }
                     .font(.subheadline).padding(.horizontal, Space.l).padding(.vertical, Space.s)
                     Divider()
-                    table
+                    table.background(DeleteKeys { model.deleteForGood(Array(model.trashSelection)) })
                 }
             }
         }
@@ -67,6 +67,38 @@ struct TrashView: View {
             if !ids.isEmpty {
                 Button("Put Back") { model.restore(Array(ids)) }
                 Button("Delete Immediately…") { model.deleteForGood(Array(ids)) }
+            }
+        }
+    }
+}
+
+/// ⌫ and ⇧⌫ in the Trash both delete permanently (after asking). SwiftUI's table does not pass them on.
+private struct DeleteKeys: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> Monitor { Monitor() }
+    func updateNSView(_ view: Monitor, context: Context) { view.action = action }
+
+    final class Monitor: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                // Not while a field is being typed in, or an alert or sheet is up.
+                guard let self, let window = self.window, event.window === window, NSApp.modalWindow == nil,
+                      window.attachedSheet == nil, !(window.firstResponder is NSText),
+                      !event.modifierFlags.contains(.command) else { return event }   // ⌘⌫ is Put Back, in the menu
+                switch FileKey(event) {
+                case .trash, .deleteForGood:
+                    DispatchQueue.main.async { self.action() }
+                    return nil
+                default: return event
+                }
             }
         }
     }

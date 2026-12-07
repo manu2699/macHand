@@ -64,6 +64,13 @@ private final class FakePhone: TransferSource, @unchecked Sendable {
     }
 }
 
+private final class Trashed: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var ids: [String] = []
+    private(set) var copy: Data?
+    func add(_ id: String, copyThen: Data? = nil) { lock.lock(); ids.append(id); copy = copyThen; lock.unlock() }
+}
+
 private func tempDir() -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent("xfer-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -186,6 +193,68 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         await q.cancel(id)
         #expect(await q.snapshot().first?.state == .cancelled)
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    }
+
+    // MARK: Moving: the original only goes after a verified copy
+
+    @Test func moveTrashesTheOriginalOnlyAfterTheVerifiedCopyIsInPlace() async throws {
+        let phone = FakePhone(content), dir = tempDir(), target = dir.appendingPathComponent("v.mp4")
+        phone.dropAfter = [20_000]                              // a dropped link does not count as done
+        let q = try await queue(phone)
+        let trashed = Trashed()
+        let moved = await q.move(entry(content), to: target) { e in
+            trashed.add(e.id, copyThen: try? Data(contentsOf: target))
+            return true
+        }
+        #expect(moved)
+        #expect(trashed.ids == ["/p/v.mp4"])
+        #expect(trashed.copy == content)
+    }
+
+    @Test func moveKeepsTheOriginalWhenTheCopyDoesNotMatch() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        phone.wrongHash = true
+        let q = try await queue(phone)
+        let trashed = Trashed()
+        let moved = await q.move(entry(content), to: dir.appendingPathComponent("v.mp4")) { e in trashed.add(e.id); return true }
+        #expect(!moved)
+        #expect(trashed.ids.isEmpty)
+    }
+
+    @Test func moveKeepsTheOriginalWhenTheFileChangedOrCannotBeWritten() async throws {
+        let q = try await queue(FakePhone(content))
+        let trashed = Trashed()
+        var stale = entry(content); stale.size += 1              // listed with another size
+        let changed = await q.move(stale, to: tempDir().appendingPathComponent("v.mp4")) { e in trashed.add(e.id); return true }
+        let nowhere = await q.move(entry(content), to: URL(fileURLWithPath: "/nonexistent-\(UUID())/v.mp4")) { e in
+            trashed.add(e.id); return true
+        }
+        #expect(!changed && !nowhere)
+        #expect(trashed.ids.isEmpty)
+    }
+
+    @Test func moveKeepsTheOriginalWhenCancelled() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        phone.stall = true
+        let q = try await queue(phone)
+        let trashed = Trashed()
+        let e = entry(content)
+        let move = Task { await q.move(e, to: dir.appendingPathComponent("v.mp4")) { e in trashed.add(e.id); return true } }
+        while await q.snapshot().first?.done != 1000 { try await Task.sleep(nanoseconds: 5_000_000) }
+        await q.cancel(await q.snapshot()[0].id)
+        #expect(await move.value == false)
+        #expect(trashed.ids.isEmpty)
+    }
+
+    @Test func droppingOnAnotherAppsScratchFolderIsNotAMove() {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        func lasting(_ p: String) -> Bool { TransferQueue.isLastingPlace(URL(fileURLWithPath: p), home: home) }
+        #expect(lasting("/Users/someone/Desktop/a.jpg"))
+        #expect(lasting("/Volumes/Disk/a.jpg"))
+        #expect(lasting("/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/a.jpg"))
+        #expect(!lasting("/Users/someone/Library/Containers/com.apple.mail/a.jpg"))
+        #expect(!lasting("/private/var/folders/xy/T/a.jpg"))
+        #expect(!lasting("/tmp/a.jpg"))
     }
 
     @Test func waitsForItsOwnPhone() async throws {

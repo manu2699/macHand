@@ -70,7 +70,7 @@ struct BrowserView: View {
             Button { model.share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
                 .disabled(model.selectionCount == 0 || inTrash).help("Share")
             Button { model.moveToTrash(model.selection()) } label: { Label("Move to Trash", systemImage: "trash") }
-                .disabled(model.selectionCount == 0 || inTrash).help("Move to Trash (⌘⌫). You can get it back for 30 days.")
+                .disabled(model.selectionCount == 0 || inTrash).help("Move to Trash (⌫). You can get it back for 30 days. ⇧⌫ deletes permanently.")
 
             Menu {
                 Button("Open") { model.openSelection() }.disabled(model.selectionCount == 0)

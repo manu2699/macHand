@@ -134,7 +134,7 @@ final class AppModel: ObservableObject {
                 self.watchTransfers()
             }
         } catch { self.error = Plain.message(error) }
-        promiser.copy = { [weak self] e, url, done in self?.fulfil(e, at: url, done: done) }
+        promiser.copy = { [weak self] promise, url, done in self?.fulfil(promise, at: url, done: done) }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -509,11 +509,44 @@ final class AppModel: ObservableObject {
         return plan.isEmpty ? nil : folder.lastPathComponent
     }
 
-    private func fulfil(_ e: FileEntry, at url: URL, done: @escaping (Error?) -> Void) {
-        guard let queue else { return done(CocoaError(.fileWriteUnknown)) }
-        Task.detached {
-            let t = await queue.wait(await queue.download(e, to: url))
-            done(t?.state == .done ? nil : CocoaError(t?.state == .cancelled ? .userCancelled : .fileWriteUnknown))
+    /// A file dragged out: copy it, and for a move put the phone's original in its trash once the copy is verified.
+    private func fulfil(_ promise: DragPromise, at url: URL, done: @escaping (Error?) -> Void) {
+        guard let queue, let phone = previewContext?.deviceId else { return done(CocoaError(.fileWriteUnknown)) }
+        Task.detached { [weak self] in
+            await queue.move(promise.entry, to: url, copied: { t in
+                done(t?.state == .done ? nil : CocoaError(t?.state == .cancelled ? .userCancelled : .fileWriteUnknown))
+                if t?.state != .done {
+                    Task { @MainActor [weak self] in self?.error = "“\(promise.entry.name)” wasn’t copied. It is still on the phone." }
+                }
+            }, trash: { [weak self] e in
+                await self?.trashMoved(e, droppedAt: url, from: phone, batch: promise.batch) ?? false
+            })
+        }
+    }
+
+    private func trashMoved(_ e: FileEntry, droppedAt url: URL, from phone: String, batch: DragBatch) async -> Bool {
+        guard await batch.isMove() else { return false }
+        // Dropped on another app (Mail, a browser): what it got is its own scratch copy, not a place to move to.
+        guard TransferQueue.isLastingPlace(url) else {
+            undoable = []
+            notice = "Copied. The original stays on the phone."
+            return false
+        }
+        let kept = "Copied “\(e.name)”, but it is still on the phone"
+        guard previewContext?.deviceId == phone else { error = kept + "."; return false }
+        do {
+            let result = try await sendToTrash([e]).first
+            guard let result, result.error.isEmpty else {
+                error = kept + (result.map { ": \($0.error)" } ?? ".")
+                return false
+            }
+            batch.trashIds.append(result.trashID)
+            undoable = batch.trashIds
+            notice = "Moved \(Format.count(batch.trashIds.count, "file")) to this Mac. Originals are in the phone’s Trash."
+            return true
+        } catch {
+            self.error = kept + ": " + Plain.message(error)
+            return false
         }
     }
 
@@ -553,16 +586,23 @@ final class AppModel: ObservableObject {
         Task { await trash(files) }
     }
 
+    /// Moves to the phone's trash and takes what went there off the screen.
+    private func sendToTrash(_ files: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
+        guard let conn else { throw URLError(.notConnectedToInternet) }
+        let folder = path
+        let results = try await conn.client.trash(files)
+        let gone = Set(results.filter { $0.error.isEmpty }.map(\.id))
+        if folder == path { show(all.filter { !gone.contains($0.id) }) }
+        return results
+    }
+
     /// Returns the ids that restore what was moved to Trash.
     @discardableResult
     func trash(_ files: [FileEntry]) async -> [String] {
-        guard let conn else { return [] }
-        let folder = path
+        guard conn != nil else { return [] }
         do {
-            let results = try await conn.client.trash(files)
+            let results = try await sendToTrash(files)
             let done = results.filter { $0.error.isEmpty }
-            let gone = Set(done.map(\.id))
-            if folder == path { show(all.filter { !gone.contains($0.id) }) }
             undoable = done.map(\.trashID)
             notice = done.isEmpty ? "" : "Moved \(Format.count(done.count, "file")) to Trash"
             if let failed = results.first(where: { !$0.error.isEmpty }) {
@@ -603,18 +643,13 @@ final class AppModel: ObservableObject {
         let chosen = trashed.filter { trashIds.contains($0.trashID) }
         guard let conn, !chosen.isEmpty else { return }
         let size = Format.bytes(chosen.reduce(0) { $0 + $1.size })
-        let alert = NSAlert()
-        alert.messageText = emptying ? "Empty the phone’s Trash?"
-            : "Delete \(Format.count(chosen.count, "file")) permanently?"
         var text = "\(Format.count(chosen.count, "file")), \(size). You can’t undo this."
         // "s:" ids are Android's own trash, which every app on the phone shares.
         if chosen.contains(where: { $0.trashID.hasPrefix("s:") }) {
             text += " This can include photos, videos and audio deleted by other apps on the phone."
         }
-        alert.informativeText = text
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: emptying ? "Empty Trash" : "Delete").hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard confirmPermanent(emptying ? "Empty the phone’s Trash?" : "Delete \(Format.count(chosen.count, "file")) permanently?",
+                               text, button: emptying ? "Empty Trash" : "Delete") else { return }
         Task {
             do {
                 let results = try await conn.client.deleteFromTrash(chosen.map(\.trashID))
@@ -629,6 +664,61 @@ final class AppModel: ObservableObject {
                 trashed = try await conn.client.trashList()
             } catch { self.error = Plain.message(error) }
         }
+    }
+
+    /// Shift + Delete on files that are not in the Trash yet.
+    func deleteForGood(_ chosen: [FileEntry]) {
+        Task { await deleteLive(chosen) }
+    }
+
+    enum Removal { case kept, trashed(String), deleted }
+
+    /// Asks, then moves to Trash and deletes exactly what that returned, so the phone's own rule (only things in
+    /// its trash are ever destroyed) still holds. The result describes the first file, for the preview.
+    @discardableResult
+    func deleteLive(_ chosen: [FileEntry]) async -> Removal {
+        let files = chosen.filter { $0.kind != .directory }
+        error = files.count < chosen.count ? "Whole folders can’t be deleted yet. Open the folder and select the files." : nil
+        guard let conn, !files.isEmpty else { return .kept }
+        let size = Format.bytes(files.reduce(0) { $0 + $1.size })
+        let what = files.count == 1 ? "“\(files[0].name)”" : Format.count(files.count, "file")
+        guard confirmPermanent("Delete \(what) permanently?",
+                               "\(Format.count(files.count, "file")), \(size). You can’t undo this.", button: "Delete") else { return .kept }
+        let trashIds = await trash(files)
+        guard !trashIds.isEmpty else { return .kept }
+        undoable = []
+        do {
+            let results = try await conn.client.deleteFromTrash(trashIds)
+            let done = Set(results.filter { $0.error.isEmpty }.map(\.id))
+            let left = trashIds.filter { !done.contains($0) }
+            undoable = left
+            notice = left.isEmpty ? "Deleted \(Format.count(done.count, "file")) permanently"
+                : "\(Format.count(left.count, "file")) could not be deleted and \(left.count == 1 ? "is" : "are") in Trash"
+            return left.isEmpty ? .deleted : .trashed(left[0])
+        } catch {
+            undoable = trashIds
+            self.error = "Moved to Trash, but couldn’t delete permanently: " + Plain.message(error)
+            return .trashed(trashIds[0])
+        }
+    }
+
+    /// Cancel is the default button; Return and Esc both keep the files.
+    private func confirmPermanent(_ title: String, _ text: String, button: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        let cancel = alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: button).hasDestructiveAction = true
+        alert.layout()
+        alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
+        // A default button takes Return only; Esc has to be put back.
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, event.window === alert.window else { return event }
+            cancel.performClick(nil)
+            return nil
+        }
+        defer { if let escape { NSEvent.removeMonitor(escape) } }
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func emptyTrash() { deleteForGood(trashed.map(\.trashID), emptying: true) }

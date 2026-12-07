@@ -9,7 +9,7 @@ struct PreviewContext {
 }
 
 /// Quick Look-style popup (CLAUDE.md "Preview"): Space opens, arrows (keys or buttons) move between files,
-/// Space, Esc or the close button closes. Share, Save to Mac and Delete (⌫ or ⌘⌫, undo with ⌘Z) act on the
+/// Space, Esc or the close button closes. Share, Save to Mac and Delete (⌫ or ⌘⌫, undo with ⌘Z; ⇧⌫ permanent, after asking) act on the
 /// file shown; after a delete the next one comes up. Images are decoded from the original (T3, 003), video
 /// and audio stream from the phone, and documents are rendered from a temp copy (PDFKit, Quick Look; 002).
 @MainActor
@@ -49,6 +49,8 @@ final class PreviewOverlay: NSVisualEffectView {
     /// Moves the file to Trash; returns the id that restores it, or nil if it could not.
     var onDelete: ((FileEntry) async -> String?)?
     var onRestore: ((String) async -> Bool)?
+    /// Asks first, then deletes permanently.
+    var onDeleteForGood: ((FileEntry) async -> AppModel.Removal?)?
     /// Asks where and saves; returns the folder's name, or nil if nothing is being saved.
     var onSave: ((FileEntry) -> String?)?
     private var prefetch: [String: Task<Void, Never>] = [:]
@@ -126,19 +128,28 @@ final class PreviewOverlay: NSVisualEffectView {
         needsLayout = true
     }
 
-    func deleteCurrent() {
+    func deleteCurrent(forGood: Bool = false) {
         guard isOpen, items.indices.contains(index) else { return }
         let e = items[index]
         guard deleting.insert(e.id).inserted else { return }
         Task {
-            let trashId = await onDelete?(e)
+            let removal: AppModel.Removal
+            if forGood { removal = await onDeleteForGood?(e) ?? .kept }
+            else if let id = await onDelete?(e) { removal = .trashed(id) }
+            else { removal = .kept }
             deleting.remove(e.id)
             guard isOpen else { return }
-            guard let trashId, let i = items.firstIndex(where: { $0.id == e.id }) else { return say("Couldn’t delete that file.") }
+            var trashId: String?
+            switch removal {
+            case .kept: return forGood ? () : say("Couldn’t delete that file.")      // Cancel is not a failure
+            case .trashed(let id): trashId = id
+            case .deleted: break
+            }
+            guard let i = items.firstIndex(where: { $0.id == e.id }) else { return }
             let current = items[index].id
             items.remove(at: i)
             guard !items.isEmpty else { return close() }      // the window behind offers Undo
-            deleted = (trashId, e, i)
+            deleted = trashId.map { ($0, e, i) }
             if current == e.id {
                 index = min(i, items.count - 1)
                 show()
@@ -146,7 +157,7 @@ final class PreviewOverlay: NSVisualEffectView {
                 index = items.firstIndex { $0.id == current } ?? 0
                 updatePosition()
             }
-            say("Moved “\(e.name)” to Trash", undo: true)
+            say(trashId == nil ? "Deleted “\(e.name)” permanently" : "Moved “\(e.name)” to Trash", undo: trashId != nil)
         }
     }
 
@@ -240,9 +251,14 @@ final class PreviewOverlay: NSVisualEffectView {
     override var acceptsFirstResponder: Bool { true }
 
     private func handle(_ e: NSEvent) -> Bool {
-        if e.keyCode == 51 || e.keyCode == 117 {      // ⌫, ⌘⌫, ⌦
-            if !e.isARepeat { deleteCurrent() }       // holding the key must not sweep through the folder
-            return true
+        // Never while text is being typed.
+        if (window?.firstResponder as? NSText)?.isEditable != true {
+            switch FileKey(e) {
+            case .trash: deleteCurrent(); return true
+            case .deleteForGood: deleteCurrent(forGood: true); return true
+            case .held: return true
+            default: break
+            }
         }
         if e.modifierFlags.contains(.command) {
             switch e.charactersIgnoringModifiers {
