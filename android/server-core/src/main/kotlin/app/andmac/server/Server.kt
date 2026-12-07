@@ -61,6 +61,7 @@ val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
 const val UPLOAD_OFFSET = "Upload-Offset"
+const val PAIR_PROOF = "Pair-Proof"
 
 class ServerConfig(
     val identity: TlsIdentity,
@@ -115,7 +116,7 @@ class AndMacServer(
             onCall { call ->
                 // Checked per request, not just at handshake: unpairing takes effect on open connections.
                 val fp = clientFingerprint(call)
-                val allowed = fp != null && (call.request.path() == "/pair" || config.pairing.isPaired(fp))
+                val allowed = fp != null && (call.request.path() in UNPAIRED_PATHS || config.pairing.isPaired(fp))
                 if (!allowed) call.respond(HttpStatusCode.Unauthorized)
             }
         })
@@ -125,6 +126,16 @@ class AndMacServer(
                 val req = PairRequest.ADAPTER.decode(call.receive<ByteArray>())
                 val fp = clientFingerprint(call) ?: return@post call.respond(HttpStatusCode.Unauthorized)
                 if (!config.pairing.redeem(req.code, fp, req.client_name)) return@post call.respond(HttpStatusCode.Forbidden)
+                call.respondBytes(PairResponse.ADAPTER.encode(PairResponse(device = device.info())), PROTO)
+            }
+            // The Mac whose QR was scanned collects the proof and becomes paired (001).
+            post("/pair/scanned") {
+                if (call.response.status() != null) return@post
+                val req = PairRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val fp = clientFingerprint(call) ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val proof = config.pairing.confirmScan(fp, req.client_name, config.identity.fingerprintHex)
+                    ?: return@post call.respond(HttpStatusCode.Forbidden)
+                call.response.header(PAIR_PROOF, proof)
                 call.respondBytes(PairResponse.ADAPTER.encode(PairResponse(device = device.info())), PROTO)
             }
             post("/unpair") {
@@ -284,6 +295,8 @@ class AndMacServer(
             }
         }
     }
+
+    private val UNPAIRED_PATHS = setOf("/pair", "/pair/scanned")
 
     private suspend fun uploadTarget(call: ApplicationCall): Pair<File, String>? {
         val dir = call.request.queryParameters["dir"]?.let { files.resolveDirectory(it) }

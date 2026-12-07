@@ -43,7 +43,7 @@ object Pairings {
 }
 
 /**
- * Pairing payload (what the QR encodes; the Mac accepts it pasted):
+ * The code this phone can show instead of scanning the Mac's (the Mac accepts it pasted):
  * `andmac://pair?v=2&id=<deviceId>&fp=<sha256 hex>&code=<one-time code>&addr=<ip:port>,<ip:port>&name=<device name>`
  */
 object Pairing {

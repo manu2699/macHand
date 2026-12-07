@@ -24,13 +24,14 @@ import javax.net.ssl.X509TrustManager
  * Mutual TLS with pinned client certificates. Ktor's SSL connector only accepts a static trust store, but
  * our trust set changes at runtime (pair / unpair), so each accepted connection gets our own [SslHandler]
  * in place of Ktor's before any byte is read. Handshake rule: the client certificate must already be
- * paired, or a pairing window must be open (then only /pair is usable, enforced per request).
+ * paired, the one whose QR was just scanned, or a pairing window must be open (then only /pair and
+ * /pair/scanned are usable, enforced per request).
  */
 internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
     private val trust = object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
             val fp = TlsIdentity.sha256Hex(chain[0].encoded)
-            if (!pairing.isPaired(fp) && !pairing.windowOpen) throw CertificateException("unpaired client")
+            if (!pairing.isPaired(fp) && !pairing.windowOpen && !pairing.expects(fp)) throw CertificateException("unpaired client")
         }
         override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
             throw CertificateException("server side only")

@@ -54,6 +54,19 @@ import Network
         #expect(p.deviceId == "abc" && p.fingerprint == "aabb" && p.code == "tok" && p.name == "Pixel 8")
         #expect(p.addresses == [.init(host: "192.168.1.5", port: 48484), .init(host: "10.0.0.2", port: 48484)])
     }
+    /// The same vector as `macCodeParsesAndProves` on the phone.
+    @Test func offerAcceptsOnlyTheRightProof() {
+        let mac = String(repeating: "ab", count: 32), phone = String(repeating: "cd", count: 32)
+        let offer = PairingOffer(macFingerprint: mac, code: "00112233445566778899aabbccddeeff", name: "Sam's Mac+",
+                                 expires: Date())
+        let proof = "f10bf0e6c91bb9c6137bbd63aaed470f28d0210d5f48e7ab08d77c501eabbfdf"
+        #expect(offer.url == "andmac://mac?v=3&fp=\(mac)&code=00112233445566778899aabbccddeeff&name=Sam%27s%20Mac%2B")
+        #expect(offer.accepts(proof: proof, phone: phone, mac: mac))
+        #expect(!offer.accepts(proof: proof, phone: mac, mac: mac))     // another certificate than the one reached
+        #expect(!offer.accepts(proof: String(proof.dropLast(2)) + "00", phone: phone, mac: mac))
+        #expect(!offer.accepts(proof: "", phone: phone, mac: mac))
+        #expect(!offer.accepts(proof: "zz", phone: phone, mac: mac))
+    }
     @Test func rejectsGarbage() {
         #expect(throws: Error.self) { try PairingPayload.parse("https://example.com") }
         #expect(throws: Error.self) { try PairingPayload.parse("andmac://pair?v=2") }

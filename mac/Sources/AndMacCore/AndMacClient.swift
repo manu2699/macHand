@@ -25,7 +25,9 @@ public enum ClientError: Error, CustomStringConvertible {
 public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     public let host: String
     public let port: Int
-    private let pin: String
+    /// nil only while confirming a scanned QR, where `scanned(clientName:)` checks the certificate afterwards.
+    private let pin: String?
+    private var _serverFingerprint: String?
     private let identity: SecIdentity
     /// 001: one connection for control and thumbnails, separate ones for file bytes so large copies
     /// never starve browsing. Each `URLSession` keeps its own HTTP/2 connection.
@@ -56,6 +58,13 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     public init(host: String, port: Int, fingerprint: String, identity: SecIdentity) {
         self.host = host; self.port = port; self.pin = fingerprint.lowercased(); self.identity = identity
+        super.init()
+        session = makeSession()
+    }
+
+    /// A phone not yet known. Good for `scanned(clientName:)` and nothing else.
+    init(unpinnedHost host: String, port: Int, identity: SecIdentity) {
+        self.host = host; self.port = port; self.pin = nil; self.identity = identity
         super.init()
         session = makeSession()
     }
@@ -91,7 +100,12 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
             completionHandler(.cancelAuthenticationChallenge, nil); return
         }
         let der = SecCertificateCopyData(leaf) as Data
-        if Self.fingerprint(der: der) == pin {
+        let seen = Self.fingerprint(der: der)
+        lock.lock()
+        let expected = pin ?? _serverFingerprint ?? seen   // unpinned: still the same phone on every connection
+        _serverFingerprint = expected
+        lock.unlock()
+        if seen == expected {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -132,6 +146,23 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     public func pair(code: String, clientName: String) async throws {
         var r = Andmac_V1_PairRequest(); r.code = code; r.clientName = clientName
         _ = try await unary(request("/pair", method: "POST", body: try r.serializedData()))
+    }
+
+    /// Ask the phone that scanned this Mac's QR to prove it. Returns what the phone says about itself, its
+    /// proof, and the certificate it presented; nothing here is to be trusted until the proof has been checked.
+    func scanned(clientName: String, timeout: TimeInterval = 5) async throws
+        -> (device: Andmac_V1_DeviceInfo, proof: String, fingerprint: String) {
+        var r = Andmac_V1_PairRequest(); r.clientName = clientName
+        var req = request("/pair/scanned", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = timeout
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let proof = http.value(forHTTPHeaderField: "Pair-Proof") else {
+            throw ClientError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        let seen = lock.withLock { _serverFingerprint }
+        guard let seen else { throw ClientError.pinMismatch }
+        return (try Andmac_V1_PairResponse(serializedBytes: data).device, proof, seen)
     }
 
     /// Ask the phone to forget this Mac.

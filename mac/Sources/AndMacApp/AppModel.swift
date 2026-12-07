@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     }
 
     @Published var payloadText: String = ""
+    /// The code on screen for a phone to scan.
+    @Published private(set) var offer: PairingOffer?
+    private var offerTask: Task<Void, Never>?
     @Published var pairedDevices: [PairedDevice] = []
     @Published var state: State = .disconnected
     @Published var error: String? { didSet { if error != oldValue { announceError() } } }
@@ -218,7 +221,41 @@ final class AppModel: ObservableObject {
         throw last
     }
 
-    /// Redeem the one-time pairing code (scanned or pasted), then connect.
+    /// Show a code and wait for the phone that scans it; a new code when the old one runs out.
+    func offerCode() {
+        offerTask?.cancel()
+        guard let store else { return }
+        offerTask = Task {
+            while !Task.isCancelled {
+                do {
+                    let offer = try PairingOffer(store: store)
+                    self.offer = offer
+                    if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil { print("OFFER \(offer.url)"); fflush(stdout) }
+                    let device = try await Connector.awaitScan(offer, store: store, via: Self.transports)
+                    self.offer = nil
+                    pairedDevices = try store.devices()
+                    if state == .connected { disconnect() }
+                    connect(device)
+                    return
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    // An unused code simply runs out; anything else is worth saying.
+                    if let offer, Date() >= offer.expires { continue }
+                    self.error = Plain.message(error)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+        }
+    }
+
+    func withdrawCode() {
+        offerTask?.cancel()
+        offer = nil
+    }
+
+    /// Redeem the one-time code pasted from the phone, then connect.
     func pair() {
         guard let store, state != .connecting else { return }
         error = nil
@@ -245,7 +282,7 @@ final class AppModel: ObservableObject {
         guard let store else { return }
         let alert = NSAlert()
         alert.messageText = "Forget “\(device.name)”?"
-        alert.informativeText = "To use it with this Mac again you will need to scan its code again."
+        alert.informativeText = "To use it with this Mac again you will need to pair them again."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Forget").hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
@@ -259,7 +296,7 @@ final class AppModel: ObservableObject {
                     told = (try? await c.client.unpair()) != nil
                 }
                 try store.remove(deviceId: device.deviceId)
-                if !told { self.error = "Removed from this Mac. Also remove this Mac in the companion app on your phone." }
+                if !told { self.error = "Removed from this Mac. Also remove this Mac in macHand on your phone." }
                 pairedDevices = try store.devices()
             } catch { self.error = Plain.message(error) }
         }

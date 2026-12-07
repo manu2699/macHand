@@ -38,11 +38,11 @@ struct Favorite: Identifiable, Hashable {
 enum Plain {
     static func message(_ error: Error) -> String {
         if error is URLError {
-            return "Can’t reach your phone. Check that it is on the same Wi-Fi and the companion app is turned on."
+            return "Can’t reach your phone. Check that it is on the same Wi-Fi and macHand is turned on."
         }
         if error is PairingPayload.ParseError { return "That isn’t a pairing code. Copy it again from your phone." }
         switch error {
-        case ClientError.pinMismatch: return "This isn’t the phone you added. Scan its code again."
+        case ClientError.pinMismatch: return "This isn’t the phone you added. Forget it and pair again."
         case ClientError.server(let text): return text.prefix(1).uppercased() + text.dropFirst()
         case ClientError.http(let status): return "The phone couldn’t do that (error \(status))."
         default:

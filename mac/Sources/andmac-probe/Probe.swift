@@ -2,6 +2,7 @@ import Foundation
 import AndMacCore
 
 // andmac-probe: headless P0 smoke test + measurements.
+//   andmac-probe --offer [--adb]      (show a code for the phone to scan)
 //   andmac-probe --payload 'andmac://pair?...' [--adb] [--path <dir id>] [--limit N] [--cache-dir D] [--download <file id>]
 func arg(_ name: String) -> String? {
     guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
@@ -20,12 +21,18 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         let stateDir = arg("--state-dir") ?? NSHomeDirectory() + "/.andmac-probe"
         let store = try FileCredentialStore(directory: URL(fileURLWithPath: stateDir))
         let transport: Transport = flag("--adb") ? .adb : .wifi
+        if flag("--offer") {      // print the Mac's code and wait for a phone to scan it
+            let offer = try PairingOffer(store: store, name: "andmac-probe")
+            print(offer.url); fflush(stdout)
+            let d = try await Connector.awaitScan(offer, store: store, via: [transport], clientName: "andmac-probe")
+            print("paired with \(d.name) at \(d.addresses.first.map { "\($0.host):\($0.port)" } ?? "USB")")
+        }
         if let text = arg("--payload") {
             let d = try await Connector.pair(try PairingPayload.parse(text), store: store, via: transport, clientName: "andmac-probe")
             print("paired with \(d.name)")
         }
         guard let device = try store.devices().first else {
-            print("usage: andmac-probe [--payload <andmac://pair?...>] [--state-dir D] [--adb] [--unpair] [--path P] [--limit N] [--cache-dir D] [--download ID]")
+            print("usage: andmac-probe [--offer | --payload <andmac://pair?...>] [--state-dir D] [--adb] [--unpair] [--path P] [--limit N] [--cache-dir D] [--download ID]")
             exit(2)
         }
         if flag("--unpair") {

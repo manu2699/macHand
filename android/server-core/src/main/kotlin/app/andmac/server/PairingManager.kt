@@ -46,6 +46,8 @@ class PairingManager(private val store: PeerStore, private val clock: () -> Long
     private var code: String? = null
     private var expiresAt = 0L
     private var misses = 0
+    /** The Mac whose QR this phone scanned; only that certificate may confirm. */
+    private var scanned: Pair<MacCode, Long>? = null
 
     @Synchronized
     fun startPairing(ttlMs: Long = DEFAULT_TTL_MS): String {
@@ -55,7 +57,28 @@ class PairingManager(private val store: PeerStore, private val clock: () -> Long
     }
 
     @Synchronized
-    fun cancelPairing() { code = null }
+    fun cancelPairing() { code = null; scanned = null }
+
+    /** The owner scanned [mac]'s QR and allowed it: wait for that Mac to connect. */
+    @Synchronized
+    fun expectScan(mac: MacCode, ttlMs: Long = DEFAULT_TTL_MS) { scanned = mac to clock() + ttlMs }
+
+    @Synchronized
+    fun expects(fingerprint: String): Boolean =
+        scanned?.let { (mac, until) -> mac.fingerprint == fingerprint && clock() < until } == true
+
+    /**
+     * Pairs the scanned Mac, once, and returns the proof that this phone read its QR, which is what lets the Mac
+     * pin [serverFingerprint]. Null if this certificate is not the one scanned, or too late.
+     */
+    @Synchronized
+    fun confirmScan(fingerprint: String, name: String, serverFingerprint: String): String? {
+        if (!expects(fingerprint)) return null
+        val mac = scanned!!.first
+        scanned = null
+        store.add(PairedPeer(fingerprint, name.ifBlank { mac.name }.take(64), clock()))
+        return mac.proof(serverFingerprint)
+    }
 
     val windowOpen: Boolean
         @Synchronized get() = code != null && clock() < expiresAt
@@ -77,7 +100,11 @@ class PairingManager(private val store: PeerStore, private val clock: () -> Long
         return true
     }
 
-    fun unpair(fingerprint: String) = store.remove(fingerprint)
+    @Synchronized
+    fun unpair(fingerprint: String) {
+        if (scanned?.first?.fingerprint == fingerprint) scanned = null
+        store.remove(fingerprint)
+    }
 
     companion object {
         const val DEFAULT_TTL_MS = 120_000L

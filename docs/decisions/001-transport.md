@@ -35,7 +35,7 @@ all of that and lets the phone do work close to the data (thumbnails, indexing, 
 
 ### Discovery and link choice (layer 2)
 - Bonjour/mDNS service type `_andmac._tcp` (Android `NsdManager`, macOS `NWBrowser`).
-- Fallbacks: last known IP; IP list embedded in the pairing QR code.
+- Fallbacks: last known IP; IP list embedded in the code the phone can show (pairing fallback).
 - Device identity = device ID + certificate fingerprint, **never the IP**. The same phone seen on
   two links is one device.
 - Prefer the fastest available link (USB/adb > Wi-Fi) and allow switching mid-session.
@@ -43,14 +43,37 @@ all of that and lets the phone do work close to the data (thumbnails, indexing, 
 - Handle the macOS Local Network privacy permission.
 
 ### Security (layer 3)
-- **Pairing:** QR code shown on the phone carries its certificate fingerprint, a one-time
-  pairing code, and its IPs. The Mac sends its own fingerprint back. Each side pins the other.
+- **Pairing (changed 2026-12-07):** the Mac shows a QR code, the phone scans it. Each side pins
+  the other. See "Pairing flow" below.
 - **Transport encryption:** TLS 1.3 with self-signed certificates and mutual pinning. No CA, no
   passwords.
 - Encrypt over USB/adb as well: AES-GCM is hardware-accelerated on both sides, and one code path
   is simpler.
 - Noise Protocol was considered; TLS chosen for platform tooling (Network.framework, Android
   `SSLContext`).
+
+#### Pairing flow
+1. The Mac shows `andmac://mac?v=3&fp=<Mac cert SHA-256>&code=<128-bit random>&name=<Mac name>`.
+   The code is new each time, lives 2 minutes, and is replaced while the screen stays up.
+2. The phone scans it with its own scanner (in the app) and **asks the owner to Allow**. For
+   2 minutes it then accepts that one certificate, and only on `POST /pair/scanned`.
+3. The phone cannot dial the Mac (the Mac never listens), so the Mac looks for the phone: it asks
+   every `_andmac._tcp` advertisement, and the adb forward if a cable is in. Other phones refuse
+   the TLS handshake.
+4. The scanned phone records the Mac (once) and answers with `Pair-Proof` =
+   HMAC-SHA256(code, "andmac-pair-v3\n<phone cert>\n<Mac cert>"). The Mac pins the certificate it
+   actually reached only if the proof matches. The code itself never crosses the network.
+
+- The phone knows the Mac from the QR; the Mac knows the phone from the proof. An impostor on the
+  network has no code, so it cannot be pinned.
+- Someone who photographs the Mac's screen within 2 minutes could pose as a phone to that Mac
+  (they would receive nothing from the real phone). The reverse was true before, and worse: a
+  photo of the phone's screen gave access to its files.
+- No `andmac://` link handler on the phone: a web page or another app must not be able to start
+  pairing.
+- First pairing over Wi-Fi needs Bonjour. Without it: use a cable, or the fallback below.
+- **Fallback:** the phone can still show its own code (`andmac://pair?v=2&...` with fingerprint,
+  one-time code, IPs) to be pasted into the Mac, redeemed at `POST /pair`.
 
 ### Control and data protocol (layers 4–5)
 - **HTTP/2 over TLS.**

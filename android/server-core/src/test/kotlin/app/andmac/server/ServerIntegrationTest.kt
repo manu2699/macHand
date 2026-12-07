@@ -146,6 +146,50 @@ class ServerIntegrationTest {
         assertTrue(!pairing.isPaired(other.fingerprintHex))
     }
 
+    private fun confirm(c: HttpClient): HttpResponse<Void> {
+        val body = app.andmac.proto.PairRequest.ADAPTER.encode(app.andmac.proto.PairRequest(client_name = "scanned mac"))
+        return c.send(req("/pair/scanned").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.discarding())
+    }
+
+    @Test
+    fun scannedMacPairsOnceAndGetsProof() {
+        val mac = TlsIdentity.generate()
+        val code = MacCode(mac.fingerprintHex, "00112233445566778899aabbccddeeff", "Mac")
+        pairing.expectScan(code)
+        val c = pinnedClient(identity.fingerprintHex, mac)
+        assertEquals(401, status(c).getOrThrow())                 // nothing else before confirming
+        val r = confirm(c)
+        assertEquals(200, r.statusCode())
+        assertEquals(code.proof(identity.fingerprintHex), r.headers().firstValue(PAIR_PROOF).get())
+        assertEquals(200, status(c).getOrThrow())
+        assertEquals(403, confirm(c).statusCode())                // single use
+    }
+
+    @Test
+    fun onlyTheScannedMacMayConfirm() {
+        val mac = TlsIdentity.generate()
+        pairing.expectScan(MacCode(mac.fingerprintHex, "00".repeat(16), "Mac"), ttlMs = 1_000)
+        val stranger = TlsIdentity.generate()
+        assertTrue(status(pinnedClient(identity.fingerprintHex, stranger)).isFailure)
+        pairing.startPairing()                                    // even with the other window open
+        assertEquals(403, confirm(pinnedClient(identity.fingerprintHex, stranger)).statusCode())
+        now += 1_001
+        assertEquals(403, confirm(pinnedClient(identity.fingerprintHex, mac)).statusCode())
+        assertTrue(!pairing.isPaired(mac.fingerprintHex) && !pairing.isPaired(stranger.fingerprintHex))
+    }
+
+    /** The same vector as PairingTests on the Mac: the two sides must compute one proof. */
+    @Test
+    fun macCodeParsesAndProves() {
+        val fp = "ab".repeat(32)
+        val mac = MacCode.parse("andmac://mac?v=3&fp=$fp&code=00112233445566778899aabbccddeeff&name=Sam%27s%20Mac%2B")!!
+        assertEquals(MacCode(fp, "00112233445566778899aabbccddeeff", "Sam's Mac+"), mac)
+        assertEquals("f10bf0e6c91bb9c6137bbd63aaed470f28d0210d5f48e7ab08d77c501eabbfdf", mac.proof("cd".repeat(32)))
+        assertEquals(null, MacCode.parse("andmac://pair?v=2&fp=$fp"))
+        assertEquals(null, MacCode.parse("andmac://mac?v=3&fp=zz&code=00"))
+        assertEquals(null, MacCode.parse("https://example.com"))
+    }
+
     @Test
     fun codeIsSingleUse() {
         val a = TlsIdentity.generate()

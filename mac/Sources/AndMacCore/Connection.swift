@@ -51,6 +51,39 @@ public enum Connector {
         throw lastError
     }
 
+    /// Pairing the other way round (001): the phone has scanned `offer`'s QR, but the Mac does not know where
+    /// the phone is. Ask every phone it can reach until one proves it read the code, then remember that one.
+    public static func awaitScan(_ offer: PairingOffer, store: CredentialStore, via transports: [Transport],
+                                 clientName: String = Host.current().localizedName ?? "Mac") async throws -> PairedDevice {
+        let identity = try store.identity()
+        let own = try offer.macFingerprint
+        var usb: Int?
+        if transports.contains(.adb), (try? Adb.devices().isEmpty) == false {
+            usb = try? Adb.forward(local: 0, remote: 48484)
+        }
+        while Date() < offer.expires {
+            try Task.checkCancellation()
+            var candidates: [(host: String, port: Int, wifi: Bool)] = []
+            if let usb { candidates.append(("127.0.0.1", usb, false)) }
+            if transports.contains(.wifi) { candidates += try await Discovery.all().map { ($0.host, $0.port, true) } }
+            for c in candidates {
+                let client = AndMacClient(unpinnedHost: c.host, port: c.port, identity: identity)
+                defer { client.invalidate() }
+                // Phones that did not scan this code refuse the connection: that is the normal answer.
+                guard let answer = try? await client.scanned(clientName: clientName),
+                      offer.accepts(proof: answer.proof, phone: answer.fingerprint, mac: own),
+                      !answer.device.deviceID.isEmpty else { continue }
+                let device = PairedDevice(deviceId: answer.device.deviceID, name: answer.device.name,
+                                          fingerprint: answer.fingerprint,
+                                          addresses: c.wifi ? [.init(host: c.host, port: c.port)] : [])
+                try store.save(device)
+                return device
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        throw ClientError.server("no phone answered: scan the new code, with both on the same Wi-Fi")
+    }
+
     /// First-time pairing: send the one-time code over a connection pinned to the QR's fingerprint,
     /// then remember the phone.
     public static func pair(_ p: PairingPayload, store: CredentialStore, via transport: Transport,

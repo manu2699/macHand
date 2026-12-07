@@ -23,7 +23,7 @@ enum Radius {
     static let small: CGFloat = 4
     /// Selection plates.
     static let medium: CGFloat = 8
-    /// Floating panels, the camera view.
+    /// Floating panels, the pairing code.
     static let large: CGFloat = 12
 }
 
@@ -31,6 +31,8 @@ enum Radius {
 enum Metric {
     /// Large symbol of an empty, loading or error state.
     static let stateSymbol: CGFloat = 48
+    /// The QR code a phone scans to pair.
+    static let pairingCode: CGFloat = 200
     static let barHeight: CGFloat = 24
     static let listRowHeight: CGFloat = 24
     static let listIcon: CGFloat = 16

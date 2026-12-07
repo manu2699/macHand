@@ -12,33 +12,43 @@ public enum Discovery {
 
     /// IPv4 address of the advertisement whose TXT `id` is `deviceId`; nil if none appears within `timeout`.
     public static func find(deviceId: String, type: String = serviceType, timeout: TimeInterval = 2.5) async throws -> PairingPayload.Address? {
-        let search = Search(deviceId: deviceId, type: type)
-        return try await withTaskCancellationHandler {
+        try await run(Search(deviceId: deviceId, type: type), timeout: timeout).first
+    }
+
+    /// Every advertisement seen within `timeout`: after a QR scan the Mac does not yet know which phone it was.
+    static func all(type: String = serviceType, timeout: TimeInterval = 2) async throws -> [PairingPayload.Address] {
+        try await run(Search(deviceId: nil, type: type), timeout: timeout)
+    }
+
+    private static func run(_ search: Search, timeout: TimeInterval) async throws -> [PairingPayload.Address] {
+        try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { search.start(timeout: timeout, $0) }
-        } onCancel: { search.finish(.success(nil)) }
+        } onCancel: { search.cancel() }
     }
 
     /// All state is confined to `queue`.
     private final class Search: @unchecked Sendable {
-        private let deviceId: String
+        /// nil = collect every phone until the timeout.
+        private let deviceId: String?
+        private var found: [PairingPayload.Address] = []
         private let browser: NWBrowser
         private let queue = DispatchQueue(label: "app.andmac.discovery")
         private var connections: [NWEndpoint: NWConnection] = [:]
-        private var continuation: CheckedContinuation<PairingPayload.Address?, Error>?
+        private var continuation: CheckedContinuation<[PairingPayload.Address], Error>?
         private var done = false
 
-        init(deviceId: String, type: String) {
+        init(deviceId: String?, type: String) {
             self.deviceId = deviceId
             browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: .tcp)
         }
 
-        func start(timeout: TimeInterval, _ c: CheckedContinuation<PairingPayload.Address?, Error>) {
+        func start(timeout: TimeInterval, _ c: CheckedContinuation<[PairingPayload.Address], Error>) {
             queue.async {
-                guard !self.done else { c.resume(returning: nil); return }
+                guard !self.done else { c.resume(returning: []); return }
                 self.continuation = c
                 self.browser.browseResultsChangedHandler = { [unowned self] results, _ in
                     for r in results {
-                        if case .bonjour(let txt) = r.metadata, txt["id"] == deviceId { resolve(r.endpoint) }
+                        if case .bonjour(let txt) = r.metadata, deviceId == nil || txt["id"] == deviceId { resolve(r.endpoint) }
                     }
                 }
                 self.browser.stateUpdateHandler = { [unowned self] state in
@@ -49,7 +59,7 @@ public enum Discovery {
                     }
                 }
                 self.browser.start(queue: self.queue)
-                self.queue.asyncAfter(deadline: .now() + timeout) { self.complete(.success(nil)) }
+                self.queue.asyncAfter(deadline: .now() + timeout) { self.complete(.success(self.found)) }
             }
         }
 
@@ -63,14 +73,15 @@ public enum Discovery {
             c.stateUpdateHandler = { [unowned self, unowned c] state in
                 guard case .ready = state, case .hostPort(let host, let port) = c.currentPath?.remoteEndpoint else { return }
                 let address = "\(host)".split(separator: "%")[0]   // drop the interface suffix
-                complete(.success(PairingPayload.Address(host: String(address), port: Int(port.rawValue))))
+                found.append(PairingPayload.Address(host: String(address), port: Int(port.rawValue)))
+                if deviceId != nil { complete(.success(found)) }
             }
             c.start(queue: queue)
         }
 
-        func finish(_ result: Result<PairingPayload.Address?, Error>) { queue.async { self.complete(result) } }
+        func cancel() { queue.async { self.complete(.success(self.found)) } }
 
-        private func complete(_ result: Result<PairingPayload.Address?, Error>) {
+        private func complete(_ result: Result<[PairingPayload.Address], Error>) {
             guard !done else { return }
             done = true
             browser.cancel()

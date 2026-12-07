@@ -71,8 +71,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.andmac.server.MacCode
 import app.andmac.server.PairedPeer
 import app.andmac.server.PairingManager
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -136,7 +139,7 @@ private fun Screen() {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                 }
             }
-            if (hasFiles && status.running) ConnectMac(status)
+            if (hasFiles) ConnectMac(status)
             Macs()
             if (!hasNotif) Card {
                 Title("Know when it is on")
@@ -179,36 +182,94 @@ private fun StatusCard(status: ServerStatus, hasFiles: Boolean, onToggle: (Boole
     }
 }
 
-/** Shows the one-time code a Mac scans (001). */
+/** Adding a Mac (001): scan the code on its screen, or show one here for the Mac to paste. */
 @Composable
 private fun ConnectMac(status: ServerStatus) {
     val ctx = LocalContext.current
     val pairing = remember { Pairings.get(ctx) }
-    var payload by remember { mutableStateOf("") }
-    var secondsLeft by remember { mutableStateOf(0) }
+    var scanned by remember { mutableStateOf<MacCode?>(null) }
+    var waiting by remember { mutableStateOf<MacCode?>(null) }
+    var problem by remember { mutableStateOf("") }
+    var showing by remember { mutableStateOf(false) }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val text = result.contents ?: return@rememberLauncherForActivityResult
+        scanned = MacCode.parse(text)
+        problem = if (scanned == null) "That isn’t a macHand code. Scan the one in macHand on your Mac." else ""
+    }
+
+    // The Mac collects the pairing by itself; wait until it has, or the code is too old.
+    LaunchedEffect(waiting) {
+        val mac = waiting ?: return@LaunchedEffect
+        while (pairing.expects(mac.fingerprint)) delay(500)
+        if (pairing.peers().none { it.fingerprint == mac.fingerprint }) {
+            problem = "${mac.name} did not connect. Use the same Wi-Fi on both, then scan again."
+        }
+        waiting = null
+    }
+
+    val mac = waiting
+    if (mac != null) Card {
+        Title("Connecting to ${mac.name}…")
+        Note("Keep macHand open on the Mac.")
+        TextButton(onClick = { pairing.cancelPairing(); waiting = null }) { Text("Cancel") }
+    } else if (!showing) {
+        Primary("Scan code on your Mac") {
+            problem = ""
+            scanner.launch(
+                ScanOptions().setCaptureActivity(ScanActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Point at the code in macHand on your Mac").setBeepEnabled(false).setOrientationLocked(false),
+            )
+        }
+        if (problem.isNotEmpty()) Note(problem, center = true)
+        if (status.running) {
+            TextButton(onClick = { problem = ""; showing = true }, modifier = Modifier.fillMaxWidth()) { Text("Show a code instead") }
+        }
+    }
+    if (showing && status.running) ShowCode(status) { showing = false }
+
+    scanned?.let { found ->
+        // A QR code can come from anywhere: nothing is allowed until the owner says so.
+        AlertDialog(
+            onDismissRequest = { scanned = null },
+            title = { Text("Connect ${found.name}?") },
+            text = { Text("It will be able to see, copy and delete the files on this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pairing.expectScan(found)
+                    Prefs.setWanted(ctx, true)
+                    if (!status.running) ServerService.start(ctx)
+                    waiting = found
+                    scanned = null
+                }) { Text("Allow") }
+            },
+            dismissButton = { TextButton(onClick = { scanned = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A one-time code on this screen, to be copied to a Mac. */
+@Composable
+private fun ShowCode(status: ServerStatus, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val pairing = remember { Pairings.get(ctx) }
     var copied by remember { mutableStateOf(false) }
+    var secondsLeft by remember { mutableStateOf((PairingManager.DEFAULT_TTL_MS / 1000).toInt()) }
+    val payload = remember {
+        Pairing.payload(status.deviceId, deviceName(ctx), status.fingerprint, pairing.startPairing(), status.port)
+    }
 
     // The code can be used or expire at any time.
     LaunchedEffect(payload) {
-        while (payload.isNotEmpty()) {
+        while (secondsLeft > 0 && pairing.windowOpen) {
             delay(1000)
             secondsLeft -= 1
-            if (secondsLeft <= 0 || !pairing.windowOpen) payload = ""
         }
+        close()
     }
 
-    if (payload.isEmpty()) {
-        Primary("Connect a Mac") {
-            val code = pairing.startPairing()
-            secondsLeft = (PairingManager.DEFAULT_TTL_MS / 1000).toInt()
-            copied = false
-            payload = Pairing.payload(status.deviceId, deviceName(ctx), status.fingerprint, code, status.port)
-        }
-        return
-    }
     Card {
-        Title("Show this to your Mac")
-        Note("On the Mac, open macHand, click Scan Code and hold this screen up to the camera.")
+        Title("Copy this code to your Mac")
+        Note("On the Mac, click Paste a code instead, then paste it there.")
         val qr = remember(payload) { Pairing.qr(payload) }
         Image(
             qr.asImageBitmap(), "Code for your Mac",
@@ -218,7 +279,7 @@ private fun ConnectMac(status: ServerStatus) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { copy(ctx, payload); copied = true }) { Text(if (copied) "Copied" else "Copy code") }
-            TextButton(onClick = { pairing.cancelPairing(); payload = "" }) { Text("Cancel") }
+            TextButton(onClick = { pairing.cancelPairing(); close() }) { Text("Cancel") }
         }
     }
 }

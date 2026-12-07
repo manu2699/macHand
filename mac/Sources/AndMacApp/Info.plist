@@ -22,8 +22,6 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSCameraUsageDescription</key>
-    <string>The camera is used only to scan the code shown on your phone.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Needed to find and connect to your phone on the local network.</string>
     <key>NSBonjourServices</key>
