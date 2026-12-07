@@ -10,6 +10,7 @@ struct AndMacApp: App {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
         Self.scheduleSnapshots()
+        Self.scheduleKeys()
     }
 
     /// Dev aid: ANDMAC_SNAPSHOT=/dir ANDMAC_SNAPSHOT_AT=3,10 writes the front window to /dir/snap-<sec>.png.
@@ -32,6 +33,30 @@ struct AndMacApp: App {
                 guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: file)
+            }
+        }
+    }
+
+    /// Dev aid: ANDMAC_KEYS=4:space,6:right,9:esc presses keys in the front window at those seconds.
+    private static func scheduleKeys() {
+        guard let script = ProcessInfo.processInfo.environment["ANDMAC_KEYS"] else { return }
+        let codes: [String: (UInt16, String)] = [
+            "space": (49, " "), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
+            "return": (36, "\r"), "delete": (51, "\u{7f}"),
+        ]
+        for step in script.split(separator: ",") {
+            let parts = step.split(separator: ":")
+            guard parts.count == 2, let t = Double(parts[0]), let (code, chars) = codes[String(parts[1])] else { continue }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: parts[1] == "delete" ? .command : [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                                                isARepeat: false, keyCode: code) {
+                        NSApp.postEvent(e, atStart: false)
+                    }
+                }
             }
         }
     }

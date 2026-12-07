@@ -10,14 +10,14 @@ struct ThumbGrid: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSView {
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = NSSize(width: 134, height: 154)
         layout.minimumInteritemSpacing = 10
         layout.minimumLineSpacing = 12
         layout.sectionInset = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
 
-        let grid = NSCollectionView()
+        let grid = GridView()
         grid.collectionViewLayout = layout
         grid.register(ThumbItem.self, forItemWithIdentifier: ThumbItem.reuseId)
         grid.dataSource = context.coordinator
@@ -33,11 +33,17 @@ struct ThumbGrid: NSViewRepresentable {
         scroll.documentView = grid
         scroll.hasVerticalScroller = true
         scroll.contentView.postsBoundsChangedNotifications = true
-        context.coordinator.attach(grid: grid, scroll: scroll)
-        return scroll
+        let overlay = PreviewOverlay(frame: .zero)
+        let container = NSView()
+        for v in [scroll, overlay] as [NSView] {
+            v.autoresizingMask = [.width, .height]
+            container.addSubview(v)
+        }
+        context.coordinator.attach(grid: grid, scroll: scroll, overlay: overlay)
+        return container
     }
 
-    func updateNSView(_ nsView: NSScrollView, context: Context) {
+    func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.listingChanged()
     }
 
@@ -54,11 +60,17 @@ struct ThumbGrid: NSViewRepresentable {
         private var forward = true
         private var pending = false
         private var bench: GridBench?
+        private weak var overlay: PreviewOverlay?
+        private var devSelected = false
 
         init(model: AppModel) { self.model = model }
 
-        func attach(grid: NSCollectionView, scroll: NSScrollView) {
-            self.grid = grid; self.scroll = scroll
+        func attach(grid: GridView, scroll: NSScrollView, overlay: PreviewOverlay) {
+            self.grid = grid; self.scroll = scroll; self.overlay = overlay
+            grid.onKey = { [weak self] key in self?.handle(key) ?? false }
+            overlay.placeholder = { [weak self] id in self?.model.image(for: id) }
+            overlay.onShow = { [weak self] e in self?.reveal(e) }
+            overlay.onClose = { [weak grid] in grid?.window?.makeFirstResponder(grid) }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
                                                    name: NSView.boundsDidChangeNotification, object: scroll.contentView)
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
@@ -74,10 +86,16 @@ struct ThumbGrid: NSViewRepresentable {
             shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
             shownRevision = model.listingRevision
+            if newFolder { overlay?.close() }
+            let selected = Set(grid.selectionIndexPaths.compactMap { $0.item < items.count ? items[$0.item].id : nil })
             items = model.entries
             prefetched = []
             grid.reloadData()
             if newFolder { grid.scroll(.zero); lastOffset = 0 }
+            else if !selected.isEmpty {   // the full listing replacing the early page keeps the selection
+                grid.selectionIndexPaths = Set(items.indices.filter { selected.contains(items[$0].id) }.map { IndexPath(item: $0, section: 0) })
+            }
+            selectForDevelopment()
             scheduleViewport()
             if !items.isEmpty { bench?.listingArrived() }
         }
@@ -138,9 +156,63 @@ struct ThumbGrid: NSViewRepresentable {
 
         @objc func doubleClicked(_ g: NSClickGestureRecognizer) {
             guard let grid, let path = grid.indexPathForItem(at: g.location(in: grid)), path.item < items.count else { return }
-            let e = items[path.item]
-            if e.kind == .directory { model.open(e.id) }
+            activate(items[path.item])
         }
+
+        private func activate(_ e: FileEntry) {
+            if e.kind == .directory { model.open(e.id) } else { preview(e) }
+        }
+
+        private func preview(_ e: FileEntry) {
+            guard let context = model.previewContext else { return }
+            overlay?.open(items, at: e, context: context)
+        }
+
+        private var firstSelected: FileEntry? {
+            grid?.selectionIndexPaths.map(\.item).min().flatMap { $0 < items.count ? items[$0] : nil }
+        }
+
+        private func handle(_ key: GridView.Key) -> Bool {
+            guard let e = firstSelected else { return false }
+            switch key {
+            case .space: if e.kind != .directory { preview(e) }
+            case .open: activate(e)
+            }
+            return true
+        }
+
+        private func reveal(_ e: FileEntry) {
+            guard let grid, let i = items.firstIndex(where: { $0.id == e.id }) else { return }
+            let path: Set<IndexPath> = [IndexPath(item: i, section: 0)]
+            grid.deselectAll(nil)
+            grid.selectItems(at: path, scrollPosition: .nearestHorizontalEdge)
+        }
+
+        /// Dev aid: ANDMAC_SELECT=<file name> selects it once listed (then ANDMAC_KEYS can press Space).
+        private func selectForDevelopment() {
+            guard !devSelected, let name = ProcessInfo.processInfo.environment["ANDMAC_SELECT"], let grid,
+                  !model.loading, let e = items.first(where: { $0.name == name }) else { return }
+            devSelected = true
+            grid.window?.makeFirstResponder(grid)
+            reveal(e)
+        }
+    }
+}
+
+/// The collection view, with Quick Look's keys on top of its own arrow-key selection.
+final class GridView: NSCollectionView {
+    enum Key { case space, open }
+    var onKey: ((Key) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        let key: Key?
+        switch event.keyCode {
+        case 49: key = .space
+        case 36, 76: key = .open
+        default: key = nil
+        }
+        if let key, onKey?(key) == true { return }
+        super.keyDown(with: event)
     }
 }
 

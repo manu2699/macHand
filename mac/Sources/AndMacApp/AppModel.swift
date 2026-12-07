@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     /// Decoded thumbnails (003: memory cache bounded by cost).
     private var images = CostLRU<String, IOSurface>(limit: 256 * 1024 * 1024)
     private(set) var peakImageBytes = 0
+    private(set) var previewContext: PreviewContext?
     /// Grid hook: a thumbnail (or failure) arrived for this id.
     var onThumb: ((String) -> Void)?
     private var visible: [FileEntry] = []
@@ -111,6 +112,8 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in self?.failed.insert(id); self?.onThumb?(id); self?.checkFirstScreen() }
                 }
                 loader = l
+                previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
+                                                cache: try PreviewCache(directory: PreviewCache.defaultDirectory()))
                 deviceName = c.hello.device.name
                 endpoint = "\(c.transport.rawValue) · \(c.endpoint)\(c.discovered ? " (Bonjour)" : "")"
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
@@ -127,7 +130,8 @@ final class AppModel: ObservableObject {
     func disconnect() {
         listTask?.cancel()
         Task { await loader?.reset() }
-        conn = nil; loader = nil; entries = []; state = .disconnected
+        conn?.client.invalidate()
+        conn = nil; loader = nil; previewContext = nil; entries = []; state = .disconnected
     }
 
     func open(_ newPath: String) {
@@ -163,6 +167,7 @@ final class AppModel: ObservableObject {
                 }
             } catch { if !Task.isCancelled { self.error = "\(error)" } }
             self.loading = false
+            self.entriesRevision += 1
             self.listSeconds = Date().timeIntervalSince(self.listStart)
             self.protocolName = conn.client.negotiatedProtocols.joined(separator: ",")
             // Folder warm-up (003): after visible cells are requested, fetch the rest at low priority.

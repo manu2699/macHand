@@ -38,6 +38,10 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         print("protocol negotiated: \(conn.client.negotiatedProtocols)")
         for v in conn.hello.volumes { print("volume \(v.id): \(v.rootPath) free \(v.freeBytes / 1_000_000) MB of \(v.totalBytes / 1_000_000) MB") }
 
+        if let video = arg("--play") { return try await Playback.run(client: conn.client, path: video) }
+
+        if let big = arg("--ranges") { return try await Playback.ranges(client: conn.client, path: big) }
+
         let path = arg("--path") ?? conn.hello.volumes.first?.rootPath ?? "/"
         let t0 = Date()
         var entries: [FileEntry] = []

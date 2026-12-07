@@ -27,31 +27,51 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     public let port: Int
     private let pin: String
     private let identity: SecIdentity
+    /// 001: one connection for control and thumbnails, separate ones for file bytes so large copies
+    /// never starve browsing. Each `URLSession` keeps its own HTTP/2 connection.
     private var session: URLSession!
+    private var fileSessions: [FileChannel: URLSession] = [:]
     private let lock = NSLock()
-    private var streams: [Int: StreamState] = [:]
+    private var streams: [TaskKey: StreamState] = [:]
     private var _protocols: [String] = []
 
+    private struct TaskKey: Hashable {
+        let session: ObjectIdentifier
+        let task: Int
+        init(_ session: URLSession, _ task: URLSessionTask) { self.session = ObjectIdentifier(session); self.task = task.taskIdentifier }
+    }
+
     private final class StreamState {
-        var decoder = FrameDecoder()
-        let onFrame: (Data) -> Void
+        let onData: (Data) -> Void
         let onDone: (Error?) -> Void
+        /// Only these statuses are a success; anything else delivers no data.
+        let accepts: (Int) -> Bool
         var status = 200
-        init(onFrame: @escaping (Data) -> Void, onDone: @escaping (Error?) -> Void) {
-            self.onFrame = onFrame; self.onDone = onDone
+        var refused = false
+        init(accepts: @escaping (Int) -> Bool = { (200..<300).contains($0) },
+             onData: @escaping (Data) -> Void, onDone: @escaping (Error?) -> Void) {
+            self.accepts = accepts; self.onData = onData; self.onDone = onDone
         }
     }
 
     public init(host: String, port: Int, fingerprint: String, identity: SecIdentity) {
         self.host = host; self.port = port; self.pin = fingerprint.lowercased(); self.identity = identity
         super.init()
+        session = makeSession()
+    }
+
+    private func makeSession() -> URLSession {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.timeoutIntervalForRequest = 30
-        session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
     }
 
-    deinit { session.invalidateAndCancel() }
+    /// The sessions retain this delegate; call when the client is no longer wanted.
+    public func invalidate() {
+        lock.lock(); let all = [session!] + fileSessions.values; fileSessions = [:]; lock.unlock()
+        all.forEach { $0.invalidateAndCancel() }
+    }
 
     /// Negotiated protocols seen so far, e.g. ["h2"]. P0 check: must be h2.
     public var negotiatedProtocols: [String] { lock.lock(); defer { lock.unlock() }; return _protocols }
@@ -141,25 +161,59 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(request("/thumbs", method: "POST", body: body)) { try ThumbFrame(serializedBytes: $0) }
     }
 
-    /// Ranged read of file bytes (plain HTTP, 001). `range` nil = whole file.
-    public func readFile(id: String, range: Range<Int>? = nil) async throws -> Data {
+    // MARK: File bytes (plain HTTP with Range, 001)
+
+    private func fileRequest(_ id: String, offset: Int64, length: Int64?) -> URLRequest {
         var req = request("/file?id=" + id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
-        if let range { req.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range") }
-        return try await unary(req)
+        if offset > 0 || length != nil {
+            let end = length.map { String(offset + $0 - 1) } ?? ""
+            req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
+        }
+        return req
+    }
+
+    private func fileSession(_ channel: FileChannel) -> URLSession {
+        lock.lock(); defer { lock.unlock() }
+        if let s = fileSessions[channel] { return s }
+        let s = makeSession()
+        fileSessions[channel] = s
+        return s
+    }
+
+    /// Starts a ranged read; `onData` and `onDone` run on the session's delegate queue, in order.
+    @discardableResult
+    public func openFile(id: String, offset: Int64 = 0, length: Int64? = nil, channel: FileChannel,
+                         onData: @escaping (Data) -> Void, onDone: @escaping (Error?) -> Void) -> URLSessionDataTask {
+        let session = fileSession(channel)
+        let task = session.dataTask(with: fileRequest(id, offset: offset, length: length))
+        // A 200 to a ranged request would be the whole file written at the wrong offset.
+        let partial = offset > 0
+        let state = StreamState(accepts: { partial ? $0 == 206 : (200..<300).contains($0) }, onData: onData, onDone: onDone)
+        lock.lock(); streams[TaskKey(session, task)] = state; lock.unlock()
+        task.resume()
+        return task
+    }
+
+    /// Ranged read of file bytes into memory. `range` nil = whole file.
+    public func readFile(id: String, range: Range<Int>? = nil) async throws -> Data {
+        try await unary(fileRequest(id, offset: Int64(range?.lowerBound ?? 0), length: range.map { Int64($0.count) }))
     }
 
     private func frameStream<T>(_ req: URLRequest, decode: @escaping (Data) throws -> T) -> AsyncThrowingStream<T, Error> {
         AsyncThrowingStream { cont in
             let task = session.dataTask(with: req)
+            var decoder = FrameDecoder()
             let state = StreamState(
-                onFrame: { frame in
-                    do { cont.yield(try decode(frame)) } catch { cont.finish(throwing: error); task.cancel() }
+                onData: { data in
+                    for frame in decoder.append(data) {
+                        do { cont.yield(try decode(frame)) } catch { cont.finish(throwing: error); task.cancel() }
+                    }
                 },
                 onDone: { err in
                     if let err = err as? URLError, err.code == .cancelled { cont.finish() }
                     else if let err { cont.finish(throwing: err) } else { cont.finish() }
                 })
-            lock.lock(); streams[task.taskIdentifier] = state; lock.unlock()
+            lock.lock(); streams[TaskKey(session, task)] = state; lock.unlock()
             cont.onTermination = { _ in task.cancel() }
             task.resume()
         }
@@ -169,22 +223,24 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        if let h = response as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            lock.lock(); streams[dataTask.taskIdentifier]?.status = h.statusCode; lock.unlock()
+        if let h = response as? HTTPURLResponse {
+            lock.lock()
+            if let s = streams[TaskKey(session, dataTask)] { s.status = h.statusCode; s.refused = !s.accepts(h.statusCode) }
+            lock.unlock()
         }
         completionHandler(.allow)
     }
 
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        lock.lock(); let s = streams[dataTask.taskIdentifier]; lock.unlock()
-        guard let s, s.status < 300 else { return }
-        for f in s.decoder.append(data) { s.onFrame(f) }
+        lock.lock(); let s = streams[TaskKey(session, dataTask)]; lock.unlock()
+        guard let s, !s.refused else { return }
+        s.onData(data)
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        lock.lock(); let s = streams.removeValue(forKey: task.taskIdentifier); lock.unlock()
+        lock.lock(); let s = streams.removeValue(forKey: TaskKey(session, task)); lock.unlock()
         guard let s else { return }
-        s.onDone(s.status >= 300 ? ClientError.http(s.status) : error)
+        s.onDone(s.refused ? ClientError.http(s.status) : error)
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
