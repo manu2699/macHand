@@ -24,10 +24,14 @@ struct TrashView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Items are removed for good after 30 days.").foregroundStyle(.secondary)
+                        Text("\(Format.bytes(model.trashed.reduce(0) { $0 + $1.size })) still on the phone. Removed after 30 days.")
+                            .foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         Button("Put Back") { model.restore(Array(model.trashSelection)) }
                             .smallButton().disabled(model.trashSelection.isEmpty)
+                        Button("Delete…") { model.deleteForGood(Array(model.trashSelection)) }
+                            .smallButton().disabled(model.trashSelection.isEmpty)
+                        Button("Empty Trash…") { model.emptyTrash() }.smallButton()
                     }
                     .font(.subheadline).padding(.horizontal, Space.l).padding(.vertical, Space.s)
                     Divider()
@@ -60,7 +64,10 @@ struct TrashView: View {
             }.width(min: 60, ideal: 80)
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if !ids.isEmpty { Button("Put Back") { model.restore(Array(ids)) } }
+            if !ids.isEmpty {
+                Button("Put Back") { model.restore(Array(ids)) }
+                Button("Delete Immediately…") { model.deleteForGood(Array(ids)) }
+            }
         }
     }
 }

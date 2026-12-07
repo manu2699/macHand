@@ -83,6 +83,24 @@ class Trash(
         error("no longer in the trash")
     }
 
+    /** Removes one trashed item for good. Throws if it is not in the trash. */
+    @Synchronized fun delete(trashId: String) {
+        if (!trashId.startsWith(APP)) return requireNotNull(system) { "unknown trash id" }.delete(trashId)
+        for (root in roots) {
+            val dir = File(root, DIRECTORY)
+            val rows = rows(dir)
+            val row = rows.firstOrNull { it.id == trashId } ?: continue
+            val stored = stored(dir, row)
+            check(stored.isFile) { "no longer in the trash" }
+            // File first: a crash in between leaves a row without a file, which the purge drops.
+            check(stored.delete()) { "the phone did not delete it" }
+            write(dir, rows - row)
+            stored.parentFile?.delete()
+            return
+        }
+        error("no longer in the trash")
+    }
+
     /** Removes app-trash entries older than 30 days (the system purges its own). */
     @Synchronized fun purge() {
         for (root in roots) {

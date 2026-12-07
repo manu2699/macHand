@@ -70,6 +70,9 @@ interface SystemTrash {
 
     /** Puts it back; returns where it is now. */
     fun restore(trashId: String): File
+
+    /** Removes it for good. Throws, deleting nothing, unless it is still in the trash. */
+    fun delete(trashId: String)
 }
 
 data class TrashedFile(val trashId: String, val name: String, val originalPath: String, val size: Long, val expiresMs: Long)

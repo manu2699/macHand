@@ -46,6 +46,12 @@ private struct Menus: Commands {
             Button(inTrash ? "Put Back" : "Move to Trash") { commandDelete() }
                 .keyboardShortcut(.delete)
                 .disabled(inTrash ? model.trashSelection.isEmpty : !connected)
+            Button("Delete Immediately…") { model.deleteForGood(Array(model.trashSelection)) }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(!inTrash || model.trashSelection.isEmpty)
+            Button("Empty Trash…") { model.emptyTrash() }
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                .disabled(!inTrash || model.trashed.isEmpty)
         }
         CommandGroup(after: .pasteboard) {
             Divider()

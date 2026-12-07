@@ -43,7 +43,7 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             return try await Copy.upload(conn: conn, device: device, file: file, directory: arg("--to") ?? "",
                                          conflict: ConflictPolicy(rawValue: arg("--conflict") ?? "") ?? .rename, state: stateDir)
         }
-        // --trash <id> | --trash-list | --restore <trash id>
+        // --trash <id> | --trash-list | --restore <trash id> | --trash-delete <trash id>
         if let id = arg("--trash") {
             let t = Date()
             let r = try await conn.client.trash([try await conn.client.stat(id: id)])
@@ -54,6 +54,11 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             for i in try await conn.client.trashList() {
                 print("\(i.trashID) \(i.originalPath) \(i.size) B, \((i.expiresMs / 1000 - Int64(Date().timeIntervalSince1970)) / 86400) days left")
             }
+            return
+        }
+        if let id = arg("--trash-delete") {
+            let r = try await conn.client.deleteFromTrash([id])
+            print("delete \(id): error=\(r[0].error)")
             return
         }
         if let id = arg("--restore") {

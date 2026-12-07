@@ -8,6 +8,7 @@ import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
 import app.andmac.proto.ItemResults
 import app.andmac.proto.RestoreRequest
+import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
 import app.andmac.proto.TrashTarget
@@ -383,6 +384,25 @@ class ServerIntegrationTest {
         now += 2
         assertTrue(trashList().isEmpty())
         assertTrue(!File(File(root, Trash.DIRECTORY), id.removePrefix("a:")).exists())
+    }
+
+    @Test
+    fun trashedFilesCanBeDeletedForGoodOneByOne() {
+        File(root, "other.txt").writeText("keep me")
+        val gone = trashOne(File(root, "notes.txt").path, 1000).trash_id
+        val kept = trashOne(File(root, "other.txt").path, 7).trash_id
+        fun delete(id: String) = ItemResults.ADAPTER.decode(
+            post("/trash/delete", TrashDeleteRequest.ADAPTER.encode(TrashDeleteRequest(listOf(id)))),
+        ).results.single()
+
+        assertEquals("", delete(gone).error)
+        assertEquals(kept, trashList().single().trash_id)
+        assertTrue(!File(File(root, Trash.DIRECTORY), gone.removePrefix("a:")).exists())
+        assertTrue(delete(gone).error.isNotEmpty())
+        // Only trash ids are accepted: a live file's path is not one.
+        val live = File(root, "live.txt").apply { writeText("x") }
+        assertTrue(delete(live.path).error.isNotEmpty())
+        assertTrue(live.exists())
     }
 
     private var uploadId = "test-upload-1"

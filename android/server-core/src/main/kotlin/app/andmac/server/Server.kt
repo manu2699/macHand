@@ -8,6 +8,7 @@ import app.andmac.proto.ItemResult
 import app.andmac.proto.ItemResults
 import app.andmac.proto.RestoreRequest
 import app.andmac.proto.TrashItem
+import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
 import app.andmac.proto.UploadResult
@@ -177,6 +178,16 @@ class AndMacServer(
                 val results = withContext(Dispatchers.IO) {
                     req.trash_ids.map { id ->
                         runCatching { ItemResult(id = id, path = trash.restore(id).path) }
+                            .getOrElse { ItemResult(id = id, error = it.message ?: it.javaClass.simpleName) }
+                    }
+                }
+                call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
+            }
+            post("/trash/delete") {
+                val req = TrashDeleteRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val results = withContext(Dispatchers.IO) {
+                    req.trash_ids.map { id ->
+                        runCatching { trash.delete(id); ItemResult(id = id) }
                             .getOrElse { ItemResult(id = id, error = it.message ?: it.javaClass.simpleName) }
                     }
                 }

@@ -15,6 +15,7 @@
 //   POST /trash            TrashRequest  -> ItemResults    (delete = move to a recoverable trash, 004)
 //   POST /trash/list       (empty)       -> TrashList
 //   POST /trash/restore    RestoreRequest-> ItemResults
+//   POST /trash/delete     TrashDeleteRequest -> ItemResults (permanent; only items already in the trash)
 //   Upload (001: PUT with Content-Range, HEAD to resume). Query: dir=<folder id>&upload=<random id>
 //   HEAD   /upload?...     -> header Upload-Offset: bytes already received
 //   PUT    /upload?...&name=&size=&modified=&sha256=&conflict=rename|replace|skip
@@ -147,6 +148,10 @@ message TrashList {
 }
 
 message RestoreRequest {
+  repeated string trash_ids = 1;
+}
+
+message TrashDeleteRequest {
   repeated string trash_ids = 1;
 }
 

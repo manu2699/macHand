@@ -25,6 +25,7 @@
 ///   POST /trash            TrashRequest  -> ItemResults    (delete = move to a recoverable trash, 004)
 ///   POST /trash/list       (empty)       -> TrashList
 ///   POST /trash/restore    RestoreRequest-> ItemResults
+///   POST /trash/delete     TrashDeleteRequest -> ItemResults (permanent; only items already in the trash)
 ///   Upload (001: PUT with Content-Range, HEAD to resume). Query: dir=<folder id>&upload=<random id>
 ///   HEAD   /upload?...     -> header Upload-Offset: bytes already received
 ///   PUT    /upload?...&name=&size=&modified=&sha256=&conflict=rename|replace|skip
@@ -527,6 +528,18 @@ public nonisolated struct Andmac_V1_TrashList: Sendable {
 }
 
 public nonisolated struct Andmac_V1_RestoreRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var trashIds: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_TrashDeleteRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -1359,6 +1372,36 @@ nonisolated extension Andmac_V1_RestoreRequest: SwiftProtobuf.Message, SwiftProt
   }
 
   public static func ==(lhs: Andmac_V1_RestoreRequest, rhs: Andmac_V1_RestoreRequest) -> Bool {
+    if lhs.trashIds != rhs.trashIds {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_TrashDeleteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrashDeleteRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trash_ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.trashIds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.trashIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.trashIds, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_TrashDeleteRequest, rhs: Andmac_V1_TrashDeleteRequest) -> Bool {
     if lhs.trashIds != rhs.trashIds {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

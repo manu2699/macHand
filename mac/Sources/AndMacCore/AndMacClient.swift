@@ -166,6 +166,14 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         try Andmac_V1_TrashList(serializedBytes: try await unary(request("/trash/list", method: "POST", body: Data()))).items
     }
 
+    /// Removes items already in the trash for good. There is no way back.
+    public func deleteFromTrash(_ trashIds: [String]) async throws -> [Andmac_V1_ItemResult] {
+        var r = Andmac_V1_TrashDeleteRequest(); r.trashIds = trashIds
+        var req = request("/trash/delete", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = 300
+        return try Andmac_V1_ItemResults(serializedBytes: try await unary(req)).results
+    }
+
     public func restore(_ trashIds: [String]) async throws -> [Andmac_V1_ItemResult] {
         var r = Andmac_V1_RestoreRequest(); r.trashIds = trashIds
         var req = request("/trash/restore", method: "POST", body: try r.serializedData())

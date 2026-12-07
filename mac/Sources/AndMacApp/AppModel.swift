@@ -561,6 +561,41 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Permanent, so it always asks first (CLAUDE.md: safe by default). Only ids the user has seen listed.
+    func deleteForGood(_ trashIds: [String], emptying: Bool = false) {
+        let chosen = trashed.filter { trashIds.contains($0.trashID) }
+        guard let conn, !chosen.isEmpty else { return }
+        let size = Format.bytes(chosen.reduce(0) { $0 + $1.size })
+        let alert = NSAlert()
+        alert.messageText = emptying ? "Empty the phone’s Trash?"
+            : "Delete \(Format.count(chosen.count, "file")) permanently?"
+        var text = "\(Format.count(chosen.count, "file")), \(size). You can’t undo this."
+        // "s:" ids are Android's own trash, which every app on the phone shares.
+        if chosen.contains(where: { $0.trashID.hasPrefix("s:") }) {
+            text += " This can include photos, videos and audio deleted by other apps on the phone."
+        }
+        alert.informativeText = text
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: emptying ? "Empty Trash" : "Delete").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        Task {
+            do {
+                let results = try await conn.client.deleteFromTrash(chosen.map(\.trashID))
+                let done = Set(results.filter { $0.error.isEmpty }.map(\.id))
+                undoable.removeAll { done.contains($0) }
+                trashSelection.subtract(done)
+                let freed = chosen.filter { done.contains($0.trashID) }.reduce(0) { $0 + $1.size }
+                notice = done.isEmpty ? "" : "Deleted \(Format.count(done.count, "file")), freed \(Format.bytes(freed))"
+                if let failed = results.first(where: { !$0.error.isEmpty }) {
+                    error = "Couldn’t delete \(Format.count(results.count - done.count, "file")): \(failed.error)"
+                }
+                trashed = try await conn.client.trashList()
+            } catch { self.error = Plain.message(error) }
+        }
+    }
+
+    func emptyTrash() { deleteForGood(trashed.map(\.trashID), emptying: true) }
+
     func openTrash(remember: Bool = true) {
         guard let conn else { return }
         _ = closePreview()

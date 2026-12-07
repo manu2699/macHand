@@ -6,6 +6,18 @@ the SM-S911B in this pass. "Seen on device (P1b)" refers to `docs/p1b-report.md`
 Confidence: **High** = platform source, official docs, or seen on our device. **Medium** = one good source, a
 summarized source, or inference. **Low** = forum posts, third-party guides, or memory.
 
+## Seen on the S23 later the same day (read-only)
+
+These supersede the "not connected" note above for the Samsung paths. **High** for this phone.
+
+- `Android/.Trash/com.sec.android.gallery3d/`: 212 MB, 64 files. This is Gallery's private bin.
+- `Android/_.Trash/com.sec.android.gallery3d/` also exists.
+- `.trash-storage/<original folder>/.trashed-<expiry>-<name>`: 2 MB, 2 files. Same naming as MediaStore trash,
+  in a Samsung-owned tree.
+- One ordinary `.trashed-*` video in `DCIM/Camera`.
+- `.andmac-trash/` holds one file and its manifest. No `.FilesByGoogleTrash`.
+- `find /sdcard -name` reports nothing because `/sdcard` is a link; use `/sdcard/`.
+
 ## Short answer
 
 - **Trash does not free space.** A trashed file is still on the phone at full size until it is permanently

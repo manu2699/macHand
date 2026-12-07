@@ -56,6 +56,9 @@ own UI is small: pairing, status, permissions, settings.
   - Android 11: one on-phone confirmation dialog per batch.
 - **Non-media files:** app-managed trash at `/.andmac-trash/` with a manifest of original paths,
   restore support, and 30-day purge.
+- **Permanent delete / Empty:** only for items already in either trash, always confirmed on the Mac. Samsung
+  Gallery's own bin (`.trash-storage/`, `Android/.Trash/`) is never listed or touched
+  (see `docs/research/android-trash.md`).
 
 ### HTTP server: Ktor, Netty engine, Conscrypt
 - Ktor CIO does not support HTTP/2 as a server; Netty does, using Conscrypt for TLS + ALPN on
