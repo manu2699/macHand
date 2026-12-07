@@ -117,6 +117,8 @@ before working on that area.
   tiers T0 placeholder / T1 EXIF / T2 384px JPEG / T3 original; streamed batches.
 - [004 — Android companion stack](docs/decisions/004-android-stack.md): Kotlin + Compose,
   minSdk 30, All files access, MediaStore.Files index, Ktor/Netty server, Wire protobuf.
+- [005 — File ids](docs/decisions/005-file-ids.md): opaque ids; MediaStore `_id` for indexed files
+  (survives rename/move), path fallback.
 
 ## Open decisions (to discuss before building)
 
