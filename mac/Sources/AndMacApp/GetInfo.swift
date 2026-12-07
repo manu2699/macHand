@@ -32,6 +32,7 @@ enum InfoPanel {
         panel.title = "\(e.name) Info"
         panel.contentViewController = NSHostingController(rootView: view)
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false     // like Finder: it stays while you work elsewhere
         panel.setContentSize(panel.contentViewController!.view.fittingSize)
         panel.center()
         let offset = CGFloat(open.values.filter(\.isVisible).count) * Space.xl
@@ -70,7 +71,7 @@ private struct InfoView: View {
             .font(.subheadline)
         }
         .padding(Space.l)
-        .frame(width: 280, alignment: .leading)
+        .frame(width: 320, alignment: .leading)
     }
 
     private struct SurfaceView: NSViewRepresentable {
