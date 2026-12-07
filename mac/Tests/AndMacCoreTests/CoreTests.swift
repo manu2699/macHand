@@ -121,3 +121,28 @@ import Security
         #expect(try s.devices().isEmpty)
     }
 }
+
+/// Opt-in (ANDMAC_KEYCHAIN_TEST=1): touches the real login Keychain under a throw-away service name and
+/// removes what it created.
+@Suite struct KeychainTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ANDMAC_KEYCHAIN_TEST"] != nil))
+    func keychainStoreRoundTrip() throws {
+        let service = "app.andmac.test.\(UUID().uuidString)"
+        let store = KeychainCredentialStore(service: service)
+        let identity = try store.identity()
+        var key: SecKey?
+        #expect(SecIdentityCopyPrivateKey(identity, &key) == errSecSuccess)
+        defer {
+            if let key { SecKeychainItemDelete(unsafeBitCast(key, to: SecKeychainItem.self)) }
+            SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service + ".identity"] as CFDictionary)
+        }
+        #expect(SecKeyCreateSignature(key!, .ecdsaSignatureMessageX962SHA256, Data("x".utf8) as CFData, nil) != nil)
+        _ = try KeychainCredentialStore(service: service).identity()     // reload, not regenerate
+        let a = PairedDevice(deviceId: "a", name: "A", fingerprint: "aa", addresses: [.init(host: "h", port: 1)])
+        let b = PairedDevice(deviceId: "b", name: "B", fingerprint: "bb", addresses: [])
+        try store.save(a); try store.save(b); try store.save(a)
+        #expect(try store.devices().sorted { $0.deviceId < $1.deviceId } == [a, b])
+        try store.remove(deviceId: "a"); try store.remove(deviceId: "b")
+        #expect(try store.devices().isEmpty)
+    }
+}
