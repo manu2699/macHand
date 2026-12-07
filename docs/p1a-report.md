@@ -27,7 +27,8 @@ Date: 2026-12-07. Validated on SM-S911B (Android 17) over Wi-Fi.
 - No certificate and an unknown certificate are refused (Wi-Fi and adb).
 - Pairing from the Mac app stores the identity and record in the Keychain; the phone lists the Mac.
 - Replayed code refused. Unpair from the phone and from the Mac both revoke access.
-- All 4,036 files in DCIM/Camera get index ids. `_id` is unchanged by rename and move (shell check).
+- All 4,036 files in DCIM/Camera get index ids. `_id` is unchanged by rename and move (shell check). A Mac cache hit after a rename
+  was not seen end to end on the device (covered by unit test only).
 - Portrait and landscape placeholders and thumbnails are placed correctly; the 0-byte videos show a film icon.
 
 ## Grid on the phone (DCIM/Camera, 4,036 items, release build, 120 Hz display)
@@ -42,12 +43,14 @@ Date: 2026-12-07. Validated on SM-S911B (Android 17) over Wi-Fi.
 | Visible cells filled after scrolling stops | 9.1 s | 0.8 s | 0–0.05 s |
 
 \* Measured before `ecde00d`. "Cold" is the Mac cache only; the phone's cache was partly warm. A cold-cache
-run was not repeated after the fix.
+run after the fix: first screen 2.8 s, 4 / 1,796 and 3 / 1,181 late frames, none over 50 ms, 207 MB peak,
+5.5 s to fill the screen after the fast scroll, 0 failed thumbnails.
 
 - First screen is dominated by the listing: the phone logs `readdir` at 1.4–1.8 s of about 2.4 s total, the
   same cost as P0. The 003 target (first screen under 1 s cold) is **not met**.
-- Peak memory is above the 256 MB decoded-image limit; not investigated.
-- With a cold cache, filling the screen after a long fast scroll took 9 s. Likely the phone finishing
+- Peak memory varied from about 200 MB to 540 MB between runs, above the 256 MB decoded-image limit at the
+  high end; not investigated.
+- With a cold cache, filling the screen after a long fast scroll took 5.5 to 9 s. Likely the phone finishing
   earlier work, since it has no priority across batches; not confirmed.
 
 ## Grid without a display (JVM server, 3,009 images)
