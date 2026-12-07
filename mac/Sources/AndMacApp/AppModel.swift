@@ -1078,7 +1078,7 @@ final class AppModel: ObservableObject {
             }
         } catch { return }
         // Nothing new: leave the screen (and a name being typed) alone.
-        guard folder == path, Set(fresh) != Set(all) else { return }
+        guard folder == path, Set(fresh) != Set(all) || reveal != nil else { return }
         if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil {
             print("SHOWN \(Int(Date().timeIntervalSince1970 * 1000)) \(fresh.count)"); fflush(stdout)
         }
@@ -1138,15 +1138,21 @@ final class AppModel: ObservableObject {
     }
 
     private var refreshDue = false
+    private var refreshAgain = false
 
-    /// Coalesced: many small changes in a row re-list the folder once.
+    /// Coalesced: many small changes in a row re-list the folder once, and never two listings at a time.
     func refreshSoon(after delay: Double = 0.7) {
-        guard !refreshDue else { return }
+        guard !refreshDue else { refreshAgain = true; return }
         refreshDue = true
         Task {
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+            var wait = delay
+            repeat {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+                refreshAgain = false
+                await reload()
+                wait = 1.5          // a phone busy writing is not asked more often than this
+            } while refreshAgain
             refreshDue = false
-            await reload()
         }
     }
 

@@ -426,6 +426,7 @@ class AndMacServer(
             var inTrash = withContext(Dispatchers.IO) { trash.summary() }
             send(Event(volumes = volumes, trash = inTrash))
             var looked = System.nanoTime()
+            var trashLooked = looked
             var sent = looked
             while (true) {
                 if (withTimeoutOrNull(1_000) { woken.receive() } != null) delay(EVENT_DEBOUNCE_MS)
@@ -441,10 +442,14 @@ class AndMacServer(
                         volumes = volumesNow
                         event = event.copy(volumes = volumesNow)
                     }
-                    val trashNow = withContext(Dispatchers.IO) { trash.summary() }
-                    if (trashNow != inTrash) {
-                        inTrash = trashNow
-                        event = event.copy(trash = trashNow)
+                    // Adding up the trash means a database query: only when files changed, or now and then.
+                    if (event.changed_dirs.isNotEmpty() || event.library_changed || now - trashLooked > 30_000_000_000) {
+                        trashLooked = now
+                        val trashNow = withContext(Dispatchers.IO) { trash.summary() }
+                        if (trashNow != inTrash) {
+                            inTrash = trashNow
+                            event = event.copy(trash = trashNow)
+                        }
                     }
                 }
                 if (event != Event() || now - sent > 10_000_000_000) {
