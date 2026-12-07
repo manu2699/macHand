@@ -28,6 +28,9 @@ rename of the parent folder (all via the shell through FUSE).
 
 ## Tradeoffs
 
+- Moving a file onto a path whose old index row still exists can give it that row's id (seen once on the
+  device). `thumbVersion` prevents a wrong thumbnail unless mtime and size also match; cost is one refetch.
+- Files written without a media scan (for example `adb push`) have path ids until MediaStore indexes them.
 - Path-id files are refetched after a rename (one thumbnail each). Content hashing would fix it but costs a
   full read per file; 004 already plans lazy hashes for duplicate detection, which could serve as ids later.
 - A file listed before MediaStore indexes it has a path id first and an index id afterwards: one refetch.

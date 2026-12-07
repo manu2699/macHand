@@ -1,7 +1,6 @@
 # P1a report: secure pairing, stable ids, scalable grid
 
-Date: 2026-12-07. **On-device validation of pairing, stable ids and the new grid is still pending**: the
-phone and the Mac were both locked when the work finished.
+Date: 2026-12-07. Validated on SM-S911B (Android 17) over Wi-Fi.
 
 ## Done
 
@@ -11,6 +10,7 @@ phone and the Mac were both locked when the work finished.
 | Mutual TLS pairing with one-time codes, unpair on both sides, Keychain storage | `cc3faeb` |
 | Stable file ids from MediaStore `_id`, path fallback ([005](decisions/005-file-ids.md)) | `7dc7033` |
 | `NSCollectionView` grid with viewport-driven prefetch and cancel | `3b5f9fd` |
+| Listing: read the MediaStore version once, not per row (regression from `7dc7033`) | `ecde00d` |
 
 ## Validated
 
@@ -20,32 +20,40 @@ phone and the Mac were both locked when the work finished.
 - Mac tests 12/12, including the real Keychain store (`ANDMAC_KEYCHAIN_TEST=1 mac/test.sh`).
 - Mac probe against the JVM server over h2: pair, reconnect, replayed code refused, wrong pin refused,
   unpair, revoked identity refused.
-- On the phone (shell only): MediaStore `_id` survives file rename, move and parent-folder rename.
-- APK with all changes is installed on the SM-S911B.
 
-## Grid measurements (JVM server, 3,009 images, this Mac; NOT the phone)
+### On the phone
 
-Release build, warm Mac cache, screen locked.
+- Mutual TLS over h2 works on Android; server starts in 832 ms.
+- No certificate and an unknown certificate are refused (Wi-Fi and adb).
+- Pairing from the Mac app stores the identity and record in the Keychain; the phone lists the Mac.
+- Replayed code refused. Unpair from the phone and from the Mac both revoke access.
+- All 4,036 files in DCIM/Camera get index ids. `_id` is unchanged by rename and move (shell check).
+- Portrait and landscape placeholders and thumbnails are placed correctly; the 0-byte videos show a film icon.
 
-| Measure | Value |
-|---|---|
-| Listing | 71 ms |
-| First screen filled | 128 ms |
-| Memory (footprint) | 35 MB at first screen, 171 MB peak after scrolling to the end |
-| Scroll at 1,500 pt/s: main-thread work per step | p50 3.0 ms, p95 16 ms, 31 of 900 over 16.7 ms |
-| Scroll at 9,000 pt/s | p50 7.8 ms, p95 37 ms, 108 of 403 over 16.7 ms |
+## Grid on the phone (DCIM/Camera, 4,036 items, release build, 120 Hz display)
 
-The scroll figures are **not presented frames**: with the display asleep no frames are produced, so the bench
-times forced layout and drawing per 60 Hz step. Treat them as an upper bound to re-check with the screen on.
-If fast scrolling really drops frames, the next step is profiling cell drawing (debug and release builds
-measured the same, so it is AppKit work).
+| Measure | Cold Mac cache* | Warm Mac cache* | Warm, after listing fix |
+|---|---|---|---|
+| First screen filled | 5.8 s | 3.8 s | 2.7–3.0 s |
+| Late frames, steady 1,500 pt/s for 15 s | 10 / 1,786 | 7 / 1,792 | 6–10 / ~1,790 |
+| Late frames, 9,000 pt/s to the end | 70 / 1,113 | 41 / 1,105 | 3–6 / ~1,170 |
+| Frames over 50 ms | 0 | 1 | 0–3 (worst 103 ms) |
+| Memory at first screen / peak | 37 / 419 MB | 40 / 528 MB | 37 / 542 MB |
+| Visible cells filled after scrolling stops | 9.1 s | 0.8 s | 0–0.05 s |
 
-## To finish on the phone
+\* Measured before `ecde00d`. "Cold" is the Mac cache only; the phone's cache was partly warm. A cold-cache
+run was not repeated after the fix.
 
-1. Unlock the phone and the Mac.
-2. In the app: Stop/Start server, "Pair a Mac", paste the payload into the Mac app (first real Keychain use).
-3. `ANDMAC_AUTOCONNECT=1 ANDMAC_START_PATH=/storage/emulated/0/DCIM/Camera ANDMAC_BENCH=1 mac/.build/release/AndMacApp`
-   for time to first screen, dropped frames and memory on 3,924 items (run cold and warm).
+- First screen is dominated by the listing: the phone logs `readdir` at 1.4–1.8 s of about 2.4 s total, the
+  same cost as P0. The 003 target (first screen under 1 s cold) is **not met**.
+- Peak memory is above the 256 MB decoded-image limit; not investigated.
+- With a cold cache, filling the screen after a long fast scroll took 9 s. Likely the phone finishing
+  earlier work, since it has no priority across batches; not confirmed.
+
+## Grid without a display (JVM server, 3,009 images)
+
+Used while both machines were locked. First screen 128 ms, 171 MB peak; main-thread time per forced scroll
+step p95 16–37 ms. The on-device frame counts above supersede the scroll figures.
 
 Old P0 pairing is void: protocol v2, new QR. Mac thumbnails cached under path ids are refetched once.
 
@@ -53,7 +61,7 @@ Old P0 pairing is void: protocol v2, new QR. Mac thumbnails cached under path id
 
 1. Ktor's SSL connector only takes a static trust store, so its Netty `SslHandler` is replaced per connection
    with one using our pinning trust manager (`MutualTls.kt`). Depends on Ktor naming that handler `ssl`;
-   recheck on Ktor upgrades. Not yet run on Android.
+   recheck on Ktor upgrades.
 2. While a pairing window is open the TLS handshake accepts any client certificate; only `/pair` works for it.
 3. The Mac still takes the QR payload pasted, not scanned.
 4. A file-based credential store exists for tests, the probe and dev runs (`ANDMAC_STATE_DIR`). Default is the
@@ -66,8 +74,10 @@ Old P0 pairing is void: protocol v2, new QR. Mac thumbnails cached under path id
 
 ## Open questions
 
-- Does `MutualTls` negotiate h2 with Android's TLS provider? (P0 used the stock Ktor handler.)
-- Do MediaStore width/height/orientation give correct placeholders for portrait photos on this device?
+- **Bonjour discovery is not built, so a paired phone is only found at the address it had when paired.** The
+  phone's IP changed between P0 and P1a (`.104` to `.101`). Until 001's `_andmac._tcp` discovery exists, a
+  DHCP change means pairing again or using adb. Suggested next.
 - Unpairing while the phone is unreachable only forgets it on the Mac; the phone keeps the Mac until removed there.
+- Listing time (above): stream names before `readdir` completes, or list from the index first.
 - `CLAUDE.md` does not list decision 005 yet.
 - The thumbnail loader's cancel and priority logic has no unit test (needs a fake client).
