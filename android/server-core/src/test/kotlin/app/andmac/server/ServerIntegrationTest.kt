@@ -597,6 +597,25 @@ class ServerIntegrationTest {
         assertTrue(root.list()!!.none { it.startsWith(Uploads.PREFIX) })
     }
 
+    @Test
+    fun movingToAnotherVolumeKeepsWhatChangedAfterTheCopy() {
+        val from = File(root, "busy").apply { mkdirs() }
+        val still = File(from, "still.txt").apply { writeText("abc") }
+        val rewritten = File(from, "rewritten.txt").apply { writeText("abc"); setLastModified(1_500_000_000_000L) }
+        val grown = File(from, "grown.txt").apply { writeText("abc") }
+        val ops = FileOps({ listOf(root) }, Trash(listOf(root)))
+        val copied = HashMap<String, FileOps.Stamp>()
+        ops.copy(from, File(root, "busy-copy"), copied)
+        rewritten.writeText("xyz")                    // same size, other contents
+        grown.appendText("def")
+        val late = File(from, "late.txt").apply { writeText("new") }
+        ops.removeCopied(from, copied)
+        assertTrue(!still.exists())
+        assertEquals("xyz", rewritten.readText())
+        assertEquals("abcdef", grown.readText())
+        assertTrue(late.exists())
+    }
+
     private fun restore(id: String) = ItemResults.ADAPTER.decode(
         post("/trash/restore", RestoreRequest.ADAPTER.encode(RestoreRequest(listOf(id)))),
     ).results.single()

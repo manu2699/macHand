@@ -95,38 +95,45 @@ class FileOps(
     /** To another volume: copy everything, check it, then remove the originals. */
     internal fun carry(from: File, to: File) {
         val staging = File(to.parentFile, "${Uploads.PREFIX}${UUID.randomUUID()}.part")
+        val copied = HashMap<String, Stamp>()
         try {
-            copy(from, staging)
+            copy(from, staging, copied)
             if (to.exists()) throw FileAlreadyExistsException(to.path)
             check(staging.renameTo(to)) { "the phone did not move it" }
         } catch (e: Exception) {
             staging.deleteRecursively()
             throw e
         }
-        // Only what was copied: anything that appeared meanwhile stays where it is.
-        removeCopied(from, to)
+        removeCopied(from, copied)
     }
 
-    private fun copy(from: File, to: File) {
+    /** A file as it was just before it was read: what the copy is a copy of. */
+    internal data class Stamp(val size: Long, val modifiedMs: Long)
+
+    private fun stamp(f: File) = Stamp(f.length(), f.lastModified())
+
+    internal fun copy(from: File, to: File, copied: MutableMap<String, Stamp>) {
         require(!Files.isSymbolicLink(from.toPath())) { "links can’t be moved to another volume" }
         if (from.isDirectory) {
             check(to.mkdir()) { "the phone did not create a folder" }
-            for (child in checkNotNull(from.listFiles()) { "cannot read the folder" }) copy(child, File(to, child.name))
+            for (child in checkNotNull(from.listFiles()) { "cannot read the folder" }) copy(child, File(to, child.name), copied)
         } else {
+            val before = stamp(from)
             Files.copy(from.toPath(), to.toPath(), LinkOption.NOFOLLOW_LINKS)
             check(from.length() == to.length() && digest(from).contentEquals(digest(to))) { "the copy does not match" }
+            copied[from.path] = before
         }
         to.setLastModified(from.lastModified())
     }
 
-    private fun removeCopied(original: File, copy: File) {
+    /**
+     * Only what was copied, and only as it was copied: anything new or written to since stays where it is.
+     */
+    internal fun removeCopied(original: File, copied: Map<String, Stamp>) {
         if (original.isDirectory) {
-            for (child in original.listFiles().orEmpty()) {
-                val twin = File(copy, child.name)
-                if (twin.exists()) removeCopied(child, twin)
-            }
+            for (child in original.listFiles().orEmpty()) removeCopied(child, copied)
             original.delete()          // fails, harmlessly, if something is left
-        } else if (original.length() == copy.length()) {
+        } else if (copied[original.path] == stamp(original)) {
             original.delete()
         }
     }
