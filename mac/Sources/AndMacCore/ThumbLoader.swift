@@ -1,5 +1,12 @@
 import Foundation
 
+/// Where thumbnails come from; the phone client, or a fake in tests.
+public protocol ThumbSource: Sendable {
+    func thumbs(items: [(id: String, priority: Int)], tier: Andmac_V1_ThumbTier) -> AsyncThrowingStream<ThumbFrame, Error>
+}
+
+extension AndMacClient: ThumbSource {}
+
 /// Schedules thumbnail requests for a folder (003): visible cells, then prefetch, then folder warm-up.
 ///
 /// The grid describes what it needs with `setViewport`, which replaces the previous description: anything
@@ -31,7 +38,7 @@ public actor ThumbLoader {
     static let t1Size = 160
     private static let batchSize = 24
 
-    private let client: AndMacClient
+    private let client: ThumbSource
     private let cache: ThumbCache
     private let deviceId: String
     private var entries: [String: FileEntry] = [:]
@@ -43,14 +50,17 @@ public actor ThumbLoader {
     private var delivered = Set<Key>()      // given to the handler and still wanted
     private var failedIds = Set<String>()   // T2 refused by the phone: do not ask again
     private var noPreview = Set<String>()
+    private var attempts: [Key: Int] = [:]  // failed requests per key
+    private let retryDelay: TimeInterval
     private var started = Date()
+    private var viewportGeneration = 0
     public private(set) var stats = Stats()
 
     private var onThumb: (@Sendable (_ id: String, _ jpeg: Data, _ isPreview: Bool) -> Void)?
     private var onFail: (@Sendable (String) -> Void)?
 
-    public init(client: AndMacClient, cache: ThumbCache, deviceId: String) {
-        self.client = client; self.cache = cache; self.deviceId = deviceId
+    public init(client: ThumbSource, cache: ThumbCache, deviceId: String, retryDelay: TimeInterval = 1) {
+        self.client = client; self.cache = cache; self.deviceId = deviceId; self.retryDelay = retryDelay
     }
 
     public func setHandler(_ h: @escaping @Sendable (String, Data, Bool) -> Void) { onThumb = h }
@@ -58,9 +68,10 @@ public actor ThumbLoader {
     public func setFailureHandler(_ h: @escaping @Sendable (String) -> Void) { onFail = h }
 
     public func reset() {
+        viewportGeneration += 1
         for b in batches.values { b.task.cancel() }
         batches = [:]; wanted = [:]; warm = []; warmNext = 0; entries = [:]
-        delivered = []; failedIds = []; noPreview = []
+        delivered = []; failedIds = []; noPreview = []; attempts = [:]
         stats = Stats(); started = Date()
     }
 
@@ -91,6 +102,7 @@ public actor ThumbLoader {
                 }
             }
         }
+        viewportGeneration += 1
         wanted = next
         delivered = delivered.filter { next[$0] != nil }
         cancelUnwanted()
@@ -206,8 +218,30 @@ public actor ThumbLoader {
             if ProcessInfo.processInfo.environment["ANDMAC_DEBUG"] != nil { print("thumb batch error: \(error)") }
         }
         guard batches.removeValue(forKey: n) != nil else { return }   // cancelled: already replaced
-        // A failed request is retried on the next viewport change, not in a tight loop here.
-        if failedRequest { for k in keys where !delivered.contains(k) { wanted[k] = nil } }
+        if failedRequest { retry(keys) }
+        pump()
+    }
+
+    /// A failed request (timeout, dropped link) is retried after a pause, a few times: a screen that has
+    /// stopped scrolling gets no viewport change to retry it.
+    private func retry(_ keys: [Key]) {
+        var again: [(Key, (level: Level, order: Int))] = []
+        for k in keys where !delivered.contains(k) {
+            guard let w = wanted.removeValue(forKey: k) else { continue }
+            attempts[k, default: 0] += 1
+            if attempts[k]! < 3 { again.append((k, w)) }
+        }
+        guard !again.isEmpty else { return }
+        let generation = viewportGeneration
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1e9))
+            self.requeue(again, ifStill: generation)
+        }
+    }
+
+    private func requeue(_ keys: [(Key, (level: Level, order: Int))], ifStill generation: Int) {
+        guard generation == viewportGeneration else { return }   // a newer viewport has asked for itself
+        for (k, w) in keys where wanted[k] == nil { wanted[k] = w }
         pump()
     }
 

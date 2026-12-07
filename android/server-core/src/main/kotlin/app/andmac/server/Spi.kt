@@ -11,11 +11,23 @@ interface FileSource {
     /** [withMeta] = false skips index enrichment (cheap; used by the thumbnail path). */
     fun stat(id: String, withMeta: Boolean = true): FileEntry?
 
+    /** Opens a directory for listing; null if not a readable directory in the exposed roots. */
+    fun listing(id: String): DirListing?
+
     /** Unsorted entries of a directory; null if not a readable directory in the exposed roots. */
-    fun list(id: String): List<FileEntry>?
+    fun list(id: String): List<FileEntry>? = listing(id)?.complete()
 
     /** The real file behind [id] for ranged reads; null if missing, a directory, or outside roots. */
     fun resolveFile(id: String): File?
+}
+
+/** A directory listing in two steps: what the index knows (fast), then the real directory contents. */
+interface DirListing {
+    /** Entries from the index alone, without touching the file system. Possibly incomplete or stale. */
+    val indexed: List<FileEntry>
+
+    /** The authoritative entries (directory walk); null if the directory cannot be read. */
+    fun complete(): List<FileEntry>?
 }
 
 /** Produces a JPEG thumbnail with long edge <= [maxEdge], or null if the file has none. */
@@ -43,6 +55,7 @@ data class MediaMeta(
     val modifiedMs: Long = -1,
     /** Opaque id that survives rename and move ([STABLE_ID_PREFIX]...); empty = identify by path. */
     val stableId: String = "",
+    val isDirectory: Boolean = false,
 )
 
 /** Ids are either absolute paths (directories, unindexed files) or index ids with this prefix (005). */

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import IOSurface
 import AndMacCore
 
 @MainActor
@@ -20,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published var loading = false
     /// Bumped on every folder open so the grid knows to start over.
     private(set) var listingRevision = 0
+    /// Bumped whenever `entries` is replaced, even with as many items.
+    private(set) var entriesRevision = 0
     @Published var statsLine = ""
 
     private var store: CredentialStore?
@@ -27,17 +30,16 @@ final class AppModel: ObservableObject {
     private var loader: ThumbLoader?
     private var cache: ThumbCache?
     private var rootPath = ""
-    private let images: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
-        c.totalCostLimit = 256 * 1024 * 1024   // decoded bytes (003: memory cache bounded by cost)
-        return c
-    }()
+    /// Decoded thumbnails (003: memory cache bounded by cost).
+    private var images = CostLRU<String, IOSurface>(limit: 256 * 1024 * 1024)
+    private(set) var peakImageBytes = 0
     /// Grid hook: a thumbnail (or failure) arrived for this id.
     var onThumb: ((String) -> Void)?
     private var visible: [FileEntry] = []
     private var byId: [String: FileEntry] = [:]
     private let metadata = MetadataBox()
     private(set) var listSeconds: Double?
+    private(set) var entriesSeconds: Double?   // first cells on screen
     private(set) var firstThumbSeconds: Double?
     private(set) var firstScreenSeconds: Double?
     private var statsScheduled = false
@@ -101,10 +103,9 @@ final class AppModel: ObservableObject {
                 let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
                 let metadata = self.metadata
                 await l.setHandler { [weak self] id, data, isPreview in
-                    guard let entry = metadata[id], let cg = ThumbImage.decode(data, entry: entry, isPreview: isPreview) else { return }
-                    let cost = cg.bytesPerRow * cg.height
-                    let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-                    Task { @MainActor in self?.thumbArrived(id: id, image: img, cost: cost) }
+                    guard let entry = metadata[id], let cg = ThumbImage.decode(data, entry: entry, isPreview: isPreview),
+                          let surface = ThumbImage.surface(cg) else { return }
+                    Task { @MainActor in self?.thumbArrived(id: id, image: surface) }
                 }
                 await l.setFailureHandler { [weak self] id in
                     Task { @MainActor in self?.failed.insert(id); self?.onThumb?(id); self?.checkFirstScreen() }
@@ -134,23 +135,31 @@ final class AppModel: ObservableObject {
         listTask?.cancel()
         path = newPath
         entries = []
-        images.removeAllObjects()
+        images.removeAll()
         failed = []
         visible = []; byId = [:]; metadata.clear()
-        listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil
+        listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil; entriesSeconds = nil
+        peakImageBytes = 0
         listingRevision += 1
         loading = true
         listStart = Date()
         listTask = Task {
             await loader.reset()
             var all: [FileEntry] = []
+            var provisional = 0      // entries on screen from the index-only first page
             do {
                 for try await page in conn.client.list(id: newPath) {
                     if !page.error.isEmpty { self.error = page.error; break }
-                    all += page.entries
                     for e in page.entries { self.byId[e.id] = e }
                     metadata.add(page.entries)
-                    self.entries = all
+                    if page.provisional {
+                        provisional = page.entries.count
+                        self.show(page.entries)
+                        continue
+                    }
+                    all += page.entries
+                    // Do not shrink the grid while the real pages catch up with the early one.
+                    if all.count >= provisional || page.nextCursor.isEmpty { self.show(all) }
                 }
             } catch { if !Task.isCancelled { self.error = "\(error)" } }
             self.loading = false
@@ -162,6 +171,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func show(_ list: [FileEntry]) {
+        entriesRevision += 1
+        entries = list
+        if entriesSeconds == nil && !list.isEmpty { entriesSeconds = Date().timeIntervalSince(listStart) }
+    }
+
     func up() {
         guard path != rootPath, path != "/" else { return }
         open((path as NSString).deletingLastPathComponent)
@@ -169,7 +184,7 @@ final class AppModel: ObservableObject {
 
     func thumbFailed(_ id: String) -> Bool { failed.contains(id) }
 
-    func image(for id: String) -> NSImage? { images.object(forKey: id as NSString) }
+    func image(for id: String) -> IOSurface? { images.value(for: id) }
 
     /// The grid's visible cells plus what it expects next; replaces the previous call.
     func viewport(visible: [FileEntry], ahead: [FileEntry]) {
@@ -192,9 +207,10 @@ final class AppModel: ObservableObject {
         return "fetched=\(s.fetched) cacheHits=\(s.cacheHits) t1=\(s.t1Fetched) failed=\(s.failed) cancelledBatches=\(s.cancelledBatches)"
     }
 
-    private func thumbArrived(id: String, image: NSImage, cost: Int) {
+    private func thumbArrived(id: String, image: IOSurface) {
         guard byId[id] != nil else { return }   // left that folder
-        images.setObject(image, forKey: id as NSString, cost: cost)
+        images.insert(image, cost: image.allocationSize, for: id)
+        peakImageBytes = max(peakImageBytes, images.totalCost)
         if firstThumbSeconds == nil { firstThumbSeconds = Date().timeIntervalSince(listStart) }
         onThumb?(id)
         checkFirstScreen()

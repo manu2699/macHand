@@ -24,6 +24,12 @@ import java.security.cert.X509Certificate
 import javax.imageio.ImageIO
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509ExtendedTrustManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -204,6 +210,59 @@ class ServerIntegrationTest {
     fun emptyMediaFilesGetNoThumbVersion() {
         File(root, ".temp-recording.mp4").createNewFile()
         assertEquals("", FsFileSource(listOf(root)).stat(File(root, ".temp-recording.mp4").path)!!.thumb_version)
+    }
+
+    @Test
+    fun indexListingComesBeforeTheDirectoryWalk() {
+        val dir = root.canonicalFile
+        val index = object : MetaEnricher {
+            override fun enrich(d: File) = mapOf(
+                File(dir, "img0.jpg").path to MediaMeta(stableId = "m:v:1", size = 10, modifiedMs = 1000),
+                File(dir, "sub").path to MediaMeta(stableId = "m:v:2", isDirectory = true),
+                File(dir, "unscanned.jpg").path to MediaMeta(stableId = "m:v:3"),   // no size yet: needs a stat
+            )
+        }
+        val listing = FsFileSource(listOf(dir), index).listing(dir.path)!!
+        val early = listing.indexed.associateBy { it.name }
+        assertEquals(setOf("img0.jpg", "sub"), early.keys)
+        assertEquals("m:v:1", early.getValue("img0.jpg").id)
+        assertEquals(File(dir, "sub").path, early.getValue("sub").id)
+        assertEquals(FileKind.FILE_KIND_DIRECTORY, early.getValue("sub").kind)
+        val all = listing.complete()!!.associateBy { it.name }
+        assertEquals(7, all.size)                                       // unindexed files appear
+        assertEquals(FileKind.FILE_KIND_DIRECTORY, all.getValue("sub").kind)
+    }
+
+    @Test
+    fun gateServesUrgentThenNewestBatchFirst() = runBlocking {
+        val gate = PriorityGate(1)
+        val order = mutableListOf<String>()
+        val release = CompletableDeferred<Unit>()
+        val holder = launch { gate.withPermit(0, 0, 0) { release.await() } }
+        yield()
+        fun queue(name: String, priority: Int, batch: Long, n: Int = 0) =
+            launch { gate.withPermit(priority, batch, n) { order += name } }
+        val jobs = listOf(
+            queue("old-warm", 5, 1), queue("old-visible", 0, 2), queue("ahead", 1, 3),
+            queue("new-visible-2", 0, 4, 1), queue("new-visible-1", 0, 4, 0),
+        )
+        val gone = queue("cancelled", 0, 9)
+        yield()
+        gone.cancelAndJoin()
+        release.complete(Unit)
+        (jobs + holder).joinAll()
+        assertEquals(listOf("new-visible-1", "new-visible-2", "old-visible", "ahead", "old-warm"), order)
+    }
+
+    @Test
+    fun thumbCacheStaysUnderItsCap() {
+        val dir = Files.createTempDirectory("tcap").toFile()
+        val cache = ThumbDiskCache(dir, capBytes = 1000)
+        for (i in 0 until 40) cache.put("f$i", "v", 384, ByteArray(100))
+        cache.put("f39", "v", 384, ByteArray(100))                    // replacing does not grow the count
+        assertTrue(dir.listFiles()!!.sumOf { it.length() } <= 1000)
+        assertNotNull(cache.get("f39", "v", 384))
+        assertTrue(dir.listFiles()!!.size >= 8)                       // evicts only as much as needed
     }
 
     @Test

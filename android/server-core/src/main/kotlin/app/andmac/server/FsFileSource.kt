@@ -33,20 +33,33 @@ class FsFileSource(
         return toEntry(f, attrs.isDirectory, attrs.size(), attrs.lastModifiedTime().toMillis(), meta)
     }
 
-    override fun list(id: String): List<FileEntry>? {
+    override fun listing(id: String): DirListing? {
         val dir = resolve(id) ?: return null
         if (!dir.isDirectory) return null
         val t0 = System.nanoTime()
-        val names = dir.list() ?: return null
-        val t1 = System.nanoTime()
         val meta = enricher?.enrich(dir) ?: emptyMap()
+        val indexMs = (System.nanoTime() - t0) / 1_000_000
+        return object : DirListing {
+            override val indexed: List<FileEntry> = meta.mapNotNull { (path, m) ->
+                if (m.isDirectory) toEntry(File(path), true, 0, maxOf(m.modifiedMs, 0), m)
+                else if (m.size >= 0 && m.modifiedMs >= 0) toEntry(File(path), false, m.size, m.modifiedMs, m)
+                else null
+            }
+
+            override fun complete() = walk(dir, meta, indexMs)
+        }
+    }
+
+    private fun walk(dir: File, meta: Map<String, MediaMeta>, indexMs: Long): List<FileEntry>? {
+        val t1 = System.nanoTime()
+        val names = dir.list() ?: return null
         val t2 = System.nanoTime()
         var statted = 0
         val out = ArrayList<FileEntry>(names.size)
         for (name in names) {
             val f = File(dir, name)
             val m = meta[f.path]
-            if (m != null && m.size >= 0 && m.modifiedMs >= 0) {
+            if (m != null && !m.isDirectory && m.size >= 0 && m.modifiedMs >= 0) {
                 out += toEntry(f, false, m.size, m.modifiedMs, m)        // index hit: no stat
             } else {
                 statted++
@@ -55,7 +68,7 @@ class FsFileSource(
             }
         }
         val t3 = System.nanoTime()
-        timing = "list ${names.size}: readdir=${(t1 - t0) / 1_000_000}ms index=${(t2 - t1) / 1_000_000}ms " +
+        timing = "list ${names.size}: index=${indexMs}ms readdir=${(t2 - t1) / 1_000_000}ms " +
             "entries=${(t3 - t2) / 1_000_000}ms (index hits ${names.size - statted}, stat ${statted})"
         onTiming?.invoke(timing)
         return out

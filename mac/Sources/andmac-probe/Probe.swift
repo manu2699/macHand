@@ -42,12 +42,17 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         let t0 = Date()
         var entries: [FileEntry] = []
         var firstPage: Double?
+        var early = "none"
         for try await page in conn.client.list(id: path) {
             if !page.error.isEmpty { throw ClientError.server(page.error) }
+            if page.provisional {
+                early = "\(page.entries.count) of \(page.totalCount) at \(ms(Date().timeIntervalSince(t0)))"
+                continue
+            }
             if firstPage == nil { firstPage = Date().timeIntervalSince(t0) }
             entries += page.entries
         }
-        print("list \(path): \(entries.count) entries, first page \(ms(firstPage ?? 0)), all \(ms(Date().timeIntervalSince(t0)))")
+        print("list \(path): \(entries.count) entries, early page \(early), first full page \(ms(firstPage ?? 0)), all \(ms(Date().timeIntervalSince(t0)))")
 
         if flag("--ids") { for e in entries { print("id \(e.id) name=\(e.name) v=\(e.thumbVersion)") } }
 

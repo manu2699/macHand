@@ -24,9 +24,9 @@ final class GridBench: NSObject {
         guard !started else { return }
         started = true
         Task {
-            for _ in 0 ..< 600 where model.firstScreenSeconds == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
-            print(String(format: "BENCH items=%d listMs=%.0f firstThumbMs=%.0f firstScreenMs=%.0f memMB=%.0f",
-                         model.entries.count, (model.listSeconds ?? -1) * 1000, (model.firstThumbSeconds ?? -1) * 1000,
+            for _ in 0 ..< 600 where model.firstScreenSeconds == nil || model.listSeconds == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            print(String(format: "BENCH items=%d cellsMs=%.0f listMs=%.0f firstThumbMs=%.0f firstScreenMs=%.0f memMB=%.0f",
+                         model.entries.count, (model.entriesSeconds ?? -1) * 1000, (model.listSeconds ?? -1) * 1000, (model.firstThumbSeconds ?? -1) * 1000,
                          (model.firstScreenSeconds ?? -1) * 1000, Self.memoryMB()))
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             link = scroll?.displayLink(target: self, selector: #selector(tick(_:)))
@@ -99,8 +99,15 @@ final class GridBench: NSObject {
             // How long until the cells where the scroll stopped are filled in.
             let t = Date()
             while !model.viewportFilled && Date().timeIntervalSince(t) < 30 { try? await Task.sleep(nanoseconds: 50_000_000) }
-            print(String(format: "BENCH settled filledMs=%.0f memMB=%.0f %@", Date().timeIntervalSince(t) * 1000,
-                         Self.memoryMB(), await model.loaderSummary()))
+            print(String(format: "BENCH settled filledMs=%.0f memMB=%.0f peakImageMB=%.0f %@", Date().timeIntervalSince(t) * 1000,
+                         Self.memoryMB(), Double(model.peakImageBytes) / 1_048_576, await model.loaderSummary()))
+            // Dev aid: ANDMAC_BENCH_VMMAP=<file> saves where the memory is.
+            if let out = ProcessInfo.processInfo.environment["ANDMAC_BENCH_VMMAP"] {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/sh")
+                p.arguments = ["-c", "/usr/bin/vmmap --summary \(getpid()) > \"$0\" 2>&1", out]
+                try? p.run(); p.waitUntilExit()
+            }
             exit(0)
         }
     }

@@ -93,6 +93,8 @@ public final class ThumbCache: @unchecked Sendable {
     }
 
     public static func defaultDirectory() -> URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("and-mac/thumbs")
+        // Dev aid: measure cold-cache runs without touching the real cache.
+        if let d = ProcessInfo.processInfo.environment["ANDMAC_CACHE_DIR"] { return URL(fileURLWithPath: d) }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("and-mac/thumbs")
     }
 }

@@ -117,6 +117,10 @@ message ListDirPage {
   string next_cursor = 2;    // empty on last page
   uint32 total_count = 3;    // total entries in the directory (sent on every page)
   string error = 4;          // non-empty = listing failed (permission, not found)
+  // An early first page taken from the media index alone, so the first screen does not wait for the
+  // directory walk. It may miss unindexed files or hold stale ones: the client shows it, then replaces
+  // it with the non-provisional pages that follow.
+  bool provisional = 5;
 }
 
 // ---- Thumbnails (docs/decisions/003-thumbnails.md) ----

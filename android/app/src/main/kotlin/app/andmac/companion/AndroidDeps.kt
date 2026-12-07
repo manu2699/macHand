@@ -82,7 +82,7 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
             MediaStore.Files.FileColumns.HEIGHT, MediaStore.Files.FileColumns.ORIENTATION,
             MediaStore.Files.FileColumns.DURATION, MediaStore.Files.FileColumns.MIME_TYPE,
             MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED,
-            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns._ID, "format",
         )
         val primary = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
         val dirPath = dir.path.trimEnd('/') + "/"
@@ -107,6 +107,7 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
                         size = if (c.isNull(6)) -1 else c.getLong(6),
                         modifiedMs = if (c.isNull(7)) -1 else c.getLong(7) * 1000,
                         stableId = ids + c.getLong(8),
+                        isDirectory = c.getInt(9) == FORMAT_ASSOCIATION,
                     )
                 }
             }
@@ -135,6 +136,9 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
     private fun exifFromDegrees(d: Int) = when (d) { 90 -> 6; 180 -> 3; 270 -> 8; 0 -> 1; else -> 0 }
 
     companion object {
+        /** MTP object format of a directory row. */
+        private const val FORMAT_ASSOCIATION = 0x3001
+
         /** P0 check #2: does MediaStore.Files list everything a directory walk finds (incl. .nomedia dirs)? */
         fun coverage(context: Context, root: File): String {
             val walked = root.walkTopDown().onEnter { it.canRead() }.filter { it.isFile }.map { it.path }.toList()

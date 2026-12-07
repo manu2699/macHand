@@ -5,12 +5,11 @@ import app.andmac.proto.ThumbFormat
 import app.andmac.proto.ThumbFrame
 import app.andmac.proto.ThumbItem
 import app.andmac.proto.ThumbTier
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -33,32 +32,68 @@ class ThumbDiskCache(private val dir: File, private val capBytes: Long = 300L * 
         return runCatching { f.readBytes() }.getOrNull()
     }
 
-    @Synchronized
+    /** Bytes on disk, counted once and then tracked: listing thousands of files per put is far too slow. */
+    private var total = -1L
+    private val writes = java.util.concurrent.atomic.AtomicLong()
+
     fun put(id: String, version: String, edge: Int, bytes: ByteArray) {
         val f = fileFor(id, version, edge)
         dir.mkdirs()
-        val tmp = File(dir, f.name + ".tmp")
+        val tmp = File(dir, "${f.name}.${writes.incrementAndGet()}.tmp")
         tmp.writeBytes(bytes)
-        tmp.renameTo(f)
-        evict()
+        synchronized(this) {
+            if (total < 0) total = cached().sumOf { it.length() }
+            total -= f.length()                       // 0 if new
+            if (tmp.renameTo(f)) total += bytes.size else tmp.delete()
+            if (total > capBytes) evict()
+        }
     }
 
+    private fun cached(): Array<File> = dir.listFiles { x -> x.name.endsWith(".jpg") } ?: emptyArray()
+
     private fun evict() {
-        val files = dir.listFiles { x -> x.name.endsWith(".jpg") } ?: return
-        var total = files.sumOf { it.length() }
-        if (total <= capBytes) return
-        for (f in files.sortedBy { it.lastModified() }) {
+        val files = cached().map { Triple(it, it.lastModified(), it.length()) }
+        total = files.sumOf { it.third }
+        for ((f, _, size) in files.sortedBy { it.second }) {
             if (total <= capBytes * 9 / 10) break
-            total -= f.length()
-            f.delete()
+            if (f.delete()) total -= size
         }
     }
 }
 
 /**
- * Thumbnail batch scheduler (003): items are processed by priority (lower first) on a bounded worker pool;
- * cached items answer immediately; frames are emitted in completion order. Cancelling the collector
- * (client closed the stream) cancels all pending work.
+ * Worker permits handed out by urgency across all batches (003): lowest priority value first, then the
+ * newest batch (what the user is looking at now), then request order.
+ */
+internal class PriorityGate(permits: Int) {
+    private class Waiter(val priority: Int, val batch: Long, val order: Int) {
+        val granted = CompletableDeferred<Unit>()
+    }
+
+    private var free = permits
+    private val queue = java.util.PriorityQueue(
+        compareBy<Waiter> { it.priority }.thenByDescending { it.batch }.thenBy { it.order },
+    )
+
+    suspend fun <T> withPermit(priority: Int, batch: Long, order: Int, block: suspend () -> T): T {
+        val w = Waiter(priority, batch, order)
+        synchronized(this) { if (free > 0) { free--; w.granted.complete(Unit) } else queue.add(w) }
+        try {
+            w.granted.await()
+            return block()
+        } finally {
+            synchronized(this) {
+                // A cancelled waiter never held a permit; everyone else passes theirs on.
+                if (!queue.remove(w)) queue.poll()?.granted?.complete(Unit) ?: run { free++ }
+            }
+        }
+    }
+}
+
+/**
+ * Thumbnail batch scheduler (003): items are processed by priority (lower first) on a bounded worker pool
+ * shared by all batches; cached items answer immediately; frames are emitted in completion order. Cancelling
+ * the collector (client closed the stream) cancels all pending work.
  */
 class ThumbService(
     private val source: FileSource,
@@ -66,7 +101,8 @@ class ThumbService(
     private val cache: ThumbDiskCache,
     workers: Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4),
 ) {
-    private val permits = Semaphore(workers)
+    private val gate = PriorityGate(workers)
+    private val batches = java.util.concurrent.atomic.AtomicLong()
     private val counter = java.util.concurrent.atomic.AtomicLong()
     private val genTotal = java.util.concurrent.atomic.AtomicLong()
     private val putTotal = java.util.concurrent.atomic.AtomicLong()
@@ -74,13 +110,15 @@ class ThumbService(
 
     fun stream(items: List<ThumbItem>): Flow<ThumbFrame> = channelFlow {
         val ordered = items.sortedBy { it.priority }
-        for (item in ordered) {
+        val batch = batches.incrementAndGet()
+        ordered.forEachIndexed { order, item ->
             launch(Dispatchers.IO) {
                 if (item.tier == ThumbTier.THUMB_TIER_T1_MICRO) { send(embedded(item)); return@launch }
                 // Cache hits skip the worker semaphore: they are just disk reads.
                 val hit = quickCacheLookup(item)
                 if (hit != null) { send(hit); return@launch }
-                permits.withPermit { send(generate(item)) }
+                // Send outside the permit: a slow reader must not hold up other batches.
+                send(gate.withPermit(item.priority, batch, order) { generate(item) })
             }
         }
     }

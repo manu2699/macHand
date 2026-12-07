@@ -37,7 +37,9 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 
 const val PROTOCOL_VERSION = 2
@@ -130,18 +132,23 @@ class AndMacServer(
             }
             post("/list") {
                 val req = ListDirRequest.ADAPTER.decode(call.receive<ByteArray>())
-                val all = files.list(req.id)
-                if (all == null) {
-                    call.respondBytesWriter(PROTO_STREAM) {
-                        writeFrame(this, ListDirPage.ADAPTER.encode(ListDirPage(error = "cannot list ${req.id}")))
-                    }
-                    return@post
-                }
-                val sorted = sortEntries(all, req)
+                val listing = withContext(Dispatchers.IO) { files.listing(req.id) }
                 val pageSize = if (req.page_size == 0) DEFAULT_PAGE else req.page_size
-                val start = req.cursor.toIntOrNull()?.coerceIn(0, sorted.size) ?: 0
                 call.respondBytesWriter(PROTO_STREAM) {
-                    var i = start
+                    suspend fun fail() = writeFrame(this, ListDirPage.ADAPTER.encode(ListDirPage(error = "cannot list ${req.id}")))
+                    if (listing == null) return@respondBytesWriter fail()
+                    // First screen straight from the index; the directory walk takes seconds in big folders.
+                    if (req.cursor.isEmpty() && listing.indexed.isNotEmpty()) {
+                        val early = sortEntries(listing.indexed, req)
+                        val page = ListDirPage(
+                            entries = early.take(pageSize), total_count = early.size, provisional = true,
+                            next_cursor = "0",
+                        )
+                        writeFrame(this, ListDirPage.ADAPTER.encode(page))
+                    }
+                    val all = withContext(Dispatchers.IO) { listing.complete() } ?: return@respondBytesWriter fail()
+                    val sorted = sortEntries(all, req)
+                    var i = req.cursor.toIntOrNull()?.coerceIn(0, sorted.size) ?: 0
                     do {
                         val end = minOf(i + pageSize, sorted.size)
                         val page = ListDirPage(

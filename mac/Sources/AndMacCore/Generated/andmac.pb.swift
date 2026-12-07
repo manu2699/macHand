@@ -434,6 +434,11 @@ public nonisolated struct Andmac_V1_ListDirPage: Sendable {
   /// non-empty = listing failed (permission, not found)
   public var error: String = String()
 
+  /// An early first page taken from the media index alone, so the first screen does not wait for the
+  /// directory walk. It may miss unindexed files or hold stale ones: the client shows it, then replaces
+  /// it with the non-provisional pages that follow.
+  public var provisional: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -932,7 +937,7 @@ nonisolated extension Andmac_V1_ListDirRequest: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListDirPage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{3}next_cursor\0\u{3}total_count\0\u{1}error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{3}next_cursor\0\u{3}total_count\0\u{1}error\0\u{1}provisional\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -944,6 +949,7 @@ nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.nextCursor) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.totalCount) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.provisional) }()
       default: break
       }
     }
@@ -962,6 +968,9 @@ nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobu
     if !self.error.isEmpty {
       try visitor.visitSingularStringField(value: self.error, fieldNumber: 4)
     }
+    if self.provisional != false {
+      try visitor.visitSingularBoolField(value: self.provisional, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -970,6 +979,7 @@ nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobu
     if lhs.nextCursor != rhs.nextCursor {return false}
     if lhs.totalCount != rhs.totalCount {return false}
     if lhs.error != rhs.error {return false}
+    if lhs.provisional != rhs.provisional {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

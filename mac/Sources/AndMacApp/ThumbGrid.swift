@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import IOSurface
 import AndMacCore
 
 /// The browse grid (002): `NSCollectionView` hosted in SwiftUI. Thumbnails go straight from the model to the
@@ -46,6 +47,7 @@ struct ThumbGrid: NSViewRepresentable {
         private weak var grid: NSCollectionView?
         private weak var scroll: NSScrollView?
         private var shownRevision = -1
+        private var shownEntries = -1
         private var items: [FileEntry] = []
         private var prefetched = Set<Int>()
         private var lastOffset: CGFloat = 0
@@ -68,7 +70,8 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func listingChanged() {
-            guard let grid, shownRevision != model.listingRevision || items.count != model.entries.count else { return }
+            guard let grid, shownRevision != model.listingRevision || shownEntries != model.entriesRevision else { return }
+            shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
             shownRevision = model.listingRevision
             items = model.entries
@@ -149,7 +152,7 @@ final class ThumbItem: NSCollectionViewItem {
 
     override func loadView() { view = CellView(frame: NSRect(x: 0, y: 0, width: 134, height: 154)) }
 
-    func show(_ e: FileEntry, image: NSImage?, failed: Bool) {
+    func show(_ e: FileEntry, image: IOSurface?, failed: Bool) {
         entryId = e.id
         cell.label.stringValue = e.name
         cell.kind = e.kind
@@ -158,13 +161,15 @@ final class ThumbItem: NSCollectionViewItem {
         update(image: image, failed: failed)
     }
 
-    func update(image: NSImage?, failed: Bool) { cell.set(image: image, failed: failed) }
+    func update(image: IOSurface?, failed: Bool) { cell.set(image: image, failed: failed) }
 
     override var isSelected: Bool { didSet { cell.selected = isSelected; cell.needsDisplay = true } }
 
     final class CellView: NSView {
         let label = NSTextField(labelWithString: "")
-        private let picture = NSImageView()
+        /// The decoded bitmap goes straight into a layer: no second copy inside AppKit or Core Animation.
+        private let picture = NSView()
+        private var hasImage = false
         private let icon = NSImageView()
         var kind: Andmac_V1_FileKind = .other
         var aspect: CGFloat = 1
@@ -175,7 +180,8 @@ final class ThumbItem: NSCollectionViewItem {
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            picture.imageScaling = .scaleProportionallyUpOrDown
+            picture.wantsLayer = true
+            picture.layer?.contentsGravity = .resizeAspect
             label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             label.alignment = .center
             label.lineBreakMode = .byTruncatingMiddle
@@ -185,8 +191,9 @@ final class ThumbItem: NSCollectionViewItem {
 
         private var box: NSRect { NSRect(x: 0, y: 0, width: bounds.width, height: bounds.width) }
 
-        func set(image: NSImage?, failed: Bool) {
-            picture.image = image
+        func set(image: IOSurface?, failed: Bool) {
+            picture.layer?.contents = image
+            hasImage = image != nil
             let showIcon = image == nil && (kind == .directory || !hasThumb || failed)
             icon.isHidden = !showIcon
             if showIcon {
@@ -209,7 +216,7 @@ final class ThumbItem: NSCollectionViewItem {
                 NSColor.selectedContentBackgroundColor.withAlphaComponent(0.35).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
             }
-            guard picture.image == nil, icon.isHidden else { return }
+            guard !hasImage, icon.isHidden else { return }
             var r = box
             if aspect > 1 { r.size.height = box.width / aspect; r.origin.y = (box.height - r.height) / 2 }
             else { r.size.width = box.height * aspect; r.origin.x = (box.width - r.width) / 2 }

@@ -1,5 +1,7 @@
 import AppKit
 import ImageIO
+import IOSurface
+import CoreVideo
 import AndMacCore
 
 /// Decodes thumbnail JPEGs off the main thread (003) and fixes up T1 previews from listing metadata.
@@ -19,6 +21,25 @@ enum ThumbImage {
             image = image.cropping(to: rect.integral) ?? image
         }
         return rotated(image, exifOrientation: Int(entry.orientation)) ?? image
+    }
+
+    /// The decoded pixels in a buffer the window server reads directly. A `CGImage` as layer contents is
+    /// copied by Core Animation and the copy lives as long as the image: twice the memory for the cache.
+    static func surface(_ image: CGImage) -> IOSurface? {
+        guard let surface = IOSurface(properties: [
+            .width: image.width, .height: image.height, .bytesPerElement: 4,
+            .pixelFormat: kCVPixelFormatType_32BGRA,
+        ]) else { return nil }
+        surface.lock(options: [], seed: nil)
+        defer { surface.unlock(options: [], seed: nil) }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: surface.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                  bytesPerRow: surface.bytesPerRow, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, space.copyPropertyList()!)
+        return surface
     }
 
     /// Display aspect (width / height) from listing metadata; 1 when unknown.
