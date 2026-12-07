@@ -62,10 +62,29 @@ Seen, not changed:
 
 - Android's low-memory killer took the companion once, during a shortage that also took the keyboard. Android
   restarted it; it served again after about 13 s.
-- After an app update the companion can stay off until switched on by hand.
-- Transfers on the locked phone ran at 12–19 MB/s by cable (5 MB/s just after a restart) and 7–10 MB/s over Wi-Fi.
-  P1b measured 38 MB/s by cable. The desktop server gives 104 MB/s with the old and the new flush code, so the flush
-  change is not the cause, but it should be re-measured with the phone unlocked.
+
+## Follow-up: restart after update, transfer speed
+
+**Restart.** The companion now starts again after an app update or a phone restart if it was left on and a Mac is
+paired. Seen after four `adb install -r` runs, including with the phone locked: the server answered the Mac's
+client with no tap. Not yet seen: the Mac app left open across a reinstall, and a phone restart.
+
+**Transfer speed.** 417 MB file, `andmac-probe --copy` (the app's transfer queue), MB/s.
+
+| Build and phone state | Cable | Wi-Fi |
+|---|---|---|
+| P1b as reported | 38.1 | 3.4 |
+| HEAD, locked | 5.3, 6.8, 7.0 | 7.4, 7.5, 7.6 |
+| HEAD, macHand on screen | 17.0, 14.7, 10.5 (one profiled run: 37.3) | not measured |
+| P1b `7c05885` rebuilt, same state as the row below | 7.5, 6.4, 6.7, 7.3 | |
+| HEAD, same state as the row above | 9.1, 6.8, 6.5, 7.4 | |
+
+- The slow cable speed is not a code regression: P1b and HEAD match when run side by side.
+- It follows the CPU group Samsung gives the app. In `abnormal` or `moderate` it is held to slower cores (6.5–16
+  MB/s); one thread does the sending, so it is bound by that core.
+- Not yet done: whether pooled Netty buffers (profile: about 14% of CPU is garbage collection) or a non-debuggable
+  build lower the CPU cost (now 41–43 CPU-seconds per 417 MB), and whether setting macHand's battery use to
+  "Unrestricted" on the phone changes the group. The 38 MB/s target is not met on cable.
 
 Still unverified: a camera photo as the writer for live updates, SD card, location with the permission, and mouse
 input (drags onto folders, slow-click rename, column header menu, Pause All button).
