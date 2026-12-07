@@ -303,7 +303,7 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
     @Test func copyKeepsTheNameAndIsQuarantined() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (files, source, e) = try setUp()
-        let copy = try files.place(source, e, deviceId: "phone")
+        let copy = try files.place(source, e, deviceId: "phone", folder: "/d")
         #expect(copy.lastPathComponent == "Notes.docx")
         #expect(try copy.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil)
     }
@@ -311,9 +311,9 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
     @Test func savedChangesSurviveReopeningAndPruning() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (files, source, e) = try setUp()
-        let copy = try files.place(source, e, deviceId: "phone")
+        let copy = try files.place(source, e, deviceId: "phone", folder: "/d")
         try Data("edited on the Mac".utf8).write(to: copy)
-        #expect(try files.place(source, e, deviceId: "phone") == copy)
+        #expect(try files.place(source, e, deviceId: "phone", folder: "/d") == copy)
         files.prune(olderThan: 60, now: Date().addingTimeInterval(3600))
         #expect(try String(contentsOf: copy, encoding: .utf8) == "edited on the Mac")
     }
@@ -321,11 +321,38 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
     @Test func untouchedCopyIsPrunedOnlyWhenOld() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (files, source, e) = try setUp()
-        let copy = try files.place(source, e, deviceId: "phone")
+        let copy = try files.place(source, e, deviceId: "phone", folder: "/d")
         files.prune(olderThan: 60)
         #expect(FileManager.default.fileExists(atPath: copy.path))
         files.prune(olderThan: 60, now: Date().addingTimeInterval(3600))
         #expect(!FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    @Test func aSaveIsOfferedUntilSentOrDeclined() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        var (files, source, e) = try setUp()
+        let copy = try files.place(source, e, deviceId: "phone", folder: "/d")
+        #expect(files.edits(deviceId: "phone").isEmpty)
+
+        try Data("edited on the Mac".utf8).write(to: copy, options: .atomic)     // as most apps save
+        let edit = try #require(files.edits(deviceId: "phone").first)
+        #expect(edit.record.folder == "/d" && edit.record.name == "Notes.docx" && edit.record.matches(e))
+        #expect(files.edits(deviceId: "another").isEmpty)
+        files.decline(edit)
+        #expect(files.edits(deviceId: "phone").isEmpty)
+
+        try Data("and edited again".utf8 + [33]).write(to: copy)
+        let again = try #require(files.edits(deviceId: "phone").first)
+        let still = try files.snapshot(again)
+        #expect(try Data(contentsOf: still) == Data(contentsOf: copy))
+        var now = e
+        now.size = 17; now.modifiedMs += 5000
+        files.sent(again, as: now)
+        #expect(files.edits(deviceId: "phone").isEmpty)
+
+        // The phone went back to the old version: a copy with nothing unsent is remade from it.
+        e.name = "Notes.docx"
+        #expect(try String(contentsOf: files.place(source, e, deviceId: "phone", folder: "/d"), encoding: .utf8) == "from the phone")
     }
 
     @Test func thingsThatRunAreNeverHandedOver() {

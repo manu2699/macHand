@@ -54,6 +54,8 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public let conflict: ConflictPolicy
     /// Mac → phone: `fileId` is the phone folder and `destination` the file on the Mac.
     public var isUpload = false
+    /// Upload: the path the phone gave the file, which differs from the name sent if that was taken.
+    public var landed: String?
     public var state: State = .queued
     public var done: Int64 = 0
     public var error: String?
@@ -64,7 +66,7 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public var remainingSeconds: Double? { speed > 0 && state == .running ? Double(size - done) / speed : nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, state, done, error, created
+        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, landed, state, done, error, created
     }
 }
 
@@ -170,11 +172,12 @@ public actor TransferQueue {
     }
 
     @discardableResult
-    public func upload(_ file: URL, to directory: String, conflict: ConflictPolicy = .rename) throws -> String {
+    public func upload(_ file: URL, to directory: String, name: String? = nil,
+                       conflict: ConflictPolicy = .rename) throws -> String {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular else { throw TransferError.notAFile }
         let modified = (attributes[.modificationDate] as? Date) ?? Date()
-        var t = Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: directory, name: file.lastPathComponent,
+        var t = Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: directory, name: name ?? file.lastPathComponent,
                          size: (attributes[.size] as? Int64) ?? 0, modifiedMs: Int64(modified.timeIntervalSince1970 * 1000),
                          destination: file.path, conflict: conflict, created: Date())
         t.isUpload = true
@@ -333,7 +336,7 @@ public actor TransferQueue {
             attempts[id] = nil
             update(id) { t in
                 t.state = .done; t.done = t.size; t.error = nil
-                if !t.isUpload { t.destination = path }
+                if t.isUpload { t.landed = path } else { t.destination = path }
             }
         case .failure(let error):
             attempts[id, default: 0] += 1

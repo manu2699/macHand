@@ -99,6 +99,10 @@ final class AppModel: ObservableObject {
     /// "Opening “x”…" while a file is on its way to another app.
     @Published var opening: String?
     private var openTask: Task<Void, Never>?
+    /// A file saved in another app, offered for sending back to the phone.
+    @Published var edited: OpenedFiles.Edit?
+    private var editStamps: [URL: String] = [:]
+    private var sending = Set<URL>()
     /// Closes the preview popup; false when there is none.
     var closePreview: () -> Bool = { false }
     /// Deletes the file shown in the preview popup; false when there is none.
@@ -140,6 +144,12 @@ final class AppModel: ObservableObject {
         } catch { self.error = Plain.message(error) }
         promiser.copy = { [weak self] promise, url, done in self?.fulfil(promise, at: url, done: done) }
         Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
+        Task { [weak self] in
+            while let model = self {
+                await model.lookForEdits()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -202,6 +212,8 @@ final class AppModel: ObservableObject {
         case "share": share()
         case "find": focusSearch()
         case "notice": notice = argument; undoable = ["x"]
+        case "sendback": if let e = edited { sendBack(e) }
+        case "notnow": if let e = edited { notNow(e) }
         case "disconnect": disconnectByChoice()
         case "lose": lostConnection()
         case "error": error = argument
@@ -575,6 +587,7 @@ final class AppModel: ObservableObject {
             return preview(first)
         }
         openTask?.cancel()
+        let folder = path
         opening = wanted.count == 1 ? "Opening “\(wanted[0].0.name)” in \(Handoff.name(wanted[0].1))…"
             : "Opening \(Format.count(wanted.count, "file"))…"
         openTask = Task {
@@ -582,14 +595,14 @@ final class AppModel: ObservableObject {
                 for (e, app) in wanted {
                     let cached = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
                     try Task.checkCancellation()
-                    let copy = try OpenedFiles().place(cached, e, deviceId: context.deviceId)
+                    let copy = try OpenedFiles().place(cached, e, deviceId: context.deviceId, folder: folder)
                     Handoff.launch(copy, with: app) { self.error = Plain.message($0) }
                 }
                 opening = nil
                 // Only where somebody might type into it.
                 if wanted.contains(where: { ![.image, .video, .audio].contains($0.0.kind) }) {
                     undoable = []
-                    notice = "Opened a copy. Changes you save stay on this Mac."
+                    notice = "Opened a copy. After you save, you can send it back to the phone."
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -602,6 +615,64 @@ final class AppModel: ObservableObject {
     func cancelOpening() {
         openTask?.cancel()
         opening = nil
+    }
+
+    // MARK: Saved in another app → back to the phone
+
+    /// Offers a save once it has stayed the same between two looks, so a file still being written is left alone.
+    private func lookForEdits() async {
+        guard state == .connected, let phone = previewContext?.deviceId else { edited = nil; return }
+        let found = await Task.detached(priority: .utility) { OpenedFiles().edits(deviceId: phone) }.value
+        let ready = found.first { editStamps[$0.copy] == $0.stamp && !sending.contains($0.copy) }
+        editStamps = Dictionary(found.map { ($0.copy, $0.stamp) }, uniquingKeysWith: { a, _ in a })
+        if edited != ready { edited = ready }
+    }
+
+    func notNow(_ edit: OpenedFiles.Edit) {
+        OpenedFiles().decline(edit)
+        edited = nil
+    }
+
+    /// Replaces the phone's file, which goes to its Trash. If that file changed or left in the meantime, the
+    /// edit is added beside it instead, so nothing on the phone is lost.
+    func sendBack(_ edit: OpenedFiles.Edit) {
+        guard let queue, let client = conn?.client, previewContext?.deviceId == edit.record.deviceId else { return }
+        sending.insert(edit.copy)
+        edited = nil
+        let record = edit.record
+        Task {
+            defer { sending.remove(edit.copy) }
+            do {
+                func listed(_ name: String) async throws -> FileEntry? {
+                    var found: FileEntry?
+                    for try await page in client.list(id: record.folder) where !page.provisional {
+                        found = found ?? page.entries.first { $0.name == name }
+                    }
+                    return found
+                }
+                let still = try OpenedFiles().snapshot(edit)
+                let phone = try await listed(record.name)
+                let unchanged = phone.map(record.matches) ?? false
+                let id = try await queue.upload(still, to: record.folder, name: record.name,
+                                                conflict: unchanged ? .replace : .rename)
+                let t = await queue.wait(id)
+                // A failed one stays in the transfer list, where Resume needs the snapshot.
+                guard let t, t.state == .done, let landed = t.landed else {
+                    if t?.state == .failed { error = "“\(record.name)” was not sent: \(t?.error ?? "unknown error")" }
+                    return
+                }
+                try? FileManager.default.removeItem(at: still.deletingLastPathComponent())
+                let name = (landed as NSString).lastPathComponent
+                if let entry = try await listed(name) { OpenedFiles().sent(edit, as: entry) }
+                undoable = []
+                notice = unchanged ? "Sent “\(name)” to the phone. The old version is in its Trash."
+                    : phone == nil ? "The file had left that folder, so yours was added as “\(name)”."
+                    : "The phone’s file had changed, so yours was added as “\(name)”."
+                if record.folder == path { refresh() }
+            } catch {
+                self.error = Plain.message(error)
+            }
+        }
     }
 
     // MARK: Mac → phone

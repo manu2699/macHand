@@ -158,14 +158,22 @@ large keep the same proportion. The Finder crop itself is not in the repository,
   (for example LibreOffice for `.docx`). Up to 10 files at once.
 - Right-click → Open With: pick another app, or "Other…".
 - A big file must finish copying first. A toast shows this, with Cancel.
-- It is a copy. Changes saved on the Mac do not go back to the phone.
+- It is a copy. When the app saves it, macHand asks: "was changed on this Mac" · Not Now · Send to Phone.
+  Sending replaces the phone's file; the old version goes to the phone's Trash. If the phone's file changed
+  or left the folder meanwhile, the edit is added beside it ("name 2") and nothing is replaced. Nothing is
+  sent without a click. Not Now lasts until the next save or until the file is opened again.
 - Files that could run on the Mac (scripts, installers, disk images, links) are only previewed. So are
   types no app claims. Copies are quarantined, like downloads.
-- Copies not opened for 7 days are removed at launch, unless they were changed.
+- Copies not opened for 7 days are removed at launch, unless they hold changes the phone does not have.
 
 Checked against the dev server with launching replaced by a log line: docx, txt, json, zip chose the
 default app; a shell script and an apk were only previewed; Space did not launch anything. Not checked:
 a real launch, the Open With submenu entries and "Other…", cancelling a long copy.
+
+Send back, checked the same way with the copy edited by a script: banner, replace (old version in the
+dev server's trash), phone file changed meanwhile (added as "name 2"), Not Now. Not checked: a save by a
+real app, a real phone, a lost connection during sending. A "Save As" under another name or format is
+not noticed.
 
 ## Remaining issues
 
@@ -175,7 +183,6 @@ Not built:
 - Recents and smart folders: need a recursive query on the phone. Left out rather than shown dead.
 - Rename, New Folder, and copy/delete/upload of folders (Return opens instead of renaming).
 - Column view; dropping onto a subfolder.
-- Sending edits made in a Mac app back to the phone.
 - The "on this Mac" mark lasts only while the transfer list is not cleared; it needs its own record.
 
 Not checked on screen (needs a person or a phone): drag highlight and drag to Finder, share picker, camera

@@ -116,6 +116,14 @@ struct Toast: View {
                     Button("Cancel") { model.cancelOpening() }.smallButton()
                 }
             }
+            if let edit = model.edited {
+                capsule {
+                    Text("“\(edit.record.name)” was changed on this Mac.").lineLimit(1).truncationMode(.middle)
+                    Button("Not Now") { model.notNow(edit) }.smallButton()
+                    Button("Send to Phone") { model.sendBack(edit) }.smallButton()
+                        .help("Replaces the file on the phone. The old version goes to the phone’s Trash.")
+                }
+            }
             if !model.notice.isEmpty {
                 capsule {
                     Text(model.notice).lineLimit(2)
@@ -127,6 +135,7 @@ struct Toast: View {
         .animation(Motion.standard, value: model.error)
         .animation(Motion.standard, value: model.notice)
         .animation(Motion.standard, value: model.opening)
+        .animation(Motion.standard, value: model.edited)
     }
 
     private func capsule<C: View>(@ViewBuilder _ content: () -> C) -> some View {
