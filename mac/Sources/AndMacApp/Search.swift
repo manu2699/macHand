@@ -24,8 +24,8 @@ extension AppModel {
         }
     }
 
-    /// Also how the results catch up after a change on the phone.
-    func runSearch() async {
+    /// `quietly`: catching up after a change on the phone, so the list is only replaced when all is in.
+    func runSearch(quietly: Bool = false) async {
         guard let client = conn?.client, !search.isEmpty else { return }
         let term = search, scope = searchScope == .folder ? path : ""
         let start = Date()
@@ -42,7 +42,7 @@ extension AppModel {
                 fresh += page.entries
                 if page.nextCursor.isEmpty { whole = true; searchTruncated = page.truncated }
                 // Sorting thousands of results on every batch would stall typing.
-                if !page.entries.isEmpty, Date().timeIntervalSince(shown) > 0.25 {
+                if !quietly, !page.entries.isEmpty, Date().timeIntervalSince(shown) > 0.25 {
                     first = first ?? Date().timeIntervalSince(start)
                     found = fresh
                     present()
@@ -53,8 +53,9 @@ extension AppModel {
             if !Task.isCancelled { self.error = Plain.message(error) }
         }
         if Task.isCancelled || term != search { return }
-        if whole || !fresh.isEmpty { found = fresh }
         searching = false
+        if quietly, Set(fresh) == Set(found) { return }
+        if whole || (!quietly && !fresh.isEmpty) { found = fresh }
         present()
         if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil {
             print(String(format: "SEARCH “%@” n=%d first=%.3f all=%.3f", term, fresh.count,

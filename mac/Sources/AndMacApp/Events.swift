@@ -1,0 +1,59 @@
+import SwiftUI
+import AndMacCore
+
+/// Live updates (001, layer 6): the phone says what changed while the Mac is looking.
+extension AppModel {
+    /// Starts over for the folder now on screen.
+    func listen() {
+        eventTask?.cancel()
+        guard let client = conn?.client else { return }
+        let folder = path
+        eventTask = Task {
+            var again = false
+            while !Task.isCancelled {
+                do {
+                    var first = true
+                    for try await event in client.events(watch: folder) {
+                        if Task.isCancelled { return }
+                        // After a gap, whatever happened in it has to be looked up.
+                        apply(event, folder: folder, catchingUp: first && again)
+                        first = false
+                    }
+                } catch {}
+                if Task.isCancelled { return }
+                // The stream is gone. Is the phone?
+                if (try? await client.hello(timeout: 4)) == nil {
+                    if !Task.isCancelled { lostConnection() }
+                    return
+                }
+                again = true
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func apply(_ event: Andmac_V1_Event, folder: String, catchingUp: Bool) {
+        if !event.volumes.isEmpty, event.volumes != volumes {
+            volumes = event.volumes
+            // The card being looked at was taken out.
+            if !path.isEmpty, volume == nil, let first = volumes.first { return open(first.rootPath) }
+        }
+        var trashChanged = catchingUp
+        if event.hasTrash {
+            trashChanged = trashChanged || (lastTrash != nil && lastTrash != event.trash)
+            lastTrash = event.trash
+            trashSize = Int64(event.trash.bytes)
+        }
+        if trashChanged, location == .trash { refreshTrash() }
+        if catchingUp || event.libraryChanged || event.changedDirs.contains(folder) { refreshSoon(after: 0.15) }
+    }
+
+    func refreshTrash() {
+        guard let client = conn?.client else { return }
+        Task {
+            guard let list = try? await client.trashList(), list != trashed else { return }
+            trashed = list
+            trashSelection.formIntersection(list.map(\.trashID))
+        }
+    }
+}

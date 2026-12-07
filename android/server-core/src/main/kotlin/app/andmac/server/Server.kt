@@ -1,6 +1,8 @@
 package app.andmac.server
 
 import app.andmac.proto.FileKind
+import app.andmac.proto.Event
+import app.andmac.proto.Volume
 import app.andmac.proto.FileInfo
 import app.andmac.proto.InfoRequest
 import app.andmac.proto.HashRequest
@@ -60,7 +62,11 @@ import io.ktor.server.routing.put
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeFully
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -69,6 +75,8 @@ const val PROTOCOL_VERSION = 2
 val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
+const val EVENT_DEBOUNCE_MS = 200L
+const val FREE_SPACE_STEP = 10_000_000L
 const val DEFAULT_SEARCH_LIMIT = 5_000
 const val MAX_SEARCH_LIMIT = 100_000
 const val UPLOAD_OFFSET = "Upload-Offset"
@@ -91,6 +99,7 @@ class AndMacServer(
     private val uploads: Uploads = Uploads(trash),
     private val ops: FileOps = FileOps({ device.volumes().map { File(it.root_path) } }, trash),
     private val details: InfoProvider = InfoProvider { FileInfo() },
+    private val changes: ChangeSource = PollingChangeSource(),
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -160,7 +169,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "file.info"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "file.info", "events"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -236,6 +245,11 @@ class AndMacServer(
                         writeFrame(this, FileInfo.ADAPTER.encode(info))
                     }
                 }
+            }
+            get("/events") {
+                val watched = call.request.queryParameters["watch"].orEmpty()
+                val dir = if (watched.isEmpty()) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
+                call.respondBytesWriter(PROTO_STREAM) { events(watched, dir) { writeFrame(this, Event.ADAPTER.encode(it)) } }
             }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {
@@ -389,6 +403,57 @@ class AndMacServer(
             get("/debug/protocol") {
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
+        }
+    }
+
+    /**
+     * What changed, until the Mac stops listening. The first event is the state now, so a Mac that reconnects
+     * misses nothing; an empty one now and then keeps the stream open and notices that nobody is there.
+     */
+    private suspend fun events(watched: String, dir: File?, send: suspend (Event) -> Unit) {
+        val folder = AtomicBoolean()
+        val library = AtomicBoolean()
+        val woken = Channel<Unit>(Channel.CONFLATED)
+        val watch = changes.watch(
+            dir,
+            onDir = { folder.set(true); woken.trySend(Unit) },
+            onLibrary = { library.set(true); woken.trySend(Unit) },
+        )
+        // Rounded, or free space would be news every few seconds on a phone in use.
+        fun shape(volumes: List<Volume>) = volumes.map { Triple(it.id, it.total_bytes, it.free_bytes / FREE_SPACE_STEP) }
+        try {
+            var volumes = withContext(Dispatchers.IO) { device.volumes() }
+            var inTrash = withContext(Dispatchers.IO) { trash.summary() }
+            send(Event(volumes = volumes, trash = inTrash))
+            var looked = System.nanoTime()
+            var sent = looked
+            while (true) {
+                if (withTimeoutOrNull(1_000) { woken.receive() } != null) delay(EVENT_DEBOUNCE_MS)
+                var event = Event(
+                    changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),
+                    library_changed = library.getAndSet(false),
+                )
+                val now = System.nanoTime()
+                if (event != Event() || now - looked > 5_000_000_000) {
+                    looked = now
+                    val volumesNow = withContext(Dispatchers.IO) { device.volumes() }
+                    if (shape(volumesNow) != shape(volumes)) {
+                        volumes = volumesNow
+                        event = event.copy(volumes = volumesNow)
+                    }
+                    val trashNow = withContext(Dispatchers.IO) { trash.summary() }
+                    if (trashNow != inTrash) {
+                        inTrash = trashNow
+                        event = event.copy(trash = trashNow)
+                    }
+                }
+                if (event != Event() || now - sent > 10_000_000_000) {
+                    send(event)
+                    sent = now
+                }
+            }
+        } finally {
+            watch.close()
         }
     }
 

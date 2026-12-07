@@ -140,6 +140,8 @@ final class AppModel: ObservableObject {
     var infoCache: InfoCache?
     /// Content view hook: metadata arrived.
     var onInfo: (() -> Void)?
+    var eventTask: Task<Void, Never>?
+    var lastTrash: Andmac_V1_TrashSummary?
     var showDetail: (String, Bool) -> Void = { _, _ in }      // for the dev driver
     private var cache: ThumbCache?
     private var rootPath = ""
@@ -424,6 +426,7 @@ final class AppModel: ObservableObject {
     func disconnect() {
         retryTask?.cancel()
         listTask?.cancel()
+        eventTask?.cancel(); lastTrash = nil
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
@@ -431,7 +434,7 @@ final class AppModel: ObservableObject {
         search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
     }
 
-    private func lostConnection() {
+    func lostConnection() {
         guard state == .connected, let device = pairedDevices.first else { return }
         disconnect()
         error = "Lost the connection to your phone."
@@ -1032,7 +1035,7 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         guard let conn, !loading else { return }
-        if isSearching { await runSearch() }
+        if isSearching { await runSearch(quietly: true) }
         let folder = path
         var fresh: [FileEntry] = []
         do {
@@ -1041,7 +1044,11 @@ final class AppModel: ObservableObject {
                 fresh += page.entries
             }
         } catch { return }
-        guard folder == path else { return }
+        // Nothing new: leave the screen (and a name being typed) alone.
+        guard folder == path, Set(fresh) != Set(all) else { return }
+        if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil {
+            print("SHOWN \(Int(Date().timeIntervalSince1970 * 1000)) \(fresh.count)"); fflush(stdout)
+        }
         // A file changed in place keeps its id: its old picture must not stay.
         for e in fresh where byId[e.id].map({ $0.thumbVersion != e.thumbVersion || $0.modifiedMs != e.modifiedMs }) ?? false {
             infos[e.id] = nil
@@ -1100,11 +1107,11 @@ final class AppModel: ObservableObject {
     private var refreshDue = false
 
     /// Coalesced: many small changes in a row re-list the folder once.
-    func refreshSoon() {
+    func refreshSoon(after delay: Double = 0.7) {
         guard !refreshDue else { return }
         refreshDue = true
         Task {
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
             refreshDue = false
             await reload()
         }
@@ -1180,6 +1187,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             if loading, revision == listingRevision { slow = true }
         }
+        listen()
         listStart = Date()
         // The phone sorts the same way, so its early first page is the right first screen.
         let key: Andmac_V1_SortKey = sort == .name ? .name : sort == .modified ? .modified : sort == .size ? .size : .kind

@@ -2,6 +2,7 @@ package app.andmac.server
 
 import app.andmac.proto.SearchRequest
 import app.andmac.proto.FileInfo
+import app.andmac.proto.Event
 import app.andmac.proto.InfoRequest
 import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
@@ -794,5 +795,33 @@ class ServerIntegrationTest {
         assertEquals(2, infos[1].file_count)
         assertEquals(album.walkTopDown().filter { it.isFile }.sumOf { it.length() }, infos[1].total_bytes)
         assertNotEquals("", infos[2].error)
+    }
+
+    @Test
+    fun eventsSayWhatChangedAndStartWithTheStateNow() {
+        val folder = album()
+        val watch = java.net.URLEncoder.encode(folder.path, "UTF-8")
+        val body = client.send(req("/events?watch=$watch").GET().build(), HttpResponse.BodyHandlers.ofInputStream()).body()
+        body.use { stream ->
+            val input = java.io.DataInputStream(stream)
+            fun next(): Event {
+                val frame = ByteArray(input.readInt())
+                input.readFully(frame)
+                return Event.ADAPTER.decode(frame)
+            }
+            val first = next()
+            assertEquals(1, first.volumes.size)
+            assertEquals(0, first.trash!!.count)
+
+            File(folder, "new.txt").writeText("new")
+            var event = next()
+            while (event.changed_dirs.isEmpty()) event = next()
+            assertEquals(listOf(folder.path), event.changed_dirs)
+
+            trashOne(File(folder, "new.txt").path, 3)
+            var summary = event.trash
+            while (summary == null || summary.count == 0) summary = next().trash
+            assertEquals(1, summary.count)
+        }
     }
 }

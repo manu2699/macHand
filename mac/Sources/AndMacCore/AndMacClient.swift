@@ -333,6 +333,14 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try FileInfo(serializedBytes: $0) }
     }
 
+    /// Changes on the phone while the stream is open; `watch` is the folder on screen. The first one says how
+    /// things stand. The phone says something at least every ten seconds, so silence means it is gone.
+    public func events(watch: String) -> AsyncThrowingStream<Andmac_V1_Event, Error> {
+        var req = request("/events?watch=" + watch.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
+        req.timeoutInterval = 25
+        return frameStream(req) { try Andmac_V1_Event(serializedBytes: $0) }
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {
