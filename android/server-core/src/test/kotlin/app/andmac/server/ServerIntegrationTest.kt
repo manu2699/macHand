@@ -628,6 +628,19 @@ class ServerIntegrationTest {
         assertEquals(listOf("Photo.JPG"), scanned)
     }
 
+    @Test
+    fun searchLeavesOutFoldersOnlyTheIndexStillKnows() {
+        val here = File(root, "ghost-here").apply { mkdirs() }.canonicalFile
+        val gone = File(here.parentFile, "ghost-gone")
+        val index = object : MetaEnricher {
+            override fun enrich(dir: File) = emptyMap<String, MediaMeta>()
+            override fun search(query: String, under: File, kinds: Set<app.andmac.proto.FileKind>) =
+                listOf(here.path to MediaMeta(isDirectory = true), gone.path to MediaMeta(isDirectory = true))
+        }
+        val found = FsFileSource(listOf(root), index).search("ghost", "", emptySet())!!.flatten().map { it.name }
+        assertEquals(listOf("ghost-here"), found.toList())
+    }
+
     private fun restore(id: String) = ItemResults.ADAPTER.decode(
         post("/trash/restore", RestoreRequest.ADAPTER.encode(RestoreRequest(listOf(id)))),
     ).results.single()

@@ -91,7 +91,8 @@ class FsFileSource(
                     val file = File(path)
                     if (!file.name.contains(query, ignoreCase = true)) continue
                     val entry = when {
-                        m.isDirectory && trashed(file) -> continue
+                        // The index keeps rows for folders that are gone.
+                        m.isDirectory && (trashed(file) || !file.isDirectory) -> continue
                         m.isDirectory -> toEntry(file, true, 0, maxOf(m.modifiedMs, 0), m)
                         m.size >= 0 && m.modifiedMs >= 0 -> toEntry(file, false, m.size, m.modifiedMs, m)
                         else -> continue        // not scanned yet: the walk finds it
