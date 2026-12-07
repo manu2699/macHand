@@ -39,6 +39,9 @@ public actor ThumbLoader {
     }
 
     public func setHandler(_ h: @escaping @Sendable (String, Data) -> Void) { onThumb = h }
+    /// Called when a T2 request ends without a thumbnail, so the cell can stop waiting and show a type icon.
+    private var onFail: (@Sendable (String) -> Void)?
+    public func setFailureHandler(_ h: @escaping @Sendable (String) -> Void) { onFail = h }
 
     public func reset() {
         for t in tasks { t.cancel() }
@@ -119,7 +122,7 @@ public actor ThumbLoader {
             for try await f in client.thumbs(items: batch.map { ($0.id, priority) }, tier: tier) {
                 if isT1 { inFlightT1.remove(f.id) } else { inFlight.remove(f.id) }
                 guard f.format == .jpeg, let version = versions[f.id] else {
-                    if isT1 { stats.t1Misses += 1 } else { stats.failed += 1; stats.errors[f.error, default: 0] += 1 }
+                    if isT1 { stats.t1Misses += 1 } else { stats.failed += 1; stats.errors[f.error, default: 0] += 1; onFail?(f.id) }
                     continue
                 }
                 let data = f.payload

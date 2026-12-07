@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     private var cache: ThumbCache?
     private var rootPath = ""
     private let images = NSCache<NSString, NSImage>()
+    private var failed = Set<String>()
     private var pendingVisible: [String: FileEntry] = [:]
     private var flushScheduled = false
     private var listStart = Date()
@@ -49,6 +50,9 @@ final class AppModel: ObservableObject {
                 await l.setHandler { [weak self] id, data in
                     guard let img = NSImage(data: data) else { return }
                     Task { @MainActor in self?.thumbArrived(id: id, image: img) }
+                }
+                await l.setFailureHandler { [weak self] id in
+                    Task { @MainActor in self?.failed.insert(id); self?.thumbTick &+= 1 }
                 }
                 loader = l
                 deviceName = c.hello.device.name
@@ -75,6 +79,7 @@ final class AppModel: ObservableObject {
         path = newPath
         entries = []
         images.removeAllObjects()
+        failed = []
         pendingVisible = [:]
         loading = true
         listStart = Date()
@@ -100,6 +105,8 @@ final class AppModel: ObservableObject {
         guard path != rootPath, path != "/" else { return }
         open((path as NSString).deletingLastPathComponent)
     }
+
+    func thumbFailed(_ id: String) -> Bool { failed.contains(id) }
 
     func image(for id: String) -> NSImage? { images.object(forKey: id as NSString) }
 

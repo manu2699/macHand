@@ -73,7 +73,8 @@ class FsFileSource(
         val mime = if (isDir) "" else meta?.mime?.takeIf { it.isNotEmpty() } ?: guessMime(f.name)
         val kind = if (isDir) FileKind.FILE_KIND_DIRECTORY else kindOf(f.name, mime)
         val mtime = mtime0 / 1000 * 1000
-        val thumbable = kind == FileKind.FILE_KIND_IMAGE || kind == FileKind.FILE_KIND_VIDEO
+        // Empty files (e.g. aborted camera recordings, `.temp-*.mp4`) can never be thumbnailed.
+        val thumbable = size > 0 && (kind == FileKind.FILE_KIND_IMAGE || kind == FileKind.FILE_KIND_VIDEO)
         return FileEntry(
             id = f.path,
             name = f.name,

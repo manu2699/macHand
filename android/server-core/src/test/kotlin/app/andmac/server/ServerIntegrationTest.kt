@@ -103,6 +103,12 @@ class ServerIntegrationTest {
     }
 
     @Test
+    fun emptyMediaFilesGetNoThumbVersion() {
+        File(root, ".temp-recording.mp4").createNewFile()
+        assertEquals("", FsFileSource(listOf(root)).stat(File(root, ".temp-recording.mp4").path)!!.thumb_version)
+    }
+
+    @Test
     fun wrongPinFails() {
         val bad = pinnedClient("00".repeat(32))
         val result = runCatching { bad.send(req("/hello").GET().build(), HttpResponse.BodyHandlers.discarding()) }

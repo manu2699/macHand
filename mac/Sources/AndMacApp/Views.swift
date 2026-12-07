@@ -89,13 +89,29 @@ struct Cell: View {
                             Image(systemName: "folder.fill").font(.system(size: 40)).foregroundStyle(.blue.opacity(0.7))
                         } else if let img = model.image(for: entry.id) {
                             Image(nsImage: img).resizable().scaledToFill()
-                        } else if entry.thumbVersion.isEmpty {
-                            Image(systemName: "doc").font(.system(size: 32)).foregroundStyle(.secondary)
+                        } else if entry.thumbVersion.isEmpty || model.thumbFailed(entry.id) {
+                            Image(systemName: TypeIcon.symbol(for: entry.kind)).font(.system(size: 32)).foregroundStyle(.secondary)
                         }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             Text(entry.name).font(.caption).lineLimit(1).truncationMode(.middle)
+        }
+    }
+}
+
+/// SF Symbol shown when a file has no thumbnail (never an endless grey placeholder).
+enum TypeIcon {
+    static func symbol(for kind: Andmac_V1_FileKind) -> String {
+        switch kind {
+        case .directory: return "folder.fill"
+        case .image: return "photo"
+        case .video: return "film"
+        case .audio: return "music.note"
+        case .document: return "doc.text"
+        case .apk: return "app.badge"
+        case .archive: return "doc.zipper"
+        default: return "doc"
         }
     }
 }
