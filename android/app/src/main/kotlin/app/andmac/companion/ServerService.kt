@@ -111,7 +111,7 @@ class ServerService : Service() {
             android.app.PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(this, CHANNEL)
-            .setContentTitle("and-mac is on")
+            .setContentTitle("macHand is on")
             .setContentText("Your Mac can see the files on this phone")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .addAction(Notification.Action.Builder(null, "Turn off", stop).build())

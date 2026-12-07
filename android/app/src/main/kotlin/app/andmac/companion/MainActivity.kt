@@ -124,13 +124,13 @@ private fun Screen() {
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("and-mac", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("macHand", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             StatusCard(status, hasFiles) { on ->
                 Prefs.setWanted(ctx, on)
                 if (on) ServerService.start(ctx) else ServerService.stop(ctx)
             }
             if (!hasFiles) Card {
-                Title("Let and-mac see your files")
+                Title("Let macHand see your files")
                 Note("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.")
                 Primary("Allow access") {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
@@ -208,7 +208,7 @@ private fun ConnectMac(status: ServerStatus) {
     }
     Card {
         Title("Show this to your Mac")
-        Note("On the Mac, open and-mac, click Scan Code and hold this screen up to the camera.")
+        Note("On the Mac, open macHand, click Scan Code and hold this screen up to the camera.")
         val qr = remember(payload) { Pairing.qr(payload) }
         Image(
             qr.asImageBitmap(), "Code for your Mac",
@@ -224,7 +224,7 @@ private fun ConnectMac(status: ServerStatus) {
 }
 
 private fun copy(ctx: Context, text: String) {
-    val clip = ClipData.newPlainText("and-mac code", text)
+    val clip = ClipData.newPlainText("macHand code", text)
     clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }

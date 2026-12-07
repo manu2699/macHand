@@ -7,7 +7,7 @@ public enum Discovery {
     public static let serviceType = "_andmac._tcp"
 
     public struct LocalNetworkDenied: Error, CustomStringConvertible {
-        public var description: String { "Local Network access is off for and-mac (System Settings, Privacy & Security, Local Network)" }
+        public var description: String { "Local Network access is off for macHand (System Settings, Privacy & Security, Local Network)" }
     }
 
     /// IPv4 address of the advertisement whose TXT `id` is `deviceId`; nil if none appears within `timeout`.
