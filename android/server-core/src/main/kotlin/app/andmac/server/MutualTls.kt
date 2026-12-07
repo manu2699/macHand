@@ -14,9 +14,11 @@ import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.ssl.SslHandler
 import io.netty.handler.ssl.SslProvider
+import io.netty.util.concurrent.ScheduledFuture
 import java.security.PrivateKey
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.X509TrustManager
 
@@ -76,17 +78,38 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
      * the bytes then sit until the client happens to send something else (seen as a 15 s stall on a 2-byte
      * range read). A flush from the tail of the connection's pipeline releases them; with nothing pending
      * it does nothing.
+     *
+     * It is quick only while the client is talking. A connected Mac keeps an event stream open all day, and
+     * a timer that never slows down is the phone waking 40 times a second for nothing.
      */
     private fun keepFlushing(channel: Channel) {
         var widened = false
-        val task = channel.eventLoop().scheduleWithFixedDelay(
-            {
-                if (!widened) widened = widenReceiveWindow(channel)
-                channel.flush()
-            },
-            FLUSH_MS, FLUSH_MS, java.util.concurrent.TimeUnit.MILLISECONDS,
-        )
-        channel.closeFuture().addListener { task.cancel(false) }
+        var heard = System.nanoTime()
+        var next: ScheduledFuture<*>? = null
+        var slow = false
+        lateinit var tick: Runnable
+        fun schedule(ms: Long) {
+            slow = ms == QUIET_FLUSH_MS
+            next = channel.eventLoop().schedule(tick, ms, TimeUnit.MILLISECONDS)
+        }
+        tick = Runnable {
+            if (!channel.isActive) return@Runnable
+            if (!widened) widened = widenReceiveWindow(channel)
+            channel.flush()
+            schedule(if (System.nanoTime() - heard < BUSY_NS) FLUSH_MS else QUIET_FLUSH_MS)
+        }
+        channel.pipeline().addAfter("ssl", "andmac-heard", object : ChannelInboundHandlerAdapter() {
+            override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
+                heard = System.nanoTime()
+                if (slow) {
+                    next?.cancel(false)
+                    schedule(FLUSH_MS)
+                }
+                ctx.fireChannelRead(msg)
+            }
+        })
+        schedule(FLUSH_MS)
+        channel.closeFuture().addListener { next?.cancel(false) }
     }
 
     /**
@@ -108,6 +131,8 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
         private const val STREAM_WINDOW = 2 shl 20
         private const val CONNECTION_WINDOW = 8 shl 20
         private const val FLUSH_MS = 25L
+        private const val QUIET_FLUSH_MS = 250L
+        private const val BUSY_NS = 1_000_000_000L
 
         /** SHA-256 of the client's certificate on this connection (HTTP/2 streams live on child channels). */
         fun peerFingerprint(channel: Channel): String? {
