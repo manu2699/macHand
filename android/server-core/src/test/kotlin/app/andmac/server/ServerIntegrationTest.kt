@@ -36,7 +36,9 @@ class ServerIntegrationTest {
     private lateinit var server: AndMacServer
     private lateinit var identity: TlsIdentity
     private lateinit var client: HttpClient
-    private val token = "tok-123"
+    private lateinit var macIdentity: TlsIdentity
+    private lateinit var pairing: PairingManager
+    private var now = 1_000_000L
     private val base get() = "https://localhost:${server.boundPort}"
 
     @BeforeTest
@@ -50,9 +52,12 @@ class ServerIntegrationTest {
         File(root, "notes.txt").writeText("0123456789".repeat(100))
         identity = TlsIdentity.generate()
         val source = FsFileSource(listOf(root))
+        macIdentity = TlsIdentity.generate()
+        pairing = PairingManager(FilePeerStore(File(root.parentFile, "peers-${root.name}")), clock = { now })
+        pairing.redeem(pairing.startPairing(), macIdentity.fingerprintHex, "test mac")   // most tests: already paired
         val thumbs = ThumbService(source, JvmThumbGenerator(), ThumbDiskCache(File(root.parentFile, "tc-${root.name}")))
         server = AndMacServer(
-            ServerConfig(identity, 0, token), source, thumbs,
+            ServerConfig(identity, 0, pairing), source, thumbs,
             object : DeviceProvider {
                 override fun info() = DeviceInfo(device_id = "d1", name = "test")
                 override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
@@ -65,7 +70,7 @@ class ServerIntegrationTest {
     @AfterTest
     fun tearDown() { server.stop() }
 
-    private fun pinnedClient(fp: String): HttpClient {
+    private fun pinnedClient(fp: String, who: TlsIdentity? = macIdentity): HttpClient {
         // X509ExtendedTrustManager skips JDK hostname verification: identity = pinned fingerprint only.
         val tm = object : X509ExtendedTrustManager() {
             private fun check(chain: Array<X509Certificate>) =
@@ -78,11 +83,15 @@ class ServerIntegrationTest {
             override fun checkServerTrusted(chain: Array<X509Certificate>, a: String, e: javax.net.ssl.SSLEngine?) = check(chain)
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         }
-        val ctx = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf(tm), null) }
+        val keys = who?.let {
+            javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm())
+                .apply { init(it.keyStore, it.password) }.keyManagers
+        }
+        val ctx = SSLContext.getInstance("TLSv1.3").apply { init(keys, arrayOf(tm), null) }
         return HttpClient.newBuilder().sslContext(ctx).version(HttpClient.Version.HTTP_2).build()
     }
 
-    private fun req(path: String) = HttpRequest.newBuilder(URI("$base$path")).header("Authorization", "Bearer $token")
+    private fun req(path: String) = HttpRequest.newBuilder(URI("$base$path"))
 
     @Test
     fun helloOverHttp2() {
@@ -90,16 +99,72 @@ class ServerIntegrationTest {
         assertEquals(200, r.statusCode())
         assertEquals(HttpClient.Version.HTTP_2, r.version(), "ALPN must negotiate h2")
         val hello = HelloResponse.ADAPTER.decode(r.body())
-        assertEquals(1, hello.protocol_version)
+        assertEquals(2, hello.protocol_version)
         assertEquals("d1", hello.device!!.device_id)
     }
 
+    private fun status(c: HttpClient, path: String = "/hello"): Result<Int> =
+        runCatching { c.send(req(path).GET().build(), HttpResponse.BodyHandlers.discarding()).statusCode() }
+
+    private fun pair(c: HttpClient, code: String): Int {
+        val body = app.andmac.proto.PairRequest.ADAPTER.encode(app.andmac.proto.PairRequest(code = code, client_name = "other mac"))
+        return c.send(req("/pair").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
     @Test
-    fun rejectsMissingToken() {
-        val r = client.send(
-            HttpRequest.newBuilder(URI("$base/hello")).GET().build(), HttpResponse.BodyHandlers.discarding(),
-        )
-        assertEquals(401, r.statusCode())
+    fun unpairedClientRejectedAtHandshake() {
+        val stranger = pinnedClient(identity.fingerprintHex, TlsIdentity.generate())
+        assertTrue(status(stranger).isFailure)
+    }
+
+    @Test
+    fun clientWithoutCertificateRejected() {
+        assertTrue(status(pinnedClient(identity.fingerprintHex, who = null)).isFailure)
+    }
+
+    @Test
+    fun pairingWindowAllowsOnlyPairing() {
+        val other = TlsIdentity.generate()
+        pairing.startPairing()
+        val c = pinnedClient(identity.fingerprintHex, other)
+        assertEquals(401, status(c).getOrThrow())
+        assertEquals(403, pair(c, "wrong-code"))
+        assertTrue(!pairing.isPaired(other.fingerprintHex))
+    }
+
+    @Test
+    fun codeIsSingleUse() {
+        val a = TlsIdentity.generate()
+        val code = pairing.startPairing()
+        val ca = pinnedClient(identity.fingerprintHex, a)
+        assertEquals(200, pair(ca, code))
+        assertEquals(200, status(ca).getOrThrow())
+        pairing.startPairing()                          // window open again, but the old code is dead
+        val cb = pinnedClient(identity.fingerprintHex, TlsIdentity.generate())
+        assertEquals(403, pair(cb, code))
+    }
+
+    @Test
+    fun expiredCodeRejected() {
+        val code = pairing.startPairing(ttlMs = 1_000)
+        now += 1_001
+        assertTrue(!pairing.redeem(code, "ab", "late"))
+        assertTrue(status(pinnedClient(identity.fingerprintHex, TlsIdentity.generate())).isFailure)
+    }
+
+    @Test
+    fun codeDiesAfterRepeatedGuesses() {
+        val code = pairing.startPairing()
+        repeat(PairingManager.MAX_ATTEMPTS) { assertTrue(!pairing.redeem("nope", "ab", "x")) }
+        assertTrue(!pairing.redeem(code, "ab", "x"))
+    }
+
+    @Test
+    fun unpairRevokesOpenConnection() {
+        assertEquals(200, status(client).getOrThrow())
+        val r = client.send(req("/unpair").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding())
+        assertEquals(200, r.statusCode())
+        assertTrue(status(client).map { it == 401 }.getOrDefault(true))
     }
 
     @Test

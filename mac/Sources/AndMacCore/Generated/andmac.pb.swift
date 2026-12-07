@@ -13,7 +13,9 @@
 /// Shared by the Android companion app (Wire, Kotlin) and the Mac client (swift-protobuf).
 /// See docs/decisions/001-transport.md and 003-thumbnails.md.
 ///
-/// Transport notes (HTTP/2 over TLS, bearer pairing token):
+/// Transport notes (HTTP/2 over TLS 1.3 with mutual certificate pinning, protocol v2):
+///   POST /pair             PairRequest   -> PairResponse   (unpaired client + one-time code from the QR)
+///   POST /unpair           (empty)       -> 200            (removes the calling client's certificate)
 ///   GET  /hello            -> HelloResponse
 ///   POST /stat             StatRequest   -> FileEntry
 ///   POST /list             ListDirRequest-> stream of frames, each a ListDirPage
@@ -215,6 +217,43 @@ public nonisolated enum Andmac_V1_ThumbFormat: SwiftProtobuf.Enum, Swift.CaseIte
     .jpeg,
   ]
 
+}
+
+public nonisolated struct Andmac_V1_PairRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// one-time code from the QR: short TTL, single use
+  public var code: String = String()
+
+  /// e.g. "Manu's MacBook", shown in the phone's paired list
+  public var clientName: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_PairResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var device: Andmac_V1_DeviceInfo {
+    get {_device ?? Andmac_V1_DeviceInfo()}
+    set {_device = newValue}
+  }
+  /// Returns true if `device` has been explicitly set.
+  public var hasDevice: Bool {self._device != nil}
+  /// Clears the value of `device`. Subsequent reads from it will return its default value.
+  public mutating func clearDevice() {self._device = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _device: Andmac_V1_DeviceInfo? = nil
 }
 
 public nonisolated struct Andmac_V1_HelloResponse: Sendable {
@@ -481,6 +520,75 @@ nonisolated extension Andmac_V1_ThumbTier: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Andmac_V1_ThumbFormat: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0THUMB_FORMAT_NONE\0\u{1}THUMB_FORMAT_JPEG\0")
+}
+
+nonisolated extension Andmac_V1_PairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PairRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}code\0\u{3}client_name\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.code) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.clientName) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.code.isEmpty {
+      try visitor.visitSingularStringField(value: self.code, fieldNumber: 1)
+    }
+    if !self.clientName.isEmpty {
+      try visitor.visitSingularStringField(value: self.clientName, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_PairRequest, rhs: Andmac_V1_PairRequest) -> Bool {
+    if lhs.code != rhs.code {return false}
+    if lhs.clientName != rhs.clientName {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_PairResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PairResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}device\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._device) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._device {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_PairResponse, rhs: Andmac_V1_PairResponse) -> Bool {
+    if lhs._device != rhs._device {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

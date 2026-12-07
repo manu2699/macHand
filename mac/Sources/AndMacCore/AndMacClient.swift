@@ -26,7 +26,7 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     public let host: String
     public let port: Int
     private let pin: String
-    private let token: String
+    private let identity: SecIdentity
     private var session: URLSession!
     private let lock = NSLock()
     private var streams: [Int: StreamState] = [:]
@@ -42,8 +42,8 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         }
     }
 
-    public init(host: String, port: Int, fingerprint: String, token: String) {
-        self.host = host; self.port = port; self.pin = fingerprint.lowercased(); self.token = token
+    public init(host: String, port: Int, fingerprint: String, identity: SecIdentity) {
+        self.host = host; self.port = port; self.pin = fingerprint.lowercased(); self.identity = identity
         super.init()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -60,6 +60,10 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+            completionHandler(.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .forSession))
+            return
+        }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
@@ -87,7 +91,6 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         var r = URLRequest(url: c.url!)
         r.httpMethod = method
         r.httpBody = body
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if body != nil { r.setValue("application/x-protobuf", forHTTPHeaderField: "Content-Type") }
         return r
     }
@@ -100,6 +103,17 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     public func hello() async throws -> HelloResponse {
         try HelloResponse(serializedBytes: try await unary(request("/hello")))
+    }
+
+    /// Redeem the one-time code from the phone's QR; the phone then pins this client's certificate.
+    public func pair(code: String, clientName: String) async throws {
+        var r = Andmac_V1_PairRequest(); r.code = code; r.clientName = clientName
+        _ = try await unary(request("/pair", method: "POST", body: try r.serializedData()))
+    }
+
+    /// Ask the phone to forget this Mac.
+    public func unpair() async throws {
+        _ = try await unary(request("/unpair", method: "POST"))
     }
 
     public func stat(id: String) async throws -> FileEntry {

@@ -6,7 +6,8 @@ import AndMacCore
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
 
-    @Published var payloadText: String = UserDefaults.standard.string(forKey: "payload") ?? ""
+    @Published var payloadText: String = ""
+    @Published var pairedDevices: [PairedDevice] = []
     @Published var transport: Transport = ProcessInfo.processInfo.environment["ANDMAC_TRANSPORT"] == "adb" ? .adb : .wifi
     @Published var state: State = .disconnected
     @Published var error: String?
@@ -21,6 +22,7 @@ final class AppModel: ObservableObject {
     @Published var thumbTick = 0
     @Published var statsLine = ""
 
+    private var store: CredentialStore?
     private var conn: Connector.Result?
     private var loader: ThumbLoader?
     private var cache: ThumbCache?
@@ -33,20 +35,59 @@ final class AppModel: ObservableObject {
     private var listTask: Task<Void, Never>?
 
     init() {
-        if ProcessInfo.processInfo.environment["ANDMAC_AUTOCONNECT"] != nil { DispatchQueue.main.async { self.connect() } }
+        UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
+        do {
+            store = try Credentials.standard()
+            pairedDevices = try store?.devices() ?? []
+        } catch { self.error = "\(error)" }
+        let env = ProcessInfo.processInfo.environment   // dev aids
+        DispatchQueue.main.async {
+            if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
+            else if env["ANDMAC_AUTOCONNECT"] != nil, let d = self.pairedDevices.first { self.connect(d) }
+        }
     }
 
-    func connect() {
+    /// Redeem the pasted one-time pairing payload, then connect.
+    func pair() {
+        guard let store else { return }
         error = nil
         state = .connecting
         Task {
             do {
-                let payload = try PairingPayload.parse(payloadText)
-                UserDefaults.standard.set(payloadText, forKey: "payload")
-                let c = try await Connector.connect(payload, via: transport)
+                let device = try await Connector.pair(try PairingPayload.parse(payloadText), store: store, via: transport)
+                payloadText = ""
+                pairedDevices = try store.devices()
+                connect(device)
+            } catch {
+                self.error = "\(error)"
+                state = .disconnected
+            }
+        }
+    }
+
+    func unpair(_ device: PairedDevice) {
+        guard let store else { return }
+        error = nil
+        Task {
+            do {
+                if try await !Connector.unpair(device, store: store, via: transport) {
+                    self.error = "Forgotten on this Mac. The phone was unreachable: also remove this Mac there."
+                }
+                pairedDevices = try store.devices()
+            } catch { self.error = "\(error)" }
+        }
+    }
+
+    func connect(_ device: PairedDevice) {
+        guard let store else { return }
+        error = nil
+        state = .connecting
+        Task {
+            do {
+                let c = try await Connector.connect(device, store: store, via: transport)
                 conn = c
                 cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
-                let l = ThumbLoader(client: c.client, cache: cache!, deviceId: payload.deviceId)
+                let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
                 await l.setHandler { [weak self] id, data in
                     guard let img = NSImage(data: data) else { return }
                     Task { @MainActor in self?.thumbArrived(id: id, image: img) }

@@ -3,27 +3,36 @@ package app.andmac.companion
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import app.andmac.server.FilePeerStore
+import app.andmac.server.PairingManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URLEncoder
-import java.security.SecureRandom
 import java.util.UUID
 
-/** Persistent per-install identity: device id and bearer pairing token (P0: static, not one-time). */
+/** Persistent per-install device id. */
 class Identity(context: Context) {
     private val prefs = context.getSharedPreferences("andmac", Context.MODE_PRIVATE)
     val deviceId: String = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("device_id", it).apply()
     }
-    val token: String = prefs.getString("token", null) ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
-        .joinToString("") { "%02x".format(it) }.also { prefs.edit().putString("token", it).apply() }
+    init { prefs.edit().remove("token").apply() }   // P0 static bearer token is gone
+}
+
+/** One [PairingManager] per process, shared by the server (verifies) and the UI (issues codes, unpairs). */
+object Pairings {
+    @Volatile private var instance: PairingManager? = null
+    fun get(context: Context): PairingManager = instance ?: synchronized(this) {
+        instance ?: PairingManager(FilePeerStore(File(context.applicationContext.filesDir, "paired-macs"))).also { instance = it }
+    }
 }
 
 /**
- * Pairing payload (also what the QR encodes and what the Mac P0 client accepts pasted):
- * `andmac://pair?v=1&id=<deviceId>&fp=<sha256 hex>&code=<token>&addr=<ip:port>,<ip:port>&name=<device name>`
+ * Pairing payload (what the QR encodes; the Mac accepts it pasted):
+ * `andmac://pair?v=2&id=<deviceId>&fp=<sha256 hex>&code=<one-time code>&addr=<ip:port>,<ip:port>&name=<device name>`
  */
 object Pairing {
     fun localAddresses(): List<String> = runCatching {
@@ -34,10 +43,10 @@ object Pairing {
             .map { it.hostAddress!! }
     }.getOrDefault(emptyList())
 
-    fun payload(deviceId: String, name: String, fingerprint: String, token: String, port: Int): String {
+    fun payload(deviceId: String, name: String, fingerprint: String, code: String, port: Int): String {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         val addr = localAddresses().joinToString(",") { "$it:$port" }
-        return "andmac://pair?v=1&id=${enc(deviceId)}&fp=$fingerprint&code=$token&addr=${enc(addr)}&name=${enc(name)}"
+        return "andmac://pair?v=2&id=${enc(deviceId)}&fp=$fingerprint&code=$code&addr=${enc(addr)}&name=${enc(name)}"
     }
 
     fun qr(text: String, size: Int = 640): Bitmap {

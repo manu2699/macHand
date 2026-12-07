@@ -16,13 +16,23 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
     }
 
     static func run() async throws {
-        guard let payloadText = arg("--payload") else {
-            print("usage: andmac-probe --payload <andmac://pair?...> [--adb] [--path P] [--limit N] [--cache-dir D] [--download ID]")
+        // Pairing state lives in --state-dir (never the Keychain): --payload pairs once, later runs reuse it.
+        let stateDir = arg("--state-dir") ?? NSHomeDirectory() + "/.andmac-probe"
+        let store = try FileCredentialStore(directory: URL(fileURLWithPath: stateDir))
+        let transport: Transport = flag("--adb") ? .adb : .wifi
+        if let text = arg("--payload") {
+            let d = try await Connector.pair(try PairingPayload.parse(text), store: store, via: transport, clientName: "andmac-probe")
+            print("paired with \(d.name)")
+        }
+        guard let device = try store.devices().first else {
+            print("usage: andmac-probe [--payload <andmac://pair?...>] [--state-dir D] [--adb] [--unpair] [--path P] [--limit N] [--cache-dir D] [--download ID]")
             exit(2)
         }
-        let payload = try PairingPayload.parse(payloadText)
-        let transport: Transport = flag("--adb") ? .adb : .wifi
-        let conn = try await Connector.connect(payload, via: transport)
+        if flag("--unpair") {
+            print("unpaired; phone informed: \(try await Connector.unpair(device, store: store, via: transport))")
+            return
+        }
+        let conn = try await Connector.connect(device, store: store, via: transport)
         print("connected via \(transport.rawValue) to \(conn.endpoint) in \(ms(conn.connectSeconds))")
         print("device: \(conn.hello.device.name) android \(conn.hello.device.androidRelease) (sdk \(conn.hello.device.sdkInt)), protocol v\(conn.hello.protocolVersion)")
         print("protocol negotiated: \(conn.client.negotiatedProtocols)")
@@ -64,7 +74,7 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             return
         }
         for pass in 1...2 {
-            let loader = ThumbLoader(client: conn.client, cache: cache, deviceId: payload.deviceId)
+            let loader = ThumbLoader(client: conn.client, cache: cache, deviceId: device.deviceId)
             await loader.reset()
             let start = Date()
             await loader.request(thumbable, priority: 0)

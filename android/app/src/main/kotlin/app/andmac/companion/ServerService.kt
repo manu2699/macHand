@@ -22,7 +22,7 @@ data class ServerStatus(
     val running: Boolean = false,
     val port: Int = 0,
     val fingerprint: String = "",
-    val payload: String = "",
+    val deviceId: String = "",
     val error: String = "",
     val startMs: Long = 0,
 )
@@ -70,13 +70,13 @@ class ServerService : Service() {
             val thumbs = ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
                 .apply { onTiming = { android.util.Log.i("andmac", it) } }
             val provider = AndroidDeviceProvider(this, ids.deviceId)
-            val s = AndMacServer(ServerConfig(identity, port = DEFAULT_PORT, token = ids.token), source, thumbs, provider)
+            val s = AndMacServer(ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this)), source, thumbs, provider)
             s.start()
             server = s
             ServerState.set(
                 ServerStatus(
                     running = true, port = s.boundPort, fingerprint = identity.fingerprintHex,
-                    payload = Pairing.payload(ids.deviceId, android.os.Build.MODEL, identity.fingerprintHex, ids.token, s.boundPort),
+                    deviceId = ids.deviceId,
                     startMs = System.currentTimeMillis() - t0,
                 ),
             )

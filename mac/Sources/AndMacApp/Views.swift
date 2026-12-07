@@ -16,7 +16,16 @@ struct ConnectView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connect to phone").font(.title2.bold())
-            Text("Paste the pairing payload shown under the QR code in the Android app.")
+            ForEach(model.pairedDevices, id: \.deviceId) { d in
+                HStack {
+                    Image(systemName: "iphone.gen3")
+                    Text(d.name)
+                    Spacer()
+                    Button("Connect") { model.connect(d) }.disabled(model.state == .connecting)
+                    Button("Unpair") { model.unpair(d) }
+                }
+            }
+            Text("Pair a new phone: tap \"Pair a Mac\" in the Android app, then paste the payload shown under the QR code.")
                 .foregroundStyle(.secondary)
             TextEditor(text: $model.payloadText)
                 .font(.system(.caption, design: .monospaced))
@@ -25,7 +34,7 @@ struct ConnectView: View {
                 ForEach(Transport.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).frame(width: 260)
             HStack {
-                Button("Connect") { model.connect() }
+                Button("Pair") { model.pair() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.state == .connecting || model.payloadText.isEmpty)
                 if model.state == .connecting { ProgressView().controlSize(.small) }

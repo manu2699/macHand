@@ -4,13 +4,15 @@ import app.andmac.proto.FileKind
 import app.andmac.proto.HelloResponse
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
+import app.andmac.proto.PairRequest
+import app.andmac.proto.PairResponse
 import app.andmac.proto.SortKey
 import app.andmac.proto.StatRequest
 import app.andmac.proto.ThumbBatchRequest
 import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
@@ -18,10 +20,13 @@ import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.engine.sslConnector
 import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationCall
 import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.request.path
+import io.ktor.server.routing.RoutingCall
+import io.ktor.server.routing.RoutingPipelineCall
 import io.ktor.server.plugins.autohead.AutoHeadResponse
 import io.ktor.server.plugins.partialcontent.PartialContent
-import io.ktor.server.request.header
 import io.ktor.server.request.httpVersion
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -34,9 +39,8 @@ import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.security.MessageDigest
 
-const val PROTOCOL_VERSION = 1
+const val PROTOCOL_VERSION = 2
 val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
@@ -44,8 +48,8 @@ const val DEFAULT_PAGE = 500
 class ServerConfig(
     val identity: TlsIdentity,
     val port: Int = 0,
-    /** Bearer token. P0 pairing: shown in the QR/pairing payload. */
-    val token: String,
+    /** Which client certificates may connect (001: mutual pinning). */
+    val pairing: PairingManager,
     val host: String = "0.0.0.0",
 )
 
@@ -62,7 +66,9 @@ class AndMacServer(
         private set
 
     fun start() {
+        val tls = MutualTls(config.identity, config.pairing)
         val e = embeddedServer(Netty, configure = {
+            configureBootstrap = { tls.install(this) }
             sslConnector(
                 keyStore = config.identity.keyStore,
                 keyAlias = config.identity.alias,
@@ -86,16 +92,27 @@ class AndMacServer(
     private fun Application.module() {
         install(AutoHeadResponse)
         install(PartialContent)
-        install(createApplicationPlugin("BearerAuth") {
+        install(createApplicationPlugin("PinnedClientAuth") {
             onCall { call ->
-                val sent = call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.toByteArray()
-                    ?: ByteArray(0)
-                if (!MessageDigest.isEqual(sent, config.token.toByteArray())) {
-                    call.respond(HttpStatusCode.Unauthorized)
-                }
+                // Checked per request, not just at handshake: unpairing takes effect on open connections.
+                val fp = clientFingerprint(call)
+                val allowed = fp != null && (call.request.path() == "/pair" || config.pairing.isPaired(fp))
+                if (!allowed) call.respond(HttpStatusCode.Unauthorized)
             }
         })
         routing {
+            post("/pair") {
+                if (call.response.status() != null) return@post
+                val req = PairRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val fp = clientFingerprint(call) ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                if (!config.pairing.redeem(req.code, fp, req.client_name)) return@post call.respond(HttpStatusCode.Forbidden)
+                call.respondBytes(PairResponse.ADAPTER.encode(PairResponse(device = device.info())), PROTO)
+            }
+            post("/unpair") {
+                val fp = clientFingerprint(call) ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                config.pairing.unpair(fp)
+                call.respond(HttpStatusCode.OK)
+            }
             get("/hello") {
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
@@ -155,6 +172,15 @@ class AndMacServer(
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
         }
+    }
+
+    private fun clientFingerprint(call: ApplicationCall): String? {
+        val engineCall = when (call) {
+            is RoutingCall -> call.pipelineCall.engineCall
+            is RoutingPipelineCall -> call.engineCall
+            else -> call
+        }
+        return (engineCall as? NettyApplicationCall)?.let { MutualTls.peerFingerprint(it.context.channel()) }
     }
 
     private suspend fun writeFrame(ch: io.ktor.utils.io.ByteWriteChannel, msg: ByteArray) {

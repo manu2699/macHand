@@ -38,9 +38,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import app.andmac.server.PairingManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -67,7 +69,7 @@ private fun Screen() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasAllFiles = Environment.isExternalStorageManager() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("and-mac companion (P0)", style = MaterialTheme.typography.headlineSmall)
+        Text("and-mac companion", style = MaterialTheme.typography.headlineSmall)
         Text("Server: " + when {
             status.running -> "running on port ${status.port} (started in ${status.startMs} ms)"
             status.error.isNotEmpty() -> "failed: ${status.error}"
@@ -84,14 +86,7 @@ private fun Screen() {
             Button(enabled = hasAllFiles && !status.running, onClick = { ServerService.start(ctx) }) { Text("Start server") }
             OutlinedButton(enabled = status.running, onClick = { ServerService.stop(ctx) }) { Text("Stop") }
         }
-        if (status.running) {
-            val qr = remember(status.payload) { Pairing.qr(status.payload) }
-            Image(qr.asImageBitmap(), "Pairing QR", Modifier.size(260.dp))
-            Text("Certificate SHA-256", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { Text(status.fingerprint, style = MaterialTheme.typography.bodySmall) }
-            Text("Pairing payload (paste into the Mac app)", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { Text(status.payload, style = MaterialTheme.typography.bodySmall) }
-        }
+        if (status.running) PairingSection(status)
         OutlinedButton(enabled = hasAllFiles, onClick = {
             scope.launch {
                 report = "running…"
@@ -100,6 +95,52 @@ private fun Screen() {
         }) { Text("Run P0 device checks") }
         if (report.isNotEmpty()) SelectionContainer { Text(report, style = MaterialTheme.typography.bodySmall) }
     }
+}
+
+/** Issues one-time pairing QR codes and lists / removes paired Macs. */
+@Composable
+private fun PairingSection(status: ServerStatus) {
+    val ctx = LocalContext.current
+    val pairing = remember { Pairings.get(ctx) }
+    var payload by remember { mutableStateOf("") }
+    var secondsLeft by remember { mutableStateOf(0) }
+    var peers by remember { mutableStateOf(pairing.peers()) }
+
+    // Poll while on screen: the code can be redeemed or expire at any time, and the Mac can unpair itself.
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (payload.isNotEmpty()) {
+                secondsLeft -= 1
+                if (secondsLeft <= 0 || !pairing.windowOpen) payload = ""
+            }
+            peers = pairing.peers()
+            delay(1000)
+        }
+    }
+
+    if (payload.isEmpty()) {
+        Button(onClick = {
+            val code = pairing.startPairing()
+            secondsLeft = (PairingManager.DEFAULT_TTL_MS / 1000).toInt()
+            payload = Pairing.payload(status.deviceId, android.os.Build.MODEL, status.fingerprint, code, status.port)
+        }) { Text("Pair a Mac") }
+    } else {
+        val qr = remember(payload) { Pairing.qr(payload) }
+        Image(qr.asImageBitmap(), "Pairing QR", Modifier.size(260.dp))
+        Text("One-time code, expires in $secondsLeft s")
+        Text("Pairing payload (paste into the Mac app)", style = MaterialTheme.typography.labelLarge)
+        SelectionContainer { Text(payload, style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = { pairing.cancelPairing(); payload = "" }) { Text("Cancel pairing") }
+    }
+    Text("Paired Macs: ${if (peers.isEmpty()) "none" else ""}", style = MaterialTheme.typography.labelLarge)
+    for (p in peers) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${p.name} · ${p.fingerprint.take(8)}")
+            OutlinedButton(onClick = { pairing.unpair(p.fingerprint); peers = pairing.peers() }) { Text("Unpair") }
+        }
+    }
+    Text("Certificate SHA-256", style = MaterialTheme.typography.labelLarge)
+    SelectionContainer { Text(status.fingerprint, style = MaterialTheme.typography.bodySmall) }
 }
 
 /** P0 verification items 2 and 4 from docs/decisions/004-android-stack.md. */

@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Security
 @testable import AndMacCore
 
 @Suite struct ProtoTests {
@@ -48,13 +49,14 @@ import Foundation
 
 @Suite struct PairingTests {
     @Test func parsesPayload() throws {
-        let p = try PairingPayload.parse("andmac://pair?v=1&id=abc&fp=AABB&code=tok&addr=192.168.1.5%3A48484%2C10.0.0.2%3A48484&name=Pixel%208")
-        #expect(p.deviceId == "abc" && p.fingerprint == "aabb" && p.token == "tok" && p.name == "Pixel 8")
+        let p = try PairingPayload.parse("andmac://pair?v=2&id=abc&fp=AABB&code=tok&addr=192.168.1.5%3A48484%2C10.0.0.2%3A48484&name=Pixel%208")
+        #expect(p.deviceId == "abc" && p.fingerprint == "aabb" && p.code == "tok" && p.name == "Pixel 8")
         #expect(p.addresses == [.init(host: "192.168.1.5", port: 48484), .init(host: "10.0.0.2", port: 48484)])
     }
     @Test func rejectsGarbage() {
         #expect(throws: Error.self) { try PairingPayload.parse("https://example.com") }
-        #expect(throws: Error.self) { try PairingPayload.parse("andmac://pair?v=1") }
+        #expect(throws: Error.self) { try PairingPayload.parse("andmac://pair?v=2") }
+        #expect(throws: Error.self) { try PairingPayload.parse("andmac://pair?v=1&id=a&fp=b&code=c") }   // static-token P0 QR
     }
 }
 
@@ -91,5 +93,31 @@ import Foundation
         #expect(c.totalBytes <= 1000)                              // never above the cap after a put
         #expect(c.get(deviceId: "d", fileId: "f0", version: "v") != nil) // recently used survives
         #expect(c.get(deviceId: "d", fileId: "f1", version: "v") == nil) // oldest untouched evicted
+    }
+}
+
+@Suite struct CredentialTests {
+    func tempDir() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("creds-\(UUID().uuidString)") }
+
+    @Test func identityIsCreatedOnceAndCanSign() throws {
+        let dir = tempDir()
+        let first = try FileCredentialStore(directory: dir).identity()
+        let again = try FileCredentialStore(directory: dir).identity()   // reload from disk
+        func der(_ i: SecIdentity) -> Data? {
+            var c: SecCertificate?; SecIdentityCopyCertificate(i, &c); return c.map { SecCertificateCopyData($0) as Data }
+        }
+        #expect(der(first) != nil && der(first) == der(again))
+        var key: SecKey?
+        #expect(SecIdentityCopyPrivateKey(again, &key) == errSecSuccess)
+        #expect(SecKeyCreateSignature(key!, .ecdsaSignatureMessageX962SHA256, Data("x".utf8) as CFData, nil) != nil)
+    }
+
+    @Test func pairedRecordsRoundTripAndRemove() throws {
+        let s = try FileCredentialStore(directory: tempDir())
+        let d = PairedDevice(deviceId: "d1", name: "Phone", fingerprint: "ab", addresses: [.init(host: "h", port: 1)])
+        try s.save(d); try s.save(d)
+        #expect(try s.devices() == [d])
+        try s.remove(deviceId: "d1")
+        #expect(try s.devices().isEmpty)
     }
 }
