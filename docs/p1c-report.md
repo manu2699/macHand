@@ -1,10 +1,7 @@
 # P1c report: the rest of Phase 1
 
-All nine items are built and committed on `main`, not pushed. **Nothing was run on the phone**: `adb devices` and
-`adb mdns services` were both empty throughout. Everything marked "validated" below was checked against the JVM dev
-server, which has no MediaStore, no FUSE storage and no Android permissions.
-
-Tests: server integration tests pass, 55 Mac tests pass, the APK (`assembleDebug`) and `mac/dist/macHand.app` build.
+All nine items are built and committed on `main`, not pushed. They were first checked against the JVM dev server,
+then on the phone (SM-S911B, Android 17, cable and Wi-Fi): see "On the phone". Server tests and 55 Mac tests pass.
 
 ## Validated on the dev server
 
@@ -22,7 +19,7 @@ Tests: server integration tests pass, 55 Mac tests pass, the APK (`assembleDebug
 
 ## Numbers (Mac to dev server on the same Mac)
 
-These measure the protocol and the Mac app. Phone storage and MediaStore will be slower.
+These measure the protocol and the Mac app. Phone figures are in "On the phone".
 
 | Measure | Result |
 |---|---|
@@ -32,23 +29,46 @@ These measure the protocol and the Mac app. Phone storage and MediaStore will be
 | Timeline scroll, 9,000 pt/s | 47 of 533 frames late, 27 over 50 ms |
 | Event latency (file written → on screen) | 0.73–0.74 s (includes up to 0.5 s of dev-server polling) |
 
-## Unverified on the phone
+## On the phone
 
-Check these first, with throwaway files only.
+Only files created for the test (`/sdcard/macHand-test`) were changed; they and their Trash items are gone. Real
+files were only read. Most checks called the server directly with the Mac's pairing; timeline, Group By, search and
+Camera listing were also run in the Mac app.
 
-- **Rename and move:** MediaStore rows and ids after the change (005), gallery updating, renaming a folder through
-  Android storage.
-- **Folder trash:** with real MediaStore trash, media is renamed in place, so the folder stays on disk until the
-  media expires. The app hides it; the phone's own file apps may still show it.
-- **Trash:** restoring and deleting other apps' trashed non-media files; the daily WorkManager purge.
-- **Search:** the MediaStore query (`_data LIKE`), and how long the follow-up walk of the whole storage takes.
-- **Metadata:** EXIF, video and audio tags on real files; whether location is returned after "Allow photo
-  locations", and whether Android shows a prompt for it at all.
-- **Live updates:** whether `FileObserver` sees other apps' writes on shared storage; how often the MediaStore
-  observer fires, and the battery cost.
-- **SD card:** move between volumes (copy, verify, remove), removal while browsing. No card was available.
-- **Mouse input:** real drags onto folders, slow-click rename, column header menu, Pause All button. These were
-  driven by command, not clicked.
+| Item | Result |
+|---|---|
+| Rename, move (005) | File ids and MediaStore rows survive rename, move, folder rename and folder move. 0.2 s per file, 0.4 s per folder. Uploads are indexed at once (what Gallery reads; the Gallery app itself was not opened). |
+| Folder trash | Trash and restore 0.5 s each, ids kept. Media is renamed `.trashed-…` in place, so the folder stays on disk, hidden by macHand. Delete for good removes it. |
+| Other apps' trashed non-media | Listed, restored and deleted. Simulated with `adb shell` marking our own files trashed. |
+| Daily purge | WorkManager job is queued, about 24 h out. Its run was not observed. |
+| Search | First results 0.25–2 s (media index). Complete, whole phone (about 58,000 files): 17–51 s, nearly all of it the walk. `jpg` stops at 5,000 after 3.7 s; `2024` in DCIM 5.2 s. |
+| Timeline (DCIM, 4,427 items) | First batch 0.27–0.62 s, complete 1.1–1.8 s, first screen of thumbnails 0.85 s. Scroll at 1,500 pt/s: 0 of 750 frames late; at 9,000 pt/s: 27–30 of about 510 late, 3–4 over 50 ms. Peak memory 440 MB. |
+| Group By | Kind and date groups correct on Camera (3,988 items). |
+| Metadata | EXIF, video and audio tags are right. 100 Camera photos: 45 s before the fix below with the phone in use, 5.6 s after with it locked (the two effects were not separated). Lens is never returned, even for a test file that has one. |
+| Photo location | No permission prompt appears. Without the permission, 0 of 100 Camera photos give a location (a file macHand uploaded itself does). "Allow photo locations" was not tapped, so the allowed case is unverified. |
+| Live updates | Other apps' writes are seen. Event 0.33–0.39 s after the write (0.55–0.85 s before the flush fix). The media observer fired once in an idle minute. |
+| Idle cost | Mac connected and idle: 4.2–5.2% of one core before the fix, 1.9–2.0% after; no Mac: 0.3–0.75%. The service holds a wake lock and a Wi-Fi lock while on. Battery drain was not measured (phone was charging). |
+| SD card | The phone has none. |
+
+Fixed during the run:
+
+- A move between volumes now removes an original only if its size and date are still what was copied (unit test).
+- Renaming only the case of a name reported success and did nothing.
+- Metadata is read four files at a time.
+- The 25 ms flush timer now slows down on a quiet connection.
+- Search listed deleted folders that the media index still knows. Unit test only; not re-run on the phone.
+
+Seen, not changed:
+
+- Android's low-memory killer took the companion once, during a shortage that also took the keyboard. Android
+  restarted it; it served again after about 13 s.
+- After an app update the companion can stay off until switched on by hand.
+- Transfers on the locked phone ran at 12–19 MB/s by cable (5 MB/s just after a restart) and 7–10 MB/s over Wi-Fi.
+  P1b measured 38 MB/s by cable. The desktop server gives 104 MB/s with the old and the new flush code, so the flush
+  change is not the cause, but it should be re-measured with the phone unlocked.
+
+Still unverified: a camera photo as the writer for live updates, SD card, location with the permission, and mouse
+input (drags onto folders, slow-click rename, column header menu, Pause All button).
 
 ## Deviations and limits
 
