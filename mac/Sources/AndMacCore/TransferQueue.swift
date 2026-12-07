@@ -291,6 +291,43 @@ public actor TransferQueue {
         pump()
     }
 
+    public func pauseAll() {
+        // Everything not yet started first, so a freed slot does not start one that is about to be paused.
+        var changed: [Transfer] = []
+        for i in transfers.indices where !transfers[i].state.finished && transfers[i].state != .paused {
+            if let r = running.removeValue(forKey: transfers[i].id) {
+                r.task.cancel()
+                transfers[i].done = r.progress.done
+            }
+            transfers[i].state = .paused
+            transfers[i].error = nil
+            transfers[i].speed = 0
+            changed.append(transfers[i])
+        }
+        saveAll(changed)
+    }
+
+    /// Continues what was paused. Failed ones are left for the user to look at.
+    public func resumeAll() {
+        var changed: [Transfer] = []
+        for i in transfers.indices where transfers[i].state == .paused {
+            attempts[transfers[i].id] = 0
+            transfers[i].state = .queued
+            changed.append(transfers[i])
+        }
+        saveAll(changed)
+        pump()
+    }
+
+    /// One write for a whole folder's worth.
+    private func saveAll(_ changed: [Transfer]) {
+        guard !changed.isEmpty else { return }
+        try? db?.write { db in
+            for t in changed { try Self.write(t, to: db) }
+        }
+        onChange?()
+    }
+
     public func cancel(_ id: String) {
         guard let t = transfer(id), !t.state.finished else { return }
         stop(id)

@@ -166,6 +166,11 @@ struct TransferPanel: View {
             HStack {
                 Text(summary).font(.headline).monospacedDigit()
                 Spacer()
+                if model.transfers.contains(where: { !$0.state.finished && $0.state != .paused }) {
+                    Button("Pause All") { model.pauseAllTransfers() }.smallButton()
+                } else if model.transfers.contains(where: { $0.state == .paused }) {
+                    Button("Resume All") { model.resumeAllTransfers() }.smallButton()
+                }
                 Button("Clear") { model.clearFinishedTransfers() }
                     .smallButton().disabled(!model.transfers.contains { $0.state.finished })
             }.padding(Space.m)

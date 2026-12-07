@@ -254,6 +254,8 @@ final class AppModel: ObservableObject {
         case "trashselect": trashSelection = Set(trashed.filter { argument.isEmpty || $0.name == argument }.map(\.trashID))
         case "trash": moveToTrash(selection())
         case "transfers": showingTransfers.toggle()
+        case "pauseall": pauseAllTransfers()
+        case "resumeall": resumeAllTransfers()
         case "upload": upload(argument.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
         case "save": copyToFolder(selection())
         case "forget": if let d = pairedDevices.first { forget(d) }
@@ -1167,6 +1169,9 @@ final class AppModel: ObservableObject {
         guard let queue else { return }
         Task { await action(queue) }
     }
+
+    func pauseAllTransfers() { transferAction { await $0.pauseAll() } }
+    func resumeAllTransfers() { transferAction { await $0.resumeAll() } }
 
     func clearFinishedTransfers() { transferAction { await $0.clearFinished() } }
 

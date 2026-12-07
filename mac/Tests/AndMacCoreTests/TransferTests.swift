@@ -146,6 +146,24 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         #expect(phone.offsets.last == 1000)
     }
 
+    @Test func pauseAllHoldsEverythingAcrossARestartUntilResumeAll() async throws {
+        let phone = FakePhone(content), dir = tempDir(), db = dir.appendingPathComponent("q.sqlite")
+        phone.stall = true
+        var q: TransferQueue? = try await queue(phone, database: db)
+        let ids = await q!.download((0 ..< 5).map { (entry: entry(content, name: "\($0).bin"),
+                                                    url: dir.appendingPathComponent("\($0).bin"), conflict: ConflictPolicy.rename) })
+        while phone.offsets.count < 2 { try await Task.sleep(nanoseconds: 5_000_000) }
+        await q!.pauseAll()
+        #expect(await q!.snapshot().allSatisfy { $0.state == .paused })
+        #expect(phone.offsets.count == 2)           // pausing started nothing new
+        q = nil
+        phone.stall = false
+        let again = try await queue(phone, database: db)
+        #expect(await again.snapshot().map(\.state) == Array(repeating: .paused, count: 5))
+        await again.resumeAll()
+        for id in ids { #expect(await again.wait(id)?.state == .done) }
+    }
+
     @Test func progressAfterACrashComesFromThePartialFile() async throws {
         let phone = FakePhone(content), dir = tempDir(), db = dir.appendingPathComponent("q.sqlite")
         phone.stall = true
