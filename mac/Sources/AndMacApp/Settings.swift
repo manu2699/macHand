@@ -1,0 +1,133 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+/// The user's choices, read where each behaviour lives. `register()` runs once, before the first read.
+enum Prefs {
+    static let view = "view"
+    static let showHidden = "showHidden"
+    static let dragMoves = "dragMoves"
+    static let deleteKeyTrashes = "deleteKeyTrashes"
+    static let askBeforeDeleting = "askBeforeDeleting"
+    static let saveFolder = "saveFolder"
+    static let askWhereToSave = "askWhereToSave"
+    static let tab = "settingsTab"
+
+    private static var store: UserDefaults { .standard }
+
+    static var downloads: String {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory()
+    }
+
+    static func register() {
+        store.register(defaults: [showHidden: false, dragMoves: true, deleteKeyTrashes: true,
+                                  askBeforeDeleting: true, askWhereToSave: true, saveFolder: downloads])
+    }
+
+    static var movesOnDrag: Bool { store.bool(forKey: dragMoves) }
+    static var bareDeleteKeyTrashes: Bool { store.bool(forKey: deleteKeyTrashes) }
+    static var asksBeforeDeleting: Bool { store.bool(forKey: askBeforeDeleting) }
+    static var asksWhereToSave: Bool { store.bool(forKey: askWhereToSave) }
+    static var saveDirectory: URL { URL(fileURLWithPath: store.string(forKey: saveFolder) ?? downloads) }
+}
+
+/// ⌘, — three short panes.
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @AppStorage(Prefs.tab) private var tab = "general"
+
+    var body: some View {
+        TabView(selection: $tab) {
+            GeneralSettings(model: model).tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            TransferSettings().tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }.tag("transfers")
+            DeleteSettings().tabItem { Label("Delete", systemImage: "trash") }.tag("delete")
+        }
+        .frame(width: Metric.settingsWidth)
+    }
+}
+
+private struct GeneralSettings: View {
+    @ObservedObject var model: AppModel
+    @AppStorage(Prefs.view) private var view = AppModel.ViewMode.icons.rawValue
+
+    var body: some View {
+        Form {
+            Picker("Default view:", selection: $view) {
+                Text("Icons").tag(AppModel.ViewMode.icons.rawValue)
+                Text("List").tag(AppModel.ViewMode.list.rawValue)
+                Text("Gallery").tag(AppModel.ViewMode.gallery.rawValue)
+            }
+            .fixedSize()
+            .onChange(of: view) { _, new in if let mode = AppModel.ViewMode(rawValue: new) { model.viewMode = mode } }
+            Toggle("Show hidden files", isOn: $model.showHidden)
+            SettingsNote("Names that begin with a dot. Same as ⇧⌘. in the window.")
+        }
+        .padding(Space.xl)
+    }
+}
+
+private struct TransferSettings: View {
+    @AppStorage(Prefs.saveFolder) private var folder = Prefs.downloads
+    @AppStorage(Prefs.askWhereToSave) private var ask = true
+    @AppStorage(Prefs.dragMoves) private var moves = true
+
+    var body: some View {
+        Form {
+            LabeledContent("Save to:") {
+                HStack(spacing: Space.s) {
+                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                        .resizable().frame(width: Metric.listIcon, height: Metric.listIcon).accessibilityHidden(true)
+                    Text(FileManager.default.displayName(atPath: folder))
+                        .lineLimit(1).truncationMode(.middle).help(folder)
+                    Button("Choose…") { choose() }.formButton()
+                }
+            }
+            Toggle("Ask where to save each time", isOn: $ask)
+            Picker("Dragging to Finder:", selection: $moves) {
+                Text("Moves the files").tag(true)
+                Text("Copies the files").tag(false)
+            }
+            .pickerStyle(.radioGroup)
+            SettingsNote((moves ? "Hold ⌥ while dropping to copy instead. " : "Hold ⌘ while dropping to move instead. ")
+                         + "Moved originals go to the phone’s Trash only after the copy is verified.")
+        }
+        .padding(Space.xl)
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: folder)
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url { folder = url.path }
+    }
+}
+
+private struct DeleteSettings: View {
+    @AppStorage(Prefs.deleteKeyTrashes) private var bareKey = true
+    @AppStorage(Prefs.askBeforeDeleting) private var ask = true
+
+    var body: some View {
+        Form {
+            Toggle("⌫ alone moves files to Trash", isOn: $bareKey)
+            SettingsNote("When off, press ⌘⌫, as in Finder.")
+            Toggle("Ask before deleting permanently", isOn: $ask)
+            SettingsNote("Emptying the Trash always asks.")
+        }
+        .padding(Space.xl)
+    }
+}
+
+/// The small grey line under a setting.
+private struct SettingsNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: Metric.settingsNote, alignment: .leading)
+    }
+}

@@ -20,7 +20,7 @@ struct ThumbGrid: NSViewRepresentable {
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
         grid.delegate = context.coordinator
-        grid.setDraggingSourceOperationMask([.move, .copy], forLocal: false)
+        grid.setDraggingSourceOperationMask([.move, .copy, .generic], forLocal: false)
         grid.registerForDraggedTypes([.fileURL])       // files dropped from Finder are uploaded
         let open = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleClicked(_:)))
         open.numberOfClicksRequired = 2
@@ -36,7 +36,7 @@ struct ThumbGrid: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.rowDoubleClicked)
-        table.setDraggingSourceOperationMask([.move, .copy], forLocal: false)
+        table.setDraggingSourceOperationMask([.move, .copy, .generic], forLocal: false)
         table.registerForDraggedTypes([.fileURL])
         let tableScroll = NSScrollView()
         tableScroll.documentView = table

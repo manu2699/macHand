@@ -6,6 +6,7 @@ struct AndMacApp: App {
     @StateObject private var model = AppModel()
 
     init() {
+        Prefs.register()
         // Running as a bare SwiftPM executable (no app bundle): become a regular foreground app.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -20,6 +21,7 @@ struct AndMacApp: App {
         }
         .defaultSize(width: 1100, height: 720)
         .commands { Menus(model: model) }
+        Settings { SettingsView(model: model) }
     }
 }
 

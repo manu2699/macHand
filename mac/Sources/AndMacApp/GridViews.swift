@@ -14,7 +14,7 @@ enum FileKey {
         case 36, 76: self = .open
         case 51, 117:                                // ⌫ and ⌦
             switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
-            case [], .command: self = .trash
+            case [] where Prefs.bareDeleteKeyTrashes, .command: self = .trash
             case .shift: self = .deleteForGood
             default: return nil                      // ⌥⌘⌫ and ⇧⌘⌫ belong to the menu
             }

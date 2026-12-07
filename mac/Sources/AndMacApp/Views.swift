@@ -122,31 +122,26 @@ private struct Sidebar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        List(selection: Binding<AppModel.Location?>(
-            get: { model.location },
-            set: { if let target = $0, target != model.location { model.go(target) } }
-        )) {
-            if !model.favorites.isEmpty {
-                Section("Favorites") {
-                    ForEach(model.favorites) { f in
-                        Label(f.name, systemImage: f.symbol).tag(AppModel.Location.folder(f.path))
-                    }
-                }
-            }
-            Section("Locations") {
-                ForEach(model.volumes, id: \.rootPath) { v in
-                    Label(model.name(of: v.rootPath), systemImage: Symbol.volume(v))
-                        .tag(AppModel.Location.folder(v.rootPath))
-                        .help(v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
-                }
-                Label("Trash", systemImage: "trash").tag(AppModel.Location.trash)
-            }
+        SourceList(groups: groups, selection: model.location) { target in
+            // After the table has finished with the click: opening a folder updates this list again.
+            DispatchQueue.main.async { if target != model.location { model.go(target) } }
         }
-        .listStyle(.sidebar)
+    }
+
+    private var groups: [SourceList.Group] {
+        let favorites = model.favorites.map {
+            SourceList.Row(title: $0.name, symbol: $0.symbol, location: .folder($0.path))
+        }
+        var places = model.volumes.map { v in
+            SourceList.Row(title: model.name(of: v.rootPath), symbol: Symbol.volume(v), location: .folder(v.rootPath),
+                           help: v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
+        }
+        places.append(.init(title: "Trash", symbol: "trash", location: .trash))
+        return (favorites.isEmpty ? [] : [.init(title: "Favorites", rows: favorites)])
+            + [.init(title: "Locations", rows: places)]
     }
 }
 
-/// One symbol per thing, wherever it appears (sidebar, path bar, states).
 enum Symbol {
     static let phone = "iphone.gen3"
     static let folder = "folder"

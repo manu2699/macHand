@@ -268,3 +268,22 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         await q.cancel(id)
     }
 }
+
+@Suite struct DragOutTests {
+    @Test func moveByDefaultAndOptionCopies() {
+        #expect(DragOut.moves(byDefault: true, option: false, command: false))
+        #expect(!DragOut.moves(byDefault: true, option: true, command: false))
+        #expect(DragOut.moves(byDefault: true, option: false, command: true))
+    }
+
+    @Test func copyByDefaultAndCommandMoves() {
+        #expect(!DragOut.moves(byDefault: false, option: false, command: false))
+        #expect(DragOut.moves(byDefault: false, option: false, command: true))
+        #expect(!DragOut.moves(byDefault: false, option: true, command: false))
+    }
+
+    @Test func optionWinsOverCommand() {
+        #expect(!DragOut.moves(byDefault: true, option: true, command: true))
+        #expect(!DragOut.moves(byDefault: false, option: true, command: true))
+    }
+}

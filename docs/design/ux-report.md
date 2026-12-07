@@ -106,6 +106,50 @@ accessibility settings (`contrast-grid.png`, `contrast-preview.png`).
   judged from still shots.
 - Scrolling benchmark (`ANDMAC_BENCH`) matches the baseline; no frame over 50 ms.
 
+## Settings (⌘,)
+
+Three panes, in `Settings.swift`. Choices are kept in user defaults and read where each behaviour lives.
+
+| Pane | Setting | Default | Key |
+|---|---|---|---|
+| General | Default view: Icons, List, Gallery (switching in the window does not change it) | what the app last used, else Icons | `view` |
+| General | Show hidden files (same switch as ⇧⌘.) | off | `showHidden` |
+| Transfers | Save to folder, with Choose… | Downloads | `saveFolder` |
+| Transfers | Ask where to save each time (off: Save to Mac goes straight to the folder) | on | `askWhereToSave` |
+| Transfers | Dragging to Finder moves or copies; ⌥ copies, ⌘ moves | move | `dragMoves` |
+| Delete | ⌫ alone moves to Trash (off: ⌘⌫ only, as in Finder) | on | `deleteKeyTrashes` |
+| Delete | Ask before deleting permanently (Empty Trash always asks) | on | `askBeforeDeleting` |
+
+There is one thumbnail size, so there is no size setting. macOS titles the window after the open pane.
+
+| General | Transfers | Delete |
+|---|---|---|
+| <img src="screenshots/settings/general-light.png" width="260"> | <img src="screenshots/settings/transfers-light.png" width="260"> | <img src="screenshots/settings/delete-light.png" width="260"> |
+| <img src="screenshots/settings/general-dark.png" width="260"> | <img src="screenshots/settings/transfers-dark.png" width="260"> | <img src="screenshots/settings/delete-dark.png" width="260"> |
+
+Checked against the dev server with throwaway files: default view and hidden files at launch; ⌫ off keeps the
+file and ⌘⌫ trashes it; asking off, ⇧⌫ deletes without a dialog; Empty Trash still asks, and Esc or Return
+keeps the files. The move/copy rule has unit tests both ways (`DragOutTests`). Not tried: a real drag to
+Finder with ⌥ or ⌘ held, and Choose… (it opens a real folder panel).
+
+## Sidebar
+
+The sidebar is now an AppKit source list (`Sidebar.swift`) instead of a SwiftUI list, which ignored changes to
+its icons. Measured against a Finder window at the medium setting: symbols about 19 pt wide, all accent
+coloured (grey in an inactive window), 32 pt rows. The phone symbol is monochrome like the rest.
+
+Before (small, medium, large, medium dark):
+
+<img src="screenshots/sidebar/before.png" width="760">
+
+After:
+
+<img src="screenshots/sidebar/after.png" width="760">
+
+Inactive window: `screenshots/sidebar/after-inactive.png`. Sizes were set for the app's process only
+(`-NSTableViewDefaultSizeMode 1|2|3`). Only medium was compared with Finder (the Mac's own setting); small and
+large keep the same proportion. The Finder crop itself is not in the repository, since it shows your desktop.
+
 ## Remaining issues
 
 Not built:
@@ -121,7 +165,6 @@ scanner, progress and speed of a long transfer, the "Loading…" state, the USB 
 
 Elsewhere:
 
-- The Android app is still labelled "and-mac" on the phone (out of scope here).
 - Some error strings from `AndMacCore` are still lowercase and technical.
 - The HEIC grid thumbnail is a generic icon with the dev server; check on a real phone.
 
@@ -133,7 +176,8 @@ With `ANDMAC_DRIVE=1` the app reads one command per line from standard input.
   `menus`, `responder`.
 - App: `pair CODE`, `open PATH`, `mode icons|list|gallery`, `sort Name|Date Modified|Size|Kind`, `search TEXT`, `select A|B`, `menu`,
   `trashview`, `trashselect [NAME]`, `trash`, `transfers`, `upload PATH|PATH`, `save`, `forget`,
-  `filter NAME`, `info`, `share`, `find`, `notice TEXT`, `error TEXT`, `disconnect`, `lose`.
+  `filter NAME`, `info`, `share`, `find`, `notice TEXT`, `error TEXT`, `disconnect`, `lose`, `emptytrash`,
+  `sidebar TITLE`.
 
 Set `ANDMAC_STATE_DIR`, `ANDMAC_CACHE_DIR` and `ANDMAC_COPY_TO` to temporary folders so a run does not touch
 real pairing data and never opens a save panel.

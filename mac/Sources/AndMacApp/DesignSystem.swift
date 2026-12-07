@@ -42,6 +42,19 @@ enum Metric {
     static let previewIcon: CGFloat = 128
     /// Widest a column of explanatory text may get.
     static let textColumn: CGFloat = 400
+    static let settingsWidth: CGFloat = 480
+    static let settingsNote: CGFloat = 280
+
+    /// Symbol point size and row height of the sidebar, as measured in Finder at the medium setting; small and
+    /// large keep the same proportion.
+    static func sidebar(_ size: NSTableView.RowSizeStyle) -> (symbol: CGFloat, row: CGFloat) {
+        switch size {
+        case .small: return (13, 28)
+        case .large: return (17, 36)
+        default: return (15, 32)
+        }
+    }
+
 }
 
 /// AppKit side of the type scale; SwiftUI uses the matching text styles directly.
@@ -82,6 +95,8 @@ enum Tint {
 extension View {
     func primaryButton() -> some View { buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction) }
     func secondaryButton() -> some View { buttonStyle(.bordered).controlSize(.large) }
+    /// Secondary at the system's own size, beside the controls of a form.
+    func formButton() -> some View { buttonStyle(.bordered) }
     /// Compact secondary, for bars and popovers.
     func smallButton() -> some View { buttonStyle(.bordered).controlSize(.small) }
     func destructiveButton() -> some View { buttonStyle(.bordered).controlSize(.large).foregroundStyle(Tint.error) }

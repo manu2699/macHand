@@ -55,11 +55,12 @@ final class AppModel: ObservableObject {
     @Published var trashSelection = Set<String>()
     @Published private(set) var stayDisconnected = false
     @Published var search = "" { didSet { if search != oldValue { present() } } }
-    @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "view") ?? "") ?? .icons {
-        didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "view") }
-    }
+    /// Starts as the default view from Settings; switching in the window does not change the default.
+    @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: Prefs.view) ?? "") ?? .icons
     /// Names starting with a dot are hidden, as in Finder.
-    @Published var showHidden = false { didSet { present() } }
+    @Published var showHidden = UserDefaults.standard.bool(forKey: Prefs.showHidden) {
+        didSet { UserDefaults.standard.set(showHidden, forKey: Prefs.showHidden); present() }
+    }
     /// Newest first by default: on a phone the thing wanted is usually the last one made.
     @Published var sort = Sort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .modified
     @Published var ascending = UserDefaults.standard.bool(forKey: "ascending")
@@ -185,6 +186,7 @@ final class AppModel: ObservableObject {
         case "select": selectNamed(argument.split(separator: "|").map(String.init))
         case "menu": popUpMenu()
         case "trashview": openTrash()
+        case "emptytrash": emptyTrash()
         case "trashselect": trashSelection = Set(trashed.filter { argument.isEmpty || $0.name == argument }.map(\.trashID))
         case "trash": moveToTrash(selection())
         case "transfers": showingTransfers.toggle()
@@ -638,7 +640,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Permanent, so it always asks first (CLAUDE.md: safe by default). Only ids the user has seen listed.
+    /// Permanent, so it asks first unless that is turned off in Settings. Only ids the user has seen listed.
     func deleteForGood(_ trashIds: [String], emptying: Bool = false) {
         let chosen = trashed.filter { trashIds.contains($0.trashID) }
         guard let conn, !chosen.isEmpty else { return }
@@ -648,8 +650,10 @@ final class AppModel: ObservableObject {
         if chosen.contains(where: { $0.trashID.hasPrefix("s:") }) {
             text += " This can include photos, videos and audio deleted by other apps on the phone."
         }
-        guard confirmPermanent(emptying ? "Empty the phone’s Trash?" : "Delete \(Format.count(chosen.count, "file")) permanently?",
-                               text, button: emptying ? "Empty Trash" : "Delete") else { return }
+        // Emptying the Trash asks whatever the setting says.
+        guard !(emptying || Prefs.asksBeforeDeleting)
+                || confirmPermanent(emptying ? "Empty the phone’s Trash?" : "Delete \(Format.count(chosen.count, "file")) permanently?",
+                                    text, button: emptying ? "Empty Trash" : "Delete") else { return }
         Task {
             do {
                 let results = try await conn.client.deleteFromTrash(chosen.map(\.trashID))
@@ -682,8 +686,10 @@ final class AppModel: ObservableObject {
         guard let conn, !files.isEmpty else { return .kept }
         let size = Format.bytes(files.reduce(0) { $0 + $1.size })
         let what = files.count == 1 ? "“\(files[0].name)”" : Format.count(files.count, "file")
-        guard confirmPermanent("Delete \(what) permanently?",
-                               "\(Format.count(files.count, "file")), \(size). You can’t undo this.", button: "Delete") else { return .kept }
+        guard !Prefs.asksBeforeDeleting
+                || confirmPermanent("Delete \(what) permanently?",
+                                    "\(Format.count(files.count, "file")), \(size). You can’t undo this.", button: "Delete")
+        else { return .kept }
         let trashIds = await trash(files)
         guard !trashIds.isEmpty else { return .kept }
         undoable = []

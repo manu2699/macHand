@@ -40,7 +40,7 @@ final class PreviewOverlay: NSVisualEffectView {
     var current: FileEntry? { isOpen && items.indices.contains(index) ? items[index] : nil }
     private let shareButton = Controls.icon("square.and.arrow.up", "Share")
     private let saveButton = Controls.icon("square.and.arrow.down", "Save to Mac (⌘S)")
-    private let deleteButton = Controls.icon("trash", "Move to Trash (⌫)")
+    private let deleteButton = Controls.icon("trash", "Move to Trash")
     private let note = NSTextField(labelWithString: "")
     private let undoButton = Controls.secondary("Undo")
     private var sharing: Task<Void, Never>?
@@ -199,6 +199,7 @@ final class PreviewOverlay: NSVisualEffectView {
     /// what just happened along the bottom.
     override func layout() {
         super.layout()
+        deleteButton.toolTip = Prefs.bareDeleteKeyTrashes ? "Move to Trash (⌫)" : "Move to Trash (⌘⌫)"
         let button: CGFloat = 32
         let top = (Self.header - button) / 2
         closer.frame = NSRect(x: Space.m, y: top, width: button, height: button)

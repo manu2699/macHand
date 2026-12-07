@@ -61,9 +61,22 @@ enum DevDriver {
                 }
             }
             fflush(stdout)
+        case "sidebar": clickSidebar(argument)
         case "key": press(argument)
         case "activate": NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
         default: model.drive(command, argument)
+        }
+    }
+
+    /// Selects the sidebar row with this title, as a click would.
+    private static func clickSidebar(_ title: String) {
+        func find(_ view: NSView) -> NSOutlineView? {
+            view as? NSOutlineView ?? view.subviews.lazy.compactMap(find).first
+        }
+        guard let content = window?.contentView, let list = find(content) else { return NSLog("drive: no sidebar") }
+        for row in 0..<list.numberOfRows {
+            let cell = list.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView
+            if cell?.textField?.stringValue == title { return list.selectRowIndexes([row], byExtendingSelection: false) }
         }
     }
 

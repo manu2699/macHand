@@ -3,8 +3,8 @@ import AppKit
 import UniformTypeIdentifiers
 import AndMacCore
 
-/// One drag out of the window, however many files. Like Finder between disks, but the other way round: it moves
-/// unless Option is held when the files are dropped.
+/// One drag out of the window, however many files. Whether it moves or copies is decided when it is dropped,
+/// by the setting and the keys held (`DragOut`).
 @MainActor
 final class DragBatch {
     private var move: Bool?
@@ -39,7 +39,9 @@ final class DragPromiser: NSObject, NSFilePromiseProviderDelegate {
 
     /// The drag is over. A drag that was dropped nowhere moves nothing.
     @MainActor func ended(_ operation: NSDragOperation) {
-        batch?.decide(move: operation != [] && !operation.contains(.delete) && !NSEvent.modifierFlags.contains(.option))
+        let keys = NSEvent.modifierFlags
+        batch?.decide(move: operation != [] && !operation.contains(.delete)
+            && DragOut.moves(byDefault: Prefs.movesOnDrag, option: keys.contains(.option), command: keys.contains(.command)))
         batch = nil
     }
 
@@ -74,7 +76,10 @@ enum CopyPanel {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        let usual = Prefs.saveDirectory
+        // A folder that has since been moved or unplugged is asked about again.
+        if !Prefs.asksWhereToSave, (try? usual.checkResourceIsReachable()) == true { return usual }
+        panel.directoryURL = usual
         panel.message = "Choose where to save on this Mac"
         panel.prompt = "Save Here"
         return panel.runModal() == .OK ? panel.url : nil
