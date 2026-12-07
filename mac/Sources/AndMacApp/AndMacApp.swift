@@ -68,11 +68,11 @@ private struct Menus: Commands {
             Group {
                 Toggle("as Icons", isOn: mode(.icons)).keyboardShortcut("1")
                 Toggle("as List", isOn: mode(.list)).keyboardShortcut("2")
+                Toggle("as Timeline", isOn: mode(.timeline)).keyboardShortcut("3")
                 Toggle("as Gallery", isOn: mode(.gallery)).keyboardShortcut("4")
             }.disabled(!connected || inTrash)
             Divider()
-            SortMenu(model: model).disabled(!connected || inTrash)
-            FilterMenu(model: model).disabled(!connected || inTrash)
+            ArrangeMenus(model: model).disabled(!connected || inTrash)
             Toggle("Show Hidden Files", isOn: $model.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
             Button("Refresh") { model.refresh() }.keyboardShortcut("r").disabled(!connected)
             Divider()

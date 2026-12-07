@@ -112,6 +112,7 @@ final class FileTable: NSTableView {
         usesAlternatingRowBackgroundColors = true
         allowsMultipleSelection = true
         allowsColumnReordering = false
+        floatsGroupRows = true
         columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         // Name takes what the others leave, and never less than a readable file name.
         for (key, width, least) in [(AppModel.Sort.name, 240.0, 200.0), (.modified, 168, 128), (.size, 72, 56), (.kind, 112, 80)] {
@@ -182,6 +183,14 @@ final class FileTable: NSTableView {
         let rows = rows(in: visibleRect)
         guard !columns.isEmpty, rows.length > 0 else { return }
         reloadData(forRowIndexes: IndexSet(integersIn: rows.location ..< rows.location + rows.length), columnIndexes: columns)
+    }
+
+    /// The heading row of a group.
+    func heading(_ title: String, count: Int) -> NSView {
+        let view = makeView(withIdentifier: GroupHeader.reuseId, owner: nil) as? GroupHeader ?? GroupHeader(frame: .zero)
+        view.identifier = GroupHeader.reuseId
+        view.show(title, count: count)
+        return view
     }
 
     func showsPlace(_ on: Bool) {

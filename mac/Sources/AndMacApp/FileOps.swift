@@ -38,6 +38,7 @@ extension AppModel {
     /// ⇧⌘N, as in Finder: the folder appears at once with its name ready to be typed over.
     func newFolder() {
         search = ""                      // the new folder goes into, and shows in, the folder
+        if viewMode == .timeline { viewMode = .icons }
         guard let client = conn?.client, canChangeFiles else { return }
         let folder = path
         let name = Names.free("untitled folder", taken: all.map(\.name))

@@ -15,6 +15,8 @@ struct ThumbGrid: NSViewRepresentable {
         let grid = GridView()
         grid.collectionViewLayout = ThumbGrid.iconLayout()
         grid.register(ThumbItem.self, forItemWithIdentifier: ThumbItem.reuseId)
+        grid.register(GroupHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
+                      withIdentifier: GroupHeader.reuseId)
         grid.dataSource = context.coordinator
         grid.prefetchDataSource = context.coordinator
         grid.isSelectable = true
@@ -57,6 +59,15 @@ struct ThumbGrid: NSViewRepresentable {
         layout.minimumInteritemSpacing = Space.m
         layout.minimumLineSpacing = Space.m
         layout.sectionInset = NSEdgeInsets(top: Space.l, left: Space.l, bottom: Space.l, right: Space.l)
+        return layout
+    }
+
+    static func timelineLayout() -> NSCollectionViewFlowLayout {
+        let layout = NSCollectionViewFlowLayout()
+        layout.itemSize = Metric.timelineCell
+        layout.minimumInteritemSpacing = Space.xxs
+        layout.minimumLineSpacing = Space.xxs
+        layout.sectionInset = NSEdgeInsets(top: Space.xxs, left: Space.m, bottom: Space.m, right: Space.m)
         return layout
     }
 
@@ -124,9 +135,9 @@ struct ThumbGrid: NSViewRepresentable {
             self.grid = grid; self.scroll = scroll
             self.table = table; self.tableScroll = tableScroll
             grid.onKey = { [weak self] key in self?.handle(key) ?? false }
-            grid.menuForItem = { [weak self] index in self?.menu(at: index?.item) }
+            grid.menuForItem = { [weak self] hit in self?.menu(at: hit.flatMap { self?.index($0) }) }
             table.onKey = { [weak self] key in self?.handle(key) ?? false }
-            table.menuForRow = { [weak self] row in self?.menu(at: row) }
+            table.menuForRow = { [weak self] row in self?.menu(at: row.flatMap { self?.item(row: $0) }) }
             model.selection = { [weak self] in self?.selected ?? [] }
             model.quickLook = { [weak self] in if let e = self?.firstSelected, e.kind != .directory { self?.preview(e) } }
             model.openSelection = { [weak self] in if let e = self?.firstSelected { self?.activate(e) } }
@@ -177,10 +188,11 @@ struct ThumbGrid: NSViewRepresentable {
             let keep = Set(selected.map(\.id))
             let previous = mode
             mode = new
-            if new == .gallery || previous == .gallery {
-                grid.collectionViewLayout = new == .gallery ? ThumbGrid.filmLayout() : ThumbGrid.iconLayout()
+            if previous == nil || new != .list {
+                laidOut = nil
+                layOut()
             }
-            scroll.hasVerticalScroller = new == .icons
+            scroll.hasVerticalScroller = new == .icons || new == .timeline
             scroll.hasHorizontalScroller = new == .gallery
             scroll.isHidden = new == .list
             tableScroll?.isHidden = new != .list
@@ -192,6 +204,95 @@ struct ThumbGrid: NSViewRepresentable {
             // The new view takes the keyboard, so arrows and Space work at once.
             if previous != nil { DispatchQueue.main.async { [weak self] in self?.focus() } }
         }
+
+        // MARK: Groups
+        // `items` stays one flat list; the groups are ranges of it, and these translate.
+
+        private var sections: [Range<Int>] = []
+        private var titles: [String] = []
+        private var laidOut: (mode: AppModel.ViewMode, grouped: Bool)?
+
+        private func takeGroups() {
+            var start = 0
+            sections = model.groups.map { g in
+                defer { start += g.items.count }
+                return start ..< start + g.items.count
+            }
+            titles = model.groups.map(\.title)
+        }
+
+        /// The grid's layout for the view and whether it has headers.
+        private func layOut() {
+            guard let grid, let mode, mode != .list else { return }
+            let wanted = (mode: mode, grouped: !sections.isEmpty)
+            if let laidOut, laidOut == wanted { return }
+            laidOut = wanted
+            let layout = mode == .gallery ? ThumbGrid.filmLayout() : mode == .timeline ? ThumbGrid.timelineLayout() : ThumbGrid.iconLayout()
+            if wanted.grouped {
+                layout.headerReferenceSize = NSSize(width: 100, height: Metric.groupHeader)
+                layout.sectionHeadersPinToVisibleBounds = true
+            }
+            grid.collectionViewLayout = layout
+        }
+
+        private func section(of index: Int) -> Int {
+            var low = 0, high = sections.count - 1
+            while low < high {
+                let middle = (low + high) / 2
+                if sections[middle].upperBound <= index { low = middle + 1 } else { high = middle }
+            }
+            return max(low, 0)
+        }
+
+        private func path(_ index: Int) -> IndexPath {
+            guard !sections.isEmpty else { return IndexPath(item: index, section: 0) }
+            let s = section(of: index)
+            return IndexPath(item: index - sections[s].lowerBound, section: s)
+        }
+
+        private func index(_ path: IndexPath) -> Int {
+            sections.isEmpty ? path.item : path.section < sections.count ? sections[path.section].lowerBound + path.item : items.count
+        }
+
+        /// In the list a group adds a heading row before its items.
+        private func row(_ index: Int) -> Int { sections.isEmpty ? index : index + section(of: index) + 1 }
+
+        /// The group whose heading is at or above this row.
+        private func section(row: Int) -> Int {
+            var low = 0, high = sections.count - 1
+            while low < high {
+                let middle = (low + high + 1) / 2
+                if sections[middle].lowerBound + middle <= row { low = middle } else { high = middle - 1 }
+            }
+            return max(low, 0)
+        }
+
+        /// The item in a row; nil for a heading.
+        private func item(row: Int) -> Int? {
+            guard row >= 0, row < items.count + sections.count else { return nil }
+            if sections.isEmpty { return row }
+            return heading(row: row) == nil ? row - section(row: row) - 1 : nil
+        }
+
+        private func heading(row: Int) -> Int? {
+            guard !sections.isEmpty else { return nil }
+            let s = section(row: row)
+            return sections[s].lowerBound + s == row ? s : nil
+        }
+
+        func numberOfSections(in collectionView: NSCollectionView) -> Int { max(sections.count, 1) }
+
+        func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind,
+                            at indexPath: IndexPath) -> NSView {
+            let view = collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: GroupHeader.reuseId, for: indexPath)
+            if indexPath.section < sections.count {
+                (view as? GroupHeader)?.show(titles[indexPath.section], count: sections[indexPath.section].count)
+            }
+            return view
+        }
+
+        func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { heading(row: row) != nil }
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { item(row: row) != nil }
 
         private var isCovered = false
 
@@ -226,7 +327,7 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? {
-            row < items.count && column?.identifier.rawValue == AppModel.Sort.name.rawValue ? items[row].name : nil
+            column?.identifier.rawValue == AppModel.Sort.name.rawValue ? item(row: row).map { items[$0].name } : nil
         }
 
         private func refreshMarks() {
@@ -245,10 +346,10 @@ struct ThumbGrid: NSViewRepresentable {
         private func select(_ ids: Set<String>) {
             let indices = items.indices.filter { ids.contains(items[$0].id) }
             if mode == .list {
-                table?.selectRowIndexes(IndexSet(indices), byExtendingSelection: false)
+                table?.selectRowIndexes(IndexSet(indices.map(row)), byExtendingSelection: false)
             } else {
                 grid?.deselectAll(nil)
-                grid?.selectionIndexPaths = Set(indices.map { IndexPath(item: $0, section: 0) })
+                grid?.selectionIndexPaths = Set(indices.map(path))
             }
             selectionChanged()
         }
@@ -263,6 +364,8 @@ struct ThumbGrid: NSViewRepresentable {
             if newFolder { overlay.close(); container?.gallery.show(nil, context: nil, placeholder: nil); editor?.finish(keeping: false) }
             let keep = newFolder ? [] : Set(selected.map(\.id))   // later pages, sort and search keep the selection
             items = model.entries
+            takeGroups()
+            layOut()
             prefetched = []
             reload()
             if newFolder {
@@ -307,11 +410,13 @@ struct ThumbGrid: NSViewRepresentable {
 
         // MARK: List view
 
-        func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+        func numberOfRows(in tableView: NSTableView) -> Int { items.count + sections.count }
 
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-            guard let column, row < items.count, let table = tableView as? FileTable else { return nil }
-            let e = items[row]
+            guard let table = tableView as? FileTable else { return nil }
+            if let s = heading(row: row) { return table.heading(titles[s], count: sections[s].count) }
+            guard let column, let i = item(row: row) else { return nil }
+            let e = items[i]
             return table.cell(column.identifier, for: e, image: model.image(for: e.id))
         }
 
@@ -323,13 +428,13 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            row < items.count ? dragged(items[row]) : nil
+            item(row: row).flatMap { dragged(items[$0]) }
         }
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
                        forRowIndexes rowIndexes: IndexSet) {
             table?.cancelSlowClick()
-            model.dragging = rowIndexes.filter { $0 < items.count }.map { items[$0] }
+            model.dragging = rowIndexes.compactMap { item(row: $0) }.map { items[$0] }
         }
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
@@ -338,7 +443,7 @@ struct ThumbGrid: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation: NSTableView.DropOperation) -> NSDragOperation {
             let local = info.draggingSource as? NSTableView === tableView
-            if proposedDropOperation == .on, row >= 0, row < items.count, folder(at: row, local: local) != nil {
+            if proposedDropOperation == .on, let i = item(row: row), folder(at: i, local: local) != nil {
                 container?.ring.isHidden = true
                 tableView.setDropRow(row, dropOperation: .on)
                 return local ? .move : .copy
@@ -352,22 +457,24 @@ struct ThumbGrid: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                        dropOperation: NSTableView.DropOperation) -> Bool {
             let local = info.draggingSource as? NSTableView === tableView
-            return accept(info, onto: row >= 0 && row < items.count ? folder(at: row, local: local) : nil, local: local)
+            return accept(info, onto: item(row: row).flatMap { folder(at: $0, local: local) }, local: local)
         }
 
         @objc func rowDoubleClicked() {
-            guard let row = table?.clickedRow, row >= 0, row < items.count else { return }
-            activate(items[row])
+            guard let i = table.flatMap({ item(row: $0.clickedRow) }) else { return }
+            activate(items[i])
         }
 
         // MARK: Data source
 
-        func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
+        func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+            sections.isEmpty ? items.count : section < sections.count ? sections[section].count : 0
+        }
 
         func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
             let item = collectionView.makeItem(withIdentifier: ThumbItem.reuseId, for: indexPath) as! ThumbItem
-            guard indexPath.item < items.count else { return item }
-            let e = items[indexPath.item]
+            guard index(indexPath) < items.count else { return item }
+            let e = items[index(indexPath)]
             item.show(e, image: model.image(for: e.id), failed: model.thumbFailed(e.id), onMac: model.isOnMac(e))
             return item
         }
@@ -375,11 +482,11 @@ struct ThumbGrid: NSViewRepresentable {
         // MARK: Prefetch and viewport
 
         func collectionView(_ collectionView: NSCollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-            prefetched.formUnion(indexPaths.map(\.item)); scheduleViewport()
+            prefetched.formUnion(indexPaths.map(index)); scheduleViewport()
         }
 
         func collectionView(_ collectionView: NSCollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-            prefetched.subtract(indexPaths.map(\.item)); scheduleViewport()
+            prefetched.subtract(indexPaths.map(index)); scheduleViewport()
         }
 
         @objc private func boundsChanged() {
@@ -401,9 +508,9 @@ struct ThumbGrid: NSViewRepresentable {
             let showing: [Int]
             if mode == .list, let table {
                 let rows = table.rows(in: table.visibleRect)
-                showing = Array(rows.location ..< rows.location + rows.length)
+                showing = (rows.location ..< rows.location + rows.length).compactMap { item(row: $0) }
             } else {
-                showing = grid.indexPathsForVisibleItems().map(\.item)
+                showing = grid.indexPathsForVisibleItems().map(index)
             }
             let visible = showing.filter { $0 < items.count }.sorted()
             guard let first = visible.first, let last = visible.last else { return }
@@ -427,8 +534,8 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         @objc func doubleClicked(_ g: NSClickGestureRecognizer) {
-            guard let grid, let path = grid.indexPathForItem(at: g.location(in: grid)), path.item < items.count else { return }
-            activate(items[path.item])
+            guard let grid, let hit = grid.indexPathForItem(at: g.location(in: grid)), index(hit) < items.count else { return }
+            activate(items[index(hit)])
         }
 
         /// Double-click, Return, ⌘O: into a folder, or the file (with the rest of the selection) in its app.
@@ -446,8 +553,8 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         private var selectedIndices: [Int] {
-            let all = mode == .list ? Array(table?.selectedRowIndexes ?? [])
-                                    : grid?.selectionIndexPaths.map(\.item) ?? []
+            let all = mode == .list ? (table?.selectedRowIndexes ?? []).compactMap { item(row: $0) }
+                                    : grid?.selectionIndexPaths.map(index) ?? []
             return all.filter { $0 < items.count }.sorted()
         }
 
@@ -456,13 +563,13 @@ struct ThumbGrid: NSViewRepresentable {
         // MARK: Drag out and context menu
 
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-            indexPath.item < items.count ? dragged(items[indexPath.item]) : nil
+            index(indexPath) < items.count ? dragged(items[index(indexPath)]) : nil
         }
 
         func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
                             willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
             (grid as? GridView)?.cancelSlowClick()
-            model.dragging = indexPaths.map(\.item).sorted().filter { $0 < items.count }.map { items[$0] }
+            model.dragging = indexPaths.map(index).sorted().filter { $0 < items.count }.map { items[$0] }
         }
 
         func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
@@ -491,7 +598,7 @@ struct ThumbGrid: NSViewRepresentable {
                             dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
             let local = draggingInfo.draggingSource as? NSCollectionView === collectionView
             let point = collectionView.convert(draggingInfo.draggingLocation, from: nil)
-            if let hit = collectionView.indexPathForItem(at: point), hit.item < items.count, folder(at: hit.item, local: local) != nil {
+            if let hit = collectionView.indexPathForItem(at: point), index(hit) < items.count, folder(at: index(hit), local: local) != nil {
                 container?.ring.isHidden = true
                 proposedDropIndexPath.pointee = hit as NSIndexPath
                 proposedDropOperation.pointee = .on
@@ -505,7 +612,8 @@ struct ThumbGrid: NSViewRepresentable {
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                             indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
             let local = draggingInfo.draggingSource as? NSCollectionView === collectionView
-            let target = dropOperation == .on && indexPath.item < items.count ? folder(at: indexPath.item, local: local) : nil
+            let at = index(indexPath)
+            let target = dropOperation == .on && at < items.count ? folder(at: at, local: local) : nil
             return accept(draggingInfo, onto: target, local: local)
         }
 
@@ -531,11 +639,11 @@ struct ThumbGrid: NSViewRepresentable {
             let e = items[i]
             let view: NSView
             let frame: NSRect
-            if mode == .list, let table, let name = table.nameFrame(row: i) {
-                table.scrollRowToVisible(i)
+            if mode == .list, let table, let name = table.nameFrame(row: row(i)) {
+                table.scrollRowToVisible(row(i))
                 view = table
                 frame = name.insetBy(dx: 0, dy: 1)
-            } else if mode == .icons, let grid, let item = grid.item(at: IndexPath(item: i, section: 0)) as? ThumbItem,
+            } else if mode == .icons, let grid, let item = grid.item(at: path(i)) as? ThumbItem,
                       let name = item.nameFrame(in: grid) {
                 view = grid
                 frame = NSRect(x: name.minX - Space.xs, y: name.minY - 2, width: name.width + Space.s, height: 22)
@@ -603,10 +711,17 @@ struct ThumbGrid: NSViewRepresentable {
                 menu.addItem(.separator())
                 submenu("View", "square.grid.2x2", [("as Icons", mode == .icons, AppModel.ViewMode.icons),
                                                     ("as List", mode == .list, AppModel.ViewMode.list),
+                                                    ("as Timeline", mode == .timeline, AppModel.ViewMode.timeline),
                                                     ("as Gallery", mode == .gallery, AppModel.ViewMode.gallery)],
                         #selector(viewChosen(_:)))
-                submenu("Sort By", "arrow.up.arrow.down", AppModel.Sort.allCases.map { ($0.rawValue, model.sort == $0, $0) },
-                        #selector(sortChosen(_:)))
+                if mode != .timeline {
+                    submenu("Sort By", "arrow.up.arrow.down", AppModel.Sort.allCases.map { ($0.rawValue, model.sort == $0, $0) },
+                            #selector(sortChosen(_:)))
+                }
+                if mode == .icons || mode == .list {
+                    submenu("Group By", "square.grid.3x1.below.line.grid.1x2",
+                            AppModel.GroupBy.allCases.map { ($0.rawValue, model.groupBy == $0, $0) }, #selector(groupChosen(_:)))
+                }
                 menu.addItem(.separator())
                 add("Refresh", "arrow.clockwise", #selector(refreshClicked))
                 return menu
@@ -682,13 +797,14 @@ struct ThumbGrid: NSViewRepresentable {
         @objc private func infoClicked() { model.getInfo() }
         @objc private func folderInfoClicked() { select([]); model.getInfo() }
         @objc private func viewChosen(_ item: NSMenuItem) { if let m = item.representedObject as? AppModel.ViewMode { model.viewMode = m } }
+        @objc private func groupChosen(_ item: NSMenuItem) { if let g = item.representedObject as? AppModel.GroupBy { model.groupBy = g } }
         @objc private func sortChosen(_ item: NSMenuItem) {
             if let s = item.representedObject as? AppModel.Sort { model.sort(by: s, ascending: s == .name || s == .kind) }
         }
 
         /// macOS shares files, so the selected ones are brought over first; the picker opens beside them.
         private func share() {
-            guard let context = model.previewContext, let index = selectedIndices.first else { return }
+            guard let context = model.previewContext, let first = selectedIndices.first else { return }
             let files = selected.filter { $0.kind != .directory }
             guard !files.isEmpty else { return }
             sharing?.cancel()
@@ -703,8 +819,8 @@ struct ThumbGrid: NSViewRepresentable {
                     var anchor: NSView?
                     var rect = NSRect.zero
                     if self.mode == .list, let table = self.table {
-                        anchor = table; rect = table.rect(ofRow: index)
-                    } else if let grid = self.grid, let frame = grid.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame {
+                        anchor = table; rect = table.rect(ofRow: self.row(first))
+                    } else if let grid = self.grid, let frame = grid.layoutAttributesForItem(at: self.path(first))?.frame {
                         anchor = grid; rect = frame
                     }
                     if let anchor { NSSharingServicePicker(items: urls).show(relativeTo: rect, of: anchor, preferredEdge: .maxY) }
@@ -731,9 +847,9 @@ struct ThumbGrid: NSViewRepresentable {
         private func reveal(_ e: FileEntry, keepingSelection: Bool = false) {
             guard let i = items.firstIndex(where: { $0.id == e.id }) else { return }
             if !keepingSelection { select([e.id]) }
-            if mode == .list { table?.scrollRowToVisible(i) }
+            if mode == .list { table?.scrollRowToVisible(row(i)) }
             else {
-                grid?.scrollToItems(at: [IndexPath(item: i, section: 0)],
+                grid?.scrollToItems(at: [path(i)],
                                     scrollPosition: mode == .gallery ? .centeredHorizontally : .nearestHorizontalEdge)
             }
         }

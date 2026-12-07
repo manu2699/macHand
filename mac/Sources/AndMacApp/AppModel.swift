@@ -7,7 +7,8 @@ import AndMacCore
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
     enum Location: Hashable { case folder(String), trash }
-    enum ViewMode: String { case icons, list, gallery }
+    enum ViewMode: String { case icons, list, gallery, timeline }
+    enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
     enum Filter: String, CaseIterable {
         case all = "All Items", images = "Images", videos = "Videos", audio = "Audio",
@@ -67,7 +68,20 @@ final class AppModel: ObservableObject {
     var found: [FileEntry] = []
     var searchTask: Task<Void, Never>?
     /// Starts as the default view from Settings; switching in the window does not change the default.
-    @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: Prefs.view) ?? "") ?? .icons
+    @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: Prefs.view) ?? "") ?? .icons {
+        didSet { if viewMode != oldValue { viewModeChanged(from: oldValue) } }
+    }
+    @Published var groupBy = GroupBy(rawValue: UserDefaults.standard.string(forKey: "groupBy") ?? "") ?? .none {
+        didSet { UserDefaults.standard.set(groupBy.rawValue, forKey: "groupBy"); present() }
+    }
+    @Published var timelinePeriod = Grouping.Period(rawValue: UserDefaults.standard.string(forKey: "timelinePeriod") ?? "") ?? .day {
+        didSet { UserDefaults.standard.set(timelinePeriod.rawValue, forKey: "timelinePeriod"); present() }
+    }
+    /// How `entries` is divided, in the same order; empty when it is not.
+    private(set) var groups: [FileGroup] = []
+    var timelineItems: [FileEntry] = []
+    var timelineTask: Task<Void, Never>?
+    @Published var timelineLoading = false
     /// Names starting with a dot are hidden, as in Finder.
     @Published var showHidden = UserDefaults.standard.bool(forKey: Prefs.showHidden) {
         didSet { UserDefaults.standard.set(showHidden, forKey: Prefs.showHidden); present() }
@@ -229,6 +243,8 @@ final class AppModel: ObservableObject {
         case "mode": if let m = ViewMode(rawValue: argument) { viewMode = m }
         case "sort": if let s = Sort(rawValue: argument) { sort(by: s, ascending: s == .name || s == .kind) }
         case "search": search = argument
+        case "group": if let g = GroupBy(rawValue: argument) { groupBy = g }
+        case "period": if let p = Grouping.Period(rawValue: argument) { timelinePeriod = p }
         case "scope": if let s = SearchScope(rawValue: argument) { searchScope = s }
         case "enclosing": if let e = selection().first { showInEnclosingFolder(e) }
         case "select": selectNamed(argument.split(separator: "|").map(String.init))
@@ -544,9 +560,16 @@ final class AppModel: ObservableObject {
     }
 
     func present() {
-        var list = isSearching ? found.filter { $0.name.localizedStandardContains(search) } : all
+        let timeline = viewMode == .timeline
+        var list = isSearching ? found.filter { $0.name.localizedStandardContains(search) } : timeline ? timelineItems : all
         if !showHidden { list = list.filter { !$0.name.hasPrefix(".") && !$0.parent.contains("/.") } }
         if let kind = filter.kind { list = list.filter { $0.kind == kind } }
+        if timeline {
+            groups = Grouping.timeline(list.filter { $0.kind == .image || $0.kind == .video }, by: timelinePeriod)
+            entriesRevision += 1
+            entries = groups.flatMap(\.items)
+            return
+        }
         list.sort { a, b in
             let folders = (a.kind == .directory, b.kind == .directory)
             if folders.0 != folders.1 { return folders.0 }        // folders stay on top
@@ -560,6 +583,12 @@ final class AppModel: ObservableObject {
             let result = order == .orderedSame ? a.name.localizedStandardCompare(b.name) : order
             return ascending ? result == .orderedAscending : result == .orderedDescending
         }
+        switch viewMode == .gallery ? .none : groupBy {
+        case .none: groups = []
+        case .kind: groups = Grouping.byKind(list, name: FileIcon.kind(of:))
+        case .date: groups = Grouping.byDate(list)
+        }
+        if !groups.isEmpty { list = groups.flatMap(\.items) }
         entriesRevision += 1
         entries = list
     }
@@ -864,6 +893,7 @@ final class AppModel: ObservableObject {
         // A folder that kept something stays on screen.
         let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
         found.removeAll { gone.contains($0.id) }
+        timelineItems.removeAll { gone.contains($0.id) }
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
         if !only.isEmpty { await reload() }
         return results
@@ -1036,6 +1066,7 @@ final class AppModel: ObservableObject {
     func reload() async {
         guard let conn, !loading else { return }
         if isSearching { await runSearch(quietly: true) }
+        if viewMode == .timeline { await loadTimeline(quietly: true) }
         let folder = path
         var fresh: [FileEntry] = []
         do {
@@ -1173,7 +1204,7 @@ final class AppModel: ObservableObject {
         selectionCount = 0
         notice = ""; undoable = []
         slow = false
-        all = []; entries = []
+        all = []; entries = []; groups = []; timelineItems = []
         images.removeAll()
         failed = []
         visible = []; byId = [:]; metadata.clear()
@@ -1188,6 +1219,7 @@ final class AppModel: ObservableObject {
             if loading, revision == listingRevision { slow = true }
         }
         listen()
+        loadTimelineIfShown()
         listStart = Date()
         // The phone sorts the same way, so its early first page is the right first screen.
         let key: Andmac_V1_SortKey = sort == .name ? .name : sort == .modified ? .modified : sort == .size ? .size : .kind

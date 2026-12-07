@@ -127,6 +127,7 @@ final class ThumbItem: NSCollectionViewItem {
         cell.fallback = FileIcon.image(for: e)
         cell.hasThumb = !e.thumbVersion.isEmpty
         cell.aspect = ThumbImage.aspect(of: e)
+        cell.isVideo = e.kind == .video
         cell.setAccessibilityLabel("\(e.name), \(FileIcon.kind(of: e))")
         mark(onMac)
         update(image: image, failed: failed)
@@ -161,6 +162,9 @@ final class ThumbItem: NSCollectionViewItem {
         var fallback: NSImage?
         var aspect: CGFloat = 1
         var hasThumb = false
+        /// Small cells have no name, so a video says what it is.
+        var isVideo = false { didSet { needsLayout = true } }
+        private let play = NSImageView()
         var name = "" { didSet { if name != oldValue { fittedFor = 0; needsLayout = true } } }
         private var fittedFor: CGFloat = 0
         var selected = false { didSet { restyle() } }
@@ -185,7 +189,10 @@ final class ThumbItem: NSCollectionViewItem {
                     .applying(.init(paletteColors: [.alternateSelectedControlTextColor, .controlAccentColor])))
             badge.toolTip = "A copy of this file is on this Mac"
             badge.isHidden = true
-            for v in [picture, icon, label, badge] as [NSView] { addSubview(v) }
+            play.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Video")?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
+                    .applying(.init(paletteColors: [.white, NSColor.black.withAlphaComponent(0.5)])))
+            for v in [picture, icon, label, badge, play] as [NSView] { addSubview(v) }
             setAccessibilityElement(true)
             setAccessibilityRole(.image)
         }
@@ -216,6 +223,8 @@ final class ThumbItem: NSCollectionViewItem {
             picture.frame = inner
             icon.frame = compact ? inner.insetBy(dx: Space.xs, dy: Space.xs) : box.insetBy(dx: Space.l, dy: Space.l)
             badge.frame = NSRect(x: box.maxX - 18, y: box.maxY - 18, width: 16, height: 16)
+            play.frame = NSRect(x: box.minX + Space.xs, y: box.maxY - 18 - Space.xxs, width: 16, height: 16)
+            play.isHidden = !(compact && isVideo)
             label.isHidden = compact
             label.frame = NSRect(x: 0, y: box.maxY + Space.xs, width: bounds.width, height: 32)
             if !compact, fittedFor != label.frame.width {
@@ -276,5 +285,39 @@ final class ThumbItem: NSCollectionViewItem {
             (Contrast.increased ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setFill()
             NSBezierPath(roundedRect: r, xRadius: Radius.small, yRadius: Radius.small).fill()
         }
+    }
+}
+
+/// The title above a group; it stays at the top while its items scroll past.
+final class GroupHeader: NSView, NSCollectionViewElement {
+    static let reuseId = NSUserInterfaceItemIdentifier("group")
+    private let label = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        label.font = Fonts.title
+        label.lineBreakMode = .byTruncatingTail
+        addSubview(label)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ title: String, count: Int) {
+        let text = NSMutableAttributedString(string: title, attributes: [.font: Fonts.title, .foregroundColor: NSColor.labelColor])
+        text.append(NSAttributedString(string: "  \(count.formatted())",
+                                       attributes: [.font: Fonts.caption, .foregroundColor: NSColor.secondaryLabelColor]))
+        label.attributedStringValue = text
+        setAccessibilityLabel("\(title), \(Format.count(count, "item"))")
+    }
+
+    override func layout() {
+        super.layout()
+        label.frame = NSRect(x: Space.l, y: (bounds.height - 17) / 2, width: max(0, bounds.width - Space.xl * 2), height: 17)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        bounds.fill()
     }
 }

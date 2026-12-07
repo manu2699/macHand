@@ -55,6 +55,7 @@ private struct GeneralSettings: View {
             Picker("Default view:", selection: $view) {
                 Text("Icons").tag(AppModel.ViewMode.icons.rawValue)
                 Text("List").tag(AppModel.ViewMode.list.rawValue)
+                Text("Timeline").tag(AppModel.ViewMode.timeline.rawValue)
                 Text("Gallery").tag(AppModel.ViewMode.gallery.rawValue)
             }
             .fixedSize()

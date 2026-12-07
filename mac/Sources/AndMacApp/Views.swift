@@ -59,13 +59,13 @@ struct BrowserView: View {
             Picker("View", selection: $model.viewMode) {
                 Label("Icons", systemImage: "square.grid.2x2").tag(AppModel.ViewMode.icons).help("Icons (⌘1)")
                 Label("List", systemImage: "list.bullet").tag(AppModel.ViewMode.list).help("List (⌘2)")
+                Label("Timeline", systemImage: "calendar").tag(AppModel.ViewMode.timeline).help("Timeline (⌘3)")
                 Label("Gallery", systemImage: "squares.below.rectangle").tag(AppModel.ViewMode.gallery).help("Gallery (⌘4)")
             }
             .pickerStyle(.segmented).labelStyle(.iconOnly).disabled(inTrash)
 
             Menu {
-                SortMenu(model: model)
-                FilterMenu(model: model)
+                ArrangeMenus(model: model)
             } label: {
                 Label("Sort and Filter", systemImage: model.filter == .all ? "arrow.up.arrow.down" : "line.3.horizontal.decrease.circle.fill")
             }
@@ -92,6 +92,24 @@ struct BrowserView: View {
 
             if !model.transfers.isEmpty { TransfersButton() }
         }
+    }
+}
+
+/// What the files are ordered and divided by; the timeline has its own two choices.
+struct ArrangeMenus: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        if model.viewMode == .timeline {
+            Picker("Group Timeline By", selection: $model.timelinePeriod) {
+                ForEach(Grouping.Period.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.menu)
+        } else {
+            SortMenu(model: model)
+            Picker("Group By", selection: $model.groupBy) {
+                ForEach(AppModel.GroupBy.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.menu).disabled(model.viewMode == .gallery)
+        }
+        FilterMenu(model: model)
     }
 }
 
@@ -188,6 +206,12 @@ private struct FolderState: View {
         } else if model.isSearching {
             StateView(symbol: "magnifyingglass", title: "No Results",
                       message: "Nothing \(model.searchScope == .phone ? "on this phone" : "in this folder") is named “\(model.search)”.")
+        } else if model.viewMode == .timeline {
+            if model.timelineLoading { StateView(symbol: "calendar", title: "Loading…", busy: true) }
+            else {
+                StateView(symbol: "calendar", title: "No Photos or Videos",
+                          message: "The timeline shows the photos and videos in this folder and the folders inside it.")
+            }
         } else if model.filter != .all {
             StateView(symbol: "line.3.horizontal.decrease.circle", title: "No \(model.filter.rawValue)",
                       message: "Choose Show Only → All Items to see everything here.")

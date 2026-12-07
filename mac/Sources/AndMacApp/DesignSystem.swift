@@ -39,6 +39,9 @@ enum Metric {
     static let gridCell = NSSize(width: 120, height: 152)
     static let gridIcon: CGFloat = 104
     static let filmCell = NSSize(width: 72, height: 72)
+    /// Pictures only, packed closely.
+    static let timelineCell = NSSize(width: 104, height: 104)
+    static let groupHeader: CGFloat = 32
     static let previewIcon: CGFloat = 128
     /// Widest a column of explanatory text may get.
     static let textColumn: CGFloat = 400
