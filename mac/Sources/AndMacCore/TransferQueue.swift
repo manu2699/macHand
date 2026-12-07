@@ -1,0 +1,383 @@
+import Foundation
+import CryptoKit
+import GRDB
+
+/// What a copy needs from the phone; the client, or a fake in tests.
+public protocol TransferSource: RangeSource {
+    func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64)
+}
+
+extension AndMacClient: TransferSource {
+    public func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64) {
+        let h = try await hash(id: id)
+        return (h.sha256, Int64(h.size), h.modifiedMs)
+    }
+}
+
+/// What to do when the destination name is taken.
+public enum ConflictPolicy: String, Codable, Sendable { case rename, replace }
+
+public struct Transfer: Codable, Identifiable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case queued, running, verifying
+        case waiting        // lost the phone; retries by itself
+        case paused, done, failed, cancelled
+        public var finished: Bool { self == .done || self == .failed || self == .cancelled }
+    }
+
+    public let id: String
+    public let deviceId: String
+    public let fileId: String
+    public let name: String
+    public let size: Int64
+    public let modifiedMs: Int64
+    /// Where the copy should land; replaced by the name actually used when done.
+    public var destination: String
+    public let conflict: ConflictPolicy
+    public var state: State = .queued
+    public var done: Int64 = 0
+    public var error: String?
+    public let created: Date
+    /// Bytes per second over the last few seconds (not stored).
+    public var speed: Double = 0
+
+    public var remainingSeconds: Double? { speed > 0 && state == .running ? Double(size - done) / speed : nil }
+
+    enum CodingKeys: String, CodingKey {
+        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, state, done, error, created
+    }
+}
+
+/// Phone → Mac copies (CLAUDE.md "File operations"): a few at a time on their own connections, resumed from
+/// the partial file after a disconnect or restart (Range, 001), verified against the phone's SHA-256 before
+/// they take their final name, with the original modification time. State is kept in SQLite (002).
+public actor TransferQueue {
+    private final class Progress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _done: Int64 = 0
+        var done: Int64 {
+            get { lock.lock(); defer { lock.unlock() }; return _done }
+            set { lock.lock(); _done = newValue; lock.unlock() }
+        }
+    }
+    private struct Running {
+        let task: Task<Void, Never>
+        let slot: Int
+        let progress: Progress
+        var samples: [(at: Date, done: Int64)] = []
+    }
+
+    private let db: DatabaseQueue?
+    private let concurrency: Int
+    private let retryDelay: TimeInterval
+    private static let maxAttempts = 60
+
+    private var transfers: [Transfer] = []
+    private var running: [String: Running] = [:]
+    private var attempts: [String: Int] = [:]
+    private var deviceId = ""
+    private var source: TransferSource?
+    private var reconnect: (@Sendable () async -> TransferSource?)?
+    private var waiters: [String: [CheckedContinuation<Transfer, Never>]] = [:]
+    private var onChange: (@Sendable () -> Void)?
+
+    public init(database: URL?, concurrency: Int = 2, retryDelay: TimeInterval = 1) throws {
+        self.concurrency = concurrency
+        self.retryDelay = retryDelay
+        guard let database else { db = nil; return }
+        try FileManager.default.createDirectory(at: database.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let db = try DatabaseQueue(path: database.path)
+        try db.write { db in
+            try db.create(table: "transfers", ifNotExists: true) { t in
+                t.column("id", .text).primaryKey()
+                t.column("json", .blob).notNull()
+            }
+        }
+        self.db = db
+        let stored = try db.read { try Data.fetchAll($0, sql: "SELECT json FROM transfers") }
+        transfers = stored.compactMap { try? JSONDecoder().decode(Transfer.self, from: $0) }
+            .sorted { $0.created < $1.created }
+            .map { stored in
+                var t = stored
+                if !t.state.finished && t.state != .paused { t.state = .queued }
+                // The partial file, not the last saved number, says how far it got.
+                if !t.state.finished {
+                    let attributes = try? FileManager.default.attributesOfItem(atPath: Self.partFile(t).path)
+                    t.done = (attributes?[.size] as? Int64) ?? 0
+                }
+                return t
+            }
+    }
+
+    public static func defaultDatabase() -> URL {
+        if let d = ProcessInfo.processInfo.environment["ANDMAC_CACHE_DIR"] { return URL(fileURLWithPath: d + "-transfers/queue.sqlite") }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("and-mac/transfers.sqlite")
+    }
+
+    public func setChangeHandler(_ h: @escaping @Sendable () -> Void) { onChange = h }
+
+    /// The phone is connected: its unfinished transfers continue. `reconnect` is asked for a fresh source
+    /// when a transfer loses the connection.
+    public func attach(deviceId: String, source: TransferSource,
+                       reconnect: (@Sendable () async -> TransferSource?)? = nil) {
+        self.deviceId = deviceId
+        self.source = source
+        self.reconnect = reconnect
+        pump()
+    }
+
+    /// Disconnected on purpose: stop, keeping partial files.
+    public func detach() {
+        source = nil
+        reconnect = nil
+        for (id, r) in running {
+            r.task.cancel()
+            update(id) { $0.state = .queued }
+        }
+        running = [:]
+    }
+
+    @discardableResult
+    public func download(_ e: FileEntry, to destination: URL, conflict: ConflictPolicy = .rename) -> String {
+        let t = Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: e.id, name: e.name, size: Int64(e.size),
+                         modifiedMs: e.modifiedMs, destination: destination.path, conflict: conflict, created: Date())
+        transfers.append(t)
+        save(t)
+        pump()
+        return t.id
+    }
+
+    public func pause(_ id: String) {
+        guard let t = transfer(id), !t.state.finished else { return }
+        stop(id)
+        update(id) { $0.state = .paused; $0.error = nil }
+        pump()
+    }
+
+    /// Continues a paused, waiting or failed transfer.
+    public func resume(_ id: String) {
+        guard let t = transfer(id), [.paused, .waiting, .failed].contains(t.state) else { return }
+        attempts[id] = 0
+        update(id) { $0.state = .queued; $0.error = nil }
+        pump()
+    }
+
+    public func cancel(_ id: String) {
+        guard let t = transfer(id), !t.state.finished else { return }
+        stop(id)
+        try? FileManager.default.removeItem(at: Self.partFile(t))
+        update(id) { $0.state = .cancelled; $0.error = nil }
+        pump()
+    }
+
+    public func clearFinished() {
+        for t in transfers where t.state.finished { delete(t.id) }
+        transfers.removeAll { $0.state.finished }
+        onChange?()
+    }
+
+    public func snapshot() -> [Transfer] {
+        let now = Date()
+        for (id, var r) in running {
+            let done = r.progress.done
+            r.samples.append((now, done))
+            r.samples.removeAll { now.timeIntervalSince($0.at) > 4 }
+            running[id] = r
+            if let i = transfers.firstIndex(where: { $0.id == id }) {
+                transfers[i].done = done
+                let first = r.samples[0], span = now.timeIntervalSince(first.at)
+                if span > 0.3 { transfers[i].speed = max(0, Double(done - first.done) / span) }
+            }
+        }
+        return transfers
+    }
+
+    /// Returns when the transfer finishes (done, failed or cancelled).
+    public func wait(_ id: String) async -> Transfer? {
+        guard let t = transfer(id) else { return nil }
+        if t.state.finished { return t }
+        return await withCheckedContinuation { waiters[id, default: []].append($0) }
+    }
+
+    // MARK: Running
+
+    private func transfer(_ id: String) -> Transfer? { transfers.first { $0.id == id } }
+
+    private func update(_ id: String, _ change: (inout Transfer) -> Void) {
+        guard let i = transfers.firstIndex(where: { $0.id == id }) else { return }
+        change(&transfers[i])
+        if transfers[i].state != .running { transfers[i].speed = 0 }
+        save(transfers[i])
+        if transfers[i].state.finished {
+            let t = transfers[i]
+            waiters.removeValue(forKey: id)?.forEach { $0.resume(returning: t) }
+        }
+        onChange?()
+    }
+
+    private func save(_ t: Transfer) {
+        guard let db, let json = try? JSONEncoder().encode(t) else { return }
+        try? db.write { try $0.execute(sql: "INSERT OR REPLACE INTO transfers (id, json) VALUES (?, ?)", arguments: [t.id, json]) }
+    }
+
+    private func delete(_ id: String) {
+        try? db?.write { try $0.execute(sql: "DELETE FROM transfers WHERE id = ?", arguments: [id]) }
+    }
+
+    private func stop(_ id: String) {
+        guard let r = running.removeValue(forKey: id) else { return }
+        r.task.cancel()
+        update(id) { $0.done = r.progress.done }
+    }
+
+    private func pump() {
+        guard let source else { return }
+        while running.count < concurrency {
+            guard let t = transfers.first(where: { $0.state == .queued && $0.deviceId == deviceId }) else { break }
+            let used = Set(running.values.map(\.slot))
+            let slot = (0 ..< concurrency).first { !used.contains($0) } ?? 0
+            let progress = Progress()
+            progress.done = t.done
+            update(t.id) { $0.state = .running; $0.error = nil }
+            let task = Task {
+                do {
+                    let landed = try await Self.copy(t, from: source, channel: .bulk(slot), progress: progress) {
+                        await self.update(t.id) { $0.state = .verifying }
+                    }
+                    self.finish(t.id, progress: progress, result: .success(landed))
+                } catch {
+                    self.finish(t.id, progress: progress, result: .failure(error))
+                }
+            }
+            running[t.id] = Running(task: task, slot: slot, progress: progress)
+        }
+    }
+
+    private func finish(_ id: String, progress: Progress, result: Result<URL, Error>) {
+        // Paused, cancelled or detached transfers have already been dealt with.
+        guard let r = running[id], r.progress === progress else { return }
+        running[id] = nil
+        switch result {
+        case .success(let url):
+            attempts[id] = nil
+            update(id) { $0.state = .done; $0.done = $0.size; $0.destination = url.path; $0.error = nil }
+        case .failure(let error):
+            attempts[id, default: 0] += 1
+            if Self.isTemporary(error), attempts[id]! < Self.maxAttempts {
+                update(id) { $0.state = .waiting; $0.done = progress.done; $0.error = Self.describe(error) }
+                retry(id, after: min(retryDelay * Double(attempts[id]!), retryDelay * 5))
+            } else {
+                update(id) { $0.state = .failed; $0.done = progress.done; $0.error = Self.describe(error) }
+            }
+        }
+        pump()
+    }
+
+    private func retry(_ id: String, after delay: TimeInterval) {
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+            guard self.transfer(id)?.state == .waiting, self.source != nil else { return }
+            if let reconnect = self.reconnect, let fresh = await reconnect() { self.source = fresh }
+            guard self.transfer(id)?.state == .waiting else { return }
+            self.update(id) { $0.state = .queued }
+            self.pump()
+        }
+    }
+
+    /// Worth retrying: the link dropped, as opposed to the phone saying no.
+    static func isTemporary(_ error: Error) -> Bool {
+        if error is URLError { return true }
+        if case DownloadError.short = error { return true }
+        return false
+    }
+
+    static func describe(_ error: Error) -> String {
+        (error as? URLError)?.localizedDescription ?? (error as? CustomStringConvertible)?.description ?? error.localizedDescription
+    }
+
+    // MARK: One copy
+
+    static func partFile(_ t: Transfer) -> URL {
+        let destination = URL(fileURLWithPath: t.destination)
+        return destination.deletingLastPathComponent().appendingPathComponent(".\(t.id.prefix(8)).andmac-part")
+    }
+
+    private static func copy(_ t: Transfer, from source: TransferSource, channel: FileChannel, progress: Progress,
+                             verifying: @escaping () async -> Void) async throws -> URL {
+        let part = partFile(t)
+        // The phone hashes while the bytes travel.
+        async let expected = source.fileHash(id: t.fileId)
+        try await Download.fill(part, from: source, id: t.fileId, size: t.size, channel: channel) { progress.done = $0 }
+        await verifying()
+        let phone = try await expected
+        guard phone.size == t.size else {
+            try? FileManager.default.removeItem(at: part)
+            throw TransferError.changed
+        }
+        guard try sha256(of: part) == phone.sha256 else {
+            try? FileManager.default.removeItem(at: part)
+            progress.done = 0
+            throw TransferError.corrupt
+        }
+        try Task.checkCancellation()
+        let modified = Date(timeIntervalSince1970: Double(phone.modifiedMs) / 1000)
+        try FileManager.default.setAttributes([.modificationDate: modified, .creationDate: modified], ofItemAtPath: part.path)
+        return try place(part, at: URL(fileURLWithPath: t.destination), conflict: t.conflict)
+    }
+
+    static func sha256(of url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while true {
+            let more = try autoreleasepool { () -> Bool in
+                guard let chunk = try file.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+                hash.update(data: chunk)
+                return true
+            }
+            if !more { break }
+        }
+        return Data(hash.finalize())
+    }
+
+    /// Gives the verified file its name. `rename` never overwrites: "photo.jpg" becomes "photo 2.jpg".
+    static func place(_ part: URL, at destination: URL, conflict: ConflictPolicy) throws -> URL {
+        let fm = FileManager.default
+        if conflict == .replace {
+            if fm.fileExists(atPath: destination.path) {
+                _ = try fm.replaceItemAt(destination, withItemAt: part)
+            } else {
+                try fm.moveItem(at: part, to: destination)
+            }
+            return destination
+        }
+        var url = destination
+        var n = 1
+        while true {
+            do {
+                try fm.moveItem(at: part, to: url)      // fails rather than overwriting
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                n += 1
+                url = numbered(destination, n)
+            }
+        }
+    }
+
+    public static func numbered(_ url: URL, _ n: Int) -> URL {
+        let ext = url.pathExtension, stem = url.deletingPathExtension().lastPathComponent
+        let name = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
+        return url.deletingLastPathComponent().appendingPathComponent(name)
+    }
+}
+
+public enum TransferError: Error, CustomStringConvertible {
+    case changed, corrupt
+    public var description: String {
+        switch self {
+        case .changed: return "the file changed on the phone during the copy"
+        case .corrupt: return "the copy does not match the phone's checksum"
+        }
+    }
+}

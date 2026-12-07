@@ -144,6 +144,13 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return try FileEntry(serializedBytes: try await unary(request("/stat", method: "POST", body: try r.serializedData())))
     }
 
+    public func hash(id: String) async throws -> Andmac_V1_HashResponse {
+        var r = Andmac_V1_HashRequest(); r.id = id
+        var req = request("/hash", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = 600          // the phone reads the whole file before answering
+        return try Andmac_V1_HashResponse(serializedBytes: try await unary(req))
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

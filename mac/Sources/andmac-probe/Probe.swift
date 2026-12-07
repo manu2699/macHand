@@ -38,6 +38,12 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         print("protocol negotiated: \(conn.client.negotiatedProtocols)")
         for v in conn.hello.volumes { print("volume \(v.id): \(v.rootPath) free \(v.freeBytes / 1_000_000) MB of \(v.totalBytes / 1_000_000) MB") }
 
+        // --copy <id> --to <dir> [--wait-only] runs one copy through the app's transfer queue.
+        if let id = arg("--copy") {
+            return try await Copy.run(conn: conn, device: device, store: store, transport: transport, id: id,
+                                      directory: arg("--to") ?? NSTemporaryDirectory(), state: stateDir)
+        }
+
         if let video = arg("--play") { return try await Playback.run(client: conn.client, path: video) }
 
         if let big = arg("--ranges") { return try await Playback.ranges(client: conn.client, path: big) }

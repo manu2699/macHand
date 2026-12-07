@@ -25,6 +25,13 @@ final class AppModel: ObservableObject {
     private(set) var entriesRevision = 0
     @Published var statsLine = ""
 
+    @Published var transfers: [Transfer] = []
+    private var queue: TransferQueue?
+    private var transferTimer: Task<Void, Never>?
+    let promiser = DragPromiser()
+    /// Grid hook: what is selected right now.
+    var selection: () -> [FileEntry] = { [] }
+
     private var store: CredentialStore?
     private var conn: Connector.Result?
     private var loader: ThumbLoader?
@@ -53,7 +60,14 @@ final class AppModel: ObservableObject {
         do {
             store = try Credentials.standard()
             pairedDevices = try store?.devices() ?? []
+            let q = try TransferQueue(database: TransferQueue.defaultDatabase())
+            queue = q
+            Task {
+                await q.setChangeHandler { [weak self] in Task { @MainActor in self?.watchTransfers() } }
+                self.watchTransfers()
+            }
         } catch { self.error = "\(error)" }
+        promiser.copy = { [weak self] e, url, done in self?.fulfil(e, at: url, done: done) }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -119,6 +133,12 @@ final class AppModel: ObservableObject {
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
+                let client = c.client, transport = transport
+                await queue?.attach(deviceId: device.deviceId, source: client) {
+                    // Same address first; otherwise find the phone again (new IP, replugged cable).
+                    if (try? await client.hello(timeout: 3)) != nil { return client }
+                    return try? await Connector.connect(device, store: store, via: transport).client
+                }
                 open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"] ?? rootPath)   // env: dev aid
             } catch {
                 self.error = "\(error)"
@@ -130,8 +150,51 @@ final class AppModel: ObservableObject {
     func disconnect() {
         listTask?.cancel()
         Task { await loader?.reset() }
-        conn?.client.invalidate()
+        let old = conn?.client
+        Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; entries = []; state = .disconnected
+    }
+
+    // MARK: Phone → Mac copies
+
+    func copyToFolder(_ chosen: [FileEntry]) {
+        let files = chosen.filter { $0.kind != .directory }
+        guard let queue else { return }
+        error = files.count < chosen.count ? "Folders are not copied yet: open one and select its files." : nil
+        guard !files.isEmpty, let folder = CopyPanel.chooseFolder() else { return }
+        let plan = CopyPanel.plan(files, into: folder)
+        Task { for (e, url, conflict) in plan { await queue.download(e, to: url, conflict: conflict) } }
+    }
+
+    private func fulfil(_ e: FileEntry, at url: URL, done: @escaping (Error?) -> Void) {
+        guard let queue else { return done(CocoaError(.fileWriteUnknown)) }
+        Task.detached {
+            let t = await queue.wait(await queue.download(e, to: url))
+            done(t?.state == .done ? nil : CocoaError(t?.state == .cancelled ? .userCancelled : .fileWriteUnknown))
+        }
+    }
+
+    func transferAction(_ action: @escaping (TransferQueue) async -> Void) {
+        guard let queue else { return }
+        Task { await action(queue) }
+    }
+
+    func clearFinishedTransfers() { transferAction { await $0.clearFinished() } }
+
+    /// Refreshes the panel, twice a second while something is moving.
+    private func watchTransfers() {
+        guard transferTimer == nil, let queue else { return }
+        transferTimer = Task {
+            while true {
+                let list = await queue.snapshot()
+                if list != transfers { transfers = list }
+                if !list.contains(where: { $0.state == .running || $0.state == .verifying }) { break }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            transferTimer = nil
+            let list = await queue.snapshot()
+            if list != transfers { transfers = list }
+        }
     }
 
     func open(_ newPath: String) {

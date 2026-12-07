@@ -1,6 +1,8 @@
 package app.andmac.server
 
 import app.andmac.proto.FileKind
+import app.andmac.proto.HashRequest
+import app.andmac.proto.HashResponse
 import app.andmac.proto.HelloResponse
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
@@ -119,7 +121,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -129,6 +131,12 @@ class AndMacServer(
                 val entry = files.stat(req.id)
                 if (entry == null) call.respond(HttpStatusCode.NotFound)
                 else call.respondBytes(app.andmac.proto.FileEntry.ADAPTER.encode(entry), PROTO)
+            }
+            post("/hash") {
+                val req = HashRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val f = files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
+                val body = withContext(Dispatchers.IO) { hashOf(f) }
+                call.respondBytes(HashResponse.ADAPTER.encode(body), PROTO)
             }
             post("/list") {
                 val req = ListDirRequest.ADAPTER.decode(call.receive<ByteArray>())
@@ -194,6 +202,22 @@ class AndMacServer(
         ch.writeFully(frame(msg))
         ch.flush()
     }
+}
+
+fun hashOf(f: File): HashResponse {
+    val modified = f.lastModified()
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    var size = 0L
+    f.inputStream().use { input ->
+        val buffer = ByteArray(1 shl 18)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+            size += n
+        }
+    }
+    return HashResponse(sha256 = okio.ByteString.of(*digest.digest()), size = size, modified_ms = modified)
 }
 
 /** Frame = uint32 big-endian length + payload. */

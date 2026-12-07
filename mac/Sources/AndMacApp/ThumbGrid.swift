@@ -24,6 +24,8 @@ struct ThumbGrid: NSViewRepresentable {
         grid.prefetchDataSource = context.coordinator
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
+        grid.delegate = context.coordinator
+        grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         let open = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleClicked(_:)))
         open.numberOfClicksRequired = 2
         open.delaysPrimaryMouseButtonEvents = false
@@ -48,7 +50,7 @@ struct ThumbGrid: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewPrefetching {
+    final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewPrefetching, NSCollectionViewDelegate {
         private let model: AppModel
         private weak var grid: NSCollectionView?
         private weak var scroll: NSScrollView?
@@ -68,6 +70,8 @@ struct ThumbGrid: NSViewRepresentable {
         func attach(grid: GridView, scroll: NSScrollView, overlay: PreviewOverlay) {
             self.grid = grid; self.scroll = scroll; self.overlay = overlay
             grid.onKey = { [weak self] key in self?.handle(key) ?? false }
+            grid.menuForItem = { [weak self] index in self?.menu(at: index) }
+            model.selection = { [weak self] in self?.selected ?? [] }
             overlay.placeholder = { [weak self] id in self?.model.image(for: id) }
             overlay.onShow = { [weak self] e in self?.reveal(e) }
             overlay.onClose = { [weak grid] in grid?.window?.makeFirstResponder(grid) }
@@ -168,6 +172,32 @@ struct ThumbGrid: NSViewRepresentable {
             overlay?.open(items, at: e, context: context)
         }
 
+        private var selected: [FileEntry] {
+            grid?.selectionIndexPaths.map(\.item).sorted().filter { $0 < items.count }.map { items[$0] } ?? []
+        }
+
+        // MARK: Drag out and context menu
+
+        func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
+            guard indexPath.item < items.count, items[indexPath.item].kind != .directory else { return nil }
+            return model.promiser.provider(for: items[indexPath.item])
+        }
+
+        private func menu(at index: IndexPath?) -> NSMenu? {
+            guard let grid, let index else { return nil }
+            if !grid.selectionIndexPaths.contains(index) {
+                grid.deselectAll(nil)
+                grid.selectItems(at: [index], scrollPosition: [])
+            }
+            let menu = NSMenu()
+            let copy = NSMenuItem(title: "Copy to…", action: #selector(copyClicked), keyEquivalent: "")
+            copy.target = self
+            menu.addItem(copy)
+            return menu
+        }
+
+        @objc private func copyClicked() { model.copyToFolder(selected) }
+
         private var firstSelected: FileEntry? {
             grid?.selectionIndexPaths.map(\.item).min().flatMap { $0 < items.count ? items[$0] : nil }
         }
@@ -195,6 +225,17 @@ struct ThumbGrid: NSViewRepresentable {
             devSelected = true
             grid.window?.makeFirstResponder(grid)
             reveal(e)
+            if ProcessInfo.processInfo.environment["ANDMAC_COPY_TO"] != nil {   // outside the view update; may open an alert
+                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [model] _ in MainActor.assumeIsolated { model.copyToFolder([e]) } }
+            }
+            // ANDMAC_DROP=<dir> does what Finder does when the selected item is dropped there.
+            if let dir = ProcessInfo.processInfo.environment["ANDMAC_DROP"], let provider = collectionView(
+                grid, pasteboardWriterForItemAt: IndexPath(item: items.firstIndex(of: e)!, section: 0)) as? NSFilePromiseProvider {
+                let name = model.promiser.filePromiseProvider(provider, fileNameForType: provider.fileType)
+                model.promiser.filePromiseProvider(provider, writePromiseTo: URL(fileURLWithPath: dir).appendingPathComponent(name)) {
+                    NSLog("drop of %@ (%@): %@", name, provider.fileType, $0.map { "\($0)" } ?? "written")
+                }
+            }
         }
     }
 }
@@ -203,6 +244,11 @@ struct ThumbGrid: NSViewRepresentable {
 final class GridView: NSCollectionView {
     enum Key { case space, open }
     var onKey: ((Key) -> Bool)?
+    var menuForItem: ((IndexPath?) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuForItem?(indexPathForItem(at: convert(event.locationInWindow, from: nil)))
+    }
 
     override func keyDown(with event: NSEvent) {
         let key: Key?

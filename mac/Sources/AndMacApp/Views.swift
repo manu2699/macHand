@@ -53,11 +53,16 @@ struct BrowserView: View {
                 Button { model.up() } label: { Image(systemName: "chevron.up") }
                 Text(model.path).font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 Spacer()
+                Button("Copy to…") { model.copyToFolder(model.selection()) }
                 Button("Disconnect") { model.disconnect() }
             }.padding(8)
             Divider()
             ThumbGrid()
             Divider()
+            if !model.transfers.isEmpty {
+                TransferPanel()
+                Divider()
+            }
             HStack(spacing: 12) {
                 Text("\(model.deviceName) · \(model.endpoint) · \(model.protocolName)")
                 Text("\(model.entries.count) items")

@@ -69,7 +69,7 @@ public actor PreviewCache {
     }
 
     /// A phone file name used as a local one: no path separators, no hidden or empty names.
-    static func safeName(_ name: String) -> String {
+    public static func safeName(_ name: String) -> String {
         var n = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
         while n.hasPrefix(".") { n.removeFirst() }
         return n.isEmpty ? "file" : n

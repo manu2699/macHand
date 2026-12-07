@@ -22,7 +22,7 @@ struct AndMacApp: App {
         let times = (env["ANDMAC_SNAPSHOT_AT"] ?? "5").split(separator: ",").compactMap { Double($0) }
         for t in times {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }),
+                guard let window = NSApp.modalWindow ?? NSApp.keyWindow ?? NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }),
                       let view = window.contentView else { return }
                 let file = URL(fileURLWithPath: dir).appendingPathComponent("snap-\(Int(t)).png")
                 let capture = Process()
@@ -48,7 +48,11 @@ struct AndMacApp: App {
             let parts = step.split(separator: ":")
             guard parts.count == 2, let t = Double(parts[0]), let (code, chars) = codes[String(parts[1])] else { continue }
             DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+                guard let window = NSApp.modalWindow ?? NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+                NSLog("key %@ -> %@", String(parts[1]), window.className)
+                if parts[1] == "return", NSApp.modalWindow === window, let button = window.defaultButtonCell {
+                    return button.performClick(nil)     // key equivalents need an active app
+                }
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
                     if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: parts[1] == "delete" ? .command : [],
                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

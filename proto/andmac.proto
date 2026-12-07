@@ -11,6 +11,7 @@
 //   POST /list             ListDirRequest-> stream of frames, each a ListDirPage
 //   POST /thumbs           ThumbBatchRequest -> stream of frames, each a ThumbFrame (completion order)
 //   GET  /file?id=<id>     plain HTTP bytes, supports Range / 206 (no protobuf)
+//   POST /hash             HashRequest   -> HashResponse   (integrity check of a copy)
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -93,6 +94,16 @@ message FileEntry {
 
 message StatRequest {
   string id = 1;
+}
+
+message HashRequest {
+  string id = 1;
+}
+
+message HashResponse {
+  bytes sha256 = 1;          // of the whole file
+  uint64 size = 2;           // bytes hashed
+  int64 modified_ms = 3;     // exact modification time, for the copy
 }
 
 enum SortKey {

@@ -321,6 +321,17 @@ class ServerIntegrationTest {
     }
 
     @Test
+    fun hashMatchesTheFile() {
+        val f = File(root, "notes.txt")
+        val body = app.andmac.proto.HashRequest.ADAPTER.encode(app.andmac.proto.HashRequest(id = f.path))
+        val r = client.send(req("/hash").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofByteArray())
+        val h = app.andmac.proto.HashResponse.ADAPTER.decode(r.body())
+        assertEquals(1000L, h.size)
+        assertEquals(f.lastModified(), h.modified_ms)
+        assertTrue(h.sha256.toByteArray().contentEquals(java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())))
+    }
+
+    @Test
     fun rangedFileRead() {
         val id = URLEncoder.encode(File(root, "notes.txt").path, "UTF-8")
         val r = client.send(
