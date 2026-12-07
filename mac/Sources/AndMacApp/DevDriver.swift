@@ -1,0 +1,77 @@
+import AppKit
+import AndMacCore
+
+/// Dev aid for screenshots and smoke runs without a person at the keyboard: with `ANDMAC_DRIVE=1` the app
+/// reads one command per line from standard input (see `docs/design/ux-report.md`). Does nothing otherwise.
+@MainActor
+enum DevDriver {
+    private static var buffer = ""
+
+    static func start(_ model: AppModel) {
+        let env = ProcessInfo.processInfo.environment
+        guard env["ANDMAC_DRIVE"] != nil else { return }
+        FileHandle.standardInput.readabilityHandler = { handle in
+            let text = String(decoding: handle.availableData, as: UTF8.self)
+            // Run-loop blocks rather than the main queue: a command may open a modal alert, and the next
+            // command (which answers it) must still get through.
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+                MainActor.assumeIsolated {
+                    buffer += text
+                    while let end = buffer.firstIndex(of: "\n") {
+                        let line = String(buffer[..<end])
+                        buffer.removeSubrange(...end)
+                        run(line, model)
+                    }
+                }
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+    }
+
+    private static var window: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) && $0.sheetParent == nil }
+    }
+
+    private static var front: NSWindow? {
+        NSApp.modalWindow ?? window?.attachedSheet ?? window
+    }
+
+    private static func run(_ line: String, _ model: AppModel) {
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let command = parts.first else { return }
+        let argument = parts.count > 1 ? parts[1] : ""
+        switch command {
+        case "appearance": NSApp.appearance = NSAppearance(named: argument == "dark" ? .darkAqua : argument == "light" ? .aqua
+            : argument == "contrast" ? .accessibilityHighContrastAqua : .accessibilityHighContrastDarkAqua)
+        case "size":
+            let n = argument.split(separator: " ").compactMap { Double($0) }
+            if n.count == 2, let window { window.setFrame(NSRect(x: 80, y: 80, width: n[0], height: n[1]), display: true) }
+        case "key": press(argument)
+        case "activate": NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
+        default: model.drive(command, argument)
+        }
+    }
+
+    /// "space", "cmd+down", "shift+cmd+n", or a single character.
+    private static func press(_ spec: String) {
+        var names = spec.split(separator: "+").map(String.init)
+        guard let name = names.popLast(), let window = front else { return }
+        var flags: NSEvent.ModifierFlags = []
+        for m in names { flags.insert(m == "cmd" ? .command : m == "shift" ? .shift : m == "opt" ? .option : .control) }
+        let codes: [String: (UInt16, String)] = [
+            "space": (49, " "), "esc": (53, "\u{1b}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
+            "return": (36, "\r"), "delete": (51, "\u{7f}"), "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
+            "tab": (48, "\t"),
+        ]
+        let (code, chars) = codes[name] ?? (0, name)
+        if name == "return", NSApp.modalWindow === window, let button = window.defaultButtonCell { return button.performClick(nil) }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                                           isARepeat: false, keyCode: code) else { continue }
+            if flags.contains(.command), type == .keyDown, NSApp.mainMenu?.performKeyEquivalent(with: e) == true { continue }
+            NSApp.postEvent(e, atStart: false)
+        }
+    }
+}

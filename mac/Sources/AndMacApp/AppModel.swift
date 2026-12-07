@@ -63,6 +63,8 @@ final class AppModel: ObservableObject {
     var selection: () -> [FileEntry] = { [] }
     var quickLook: () -> Void = {}
     var openSelection: () -> Void = {}
+    var selectNamed: ([String]) -> Void = { _ in }
+    var popUpMenu: () -> Void = {}
     /// Closes the preview popup; false when there is none.
     var closePreview: () -> Bool = { false }
     /// Deletes the file shown in the preview popup; false when there is none.
@@ -107,6 +109,29 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
             else if let d = self.pairedDevices.first { self.connect(d) }   // a paired phone reconnects by itself
+        }
+    }
+
+    /// Dev aid, see `DevDriver`.
+    func drive(_ command: String, _ argument: String) {
+        let root = volumes.first?.rootPath ?? ""
+        switch command {
+        case "pair": payloadText = argument; pair()
+        case "open": open(argument.isEmpty ? root : argument.hasPrefix("/") ? argument : root + "/" + argument)
+        case "mode": if let m = ViewMode(rawValue: argument) { viewMode = m }
+        case "sort": if let s = Sort(rawValue: argument) { sort(by: s, ascending: s == .name || s == .kind) }
+        case "search": search = argument
+        case "select": selectNamed(argument.split(separator: "|").map(String.init))
+        case "menu": popUpMenu()
+        case "trashview": openTrash()
+        case "trash": moveToTrash(selection())
+        case "transfers": showingTransfers.toggle()
+        case "upload": upload(argument.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
+        case "save": copyToFolder(selection())
+        case "forget": if let d = pairedDevices.first { forget(d) }
+        case "disconnect": disconnect()
+        case "error": error = argument
+        default: NSLog("drive: unknown command %@", command)
         }
     }
 

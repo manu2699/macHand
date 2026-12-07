@@ -84,8 +84,6 @@ struct ThumbGrid: NSViewRepresentable {
         private var pending = false
         private var bench: GridBench?
         let overlay = PreviewOverlay(frame: .zero)
-        private var devSelected = false
-        private var devUploaded = false
 
         init(model: AppModel) { self.model = model }
 
@@ -99,6 +97,8 @@ struct ThumbGrid: NSViewRepresentable {
             model.selection = { [weak self] in self?.selected ?? [] }
             model.quickLook = { [weak self] in if let e = self?.firstSelected, e.kind != .directory { self?.preview(e) } }
             model.openSelection = { [weak self] in if let e = self?.firstSelected { self?.activate(e) } }
+            model.selectNamed = { [weak self] in self?.selectNamed($0) }
+            model.popUpMenu = { [weak self] in self?.popUpMenu() }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
                                                    name: NSView.boundsDidChangeNotification, object: tableScroll.contentView)
             overlay.placeholder = { [weak self] id in self?.model.image(for: id) }
@@ -180,7 +180,6 @@ struct ThumbGrid: NSViewRepresentable {
                 model.cameFrom = nil
                 reveal(e)
             }
-            selectForDevelopment()
             scheduleViewport()
             if !items.isEmpty { bench?.listingArrived() }
         }
@@ -391,41 +390,29 @@ struct ThumbGrid: NSViewRepresentable {
             return true
         }
 
-        private func reveal(_ e: FileEntry) {
+        private func reveal(_ e: FileEntry, keepingSelection: Bool = false) {
             guard let i = items.firstIndex(where: { $0.id == e.id }) else { return }
-            select([e.id])
+            if !keepingSelection { select([e.id]) }
             if mode == .list { table?.scrollRowToVisible(i) }
             else { grid?.scrollToItems(at: [IndexPath(item: i, section: 0)], scrollPosition: .nearestHorizontalEdge) }
         }
 
-        /// Dev aid: ANDMAC_SELECT=<file name> selects it once listed (then ANDMAC_KEYS can press Space).
-        private func selectForDevelopment() {
-            // ANDMAC_TRASH_VIEW=<seconds> opens Trash then.
-            if !devUploaded, let t = ProcessInfo.processInfo.environment["ANDMAC_TRASH_VIEW"].flatMap(Double.init) {
-                devUploaded = true
-                Timer.scheduledTimer(withTimeInterval: t, repeats: false) { [model] _ in MainActor.assumeIsolated { model.openTrash() } }
-            }
-            // ANDMAC_UPLOAD=<file> does what dropping it on the grid does, once the folder is listed.
-            if !devUploaded, let file = ProcessInfo.processInfo.environment["ANDMAC_UPLOAD"], !model.loading, !items.isEmpty {
-                devUploaded = true
-                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [model] _ in
-                    MainActor.assumeIsolated { model.upload([URL(fileURLWithPath: file)]) }
-                }
-            }
-            guard !devSelected, let name = ProcessInfo.processInfo.environment["ANDMAC_SELECT"], let grid,
-                  !model.loading, let e = items.first(where: { $0.name == name }) else { return }
-            devSelected = true
+        /// Dev driver: select by name, or open the context menu of the selection.
+        func selectNamed(_ names: [String]) {
             focus()
-            reveal(e)
-            if ProcessInfo.processInfo.environment["ANDMAC_COPY_TO"] != nil {   // outside the view update; may open an alert
-                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [model] _ in MainActor.assumeIsolated { model.copyToFolder([e]) } }
-            }
-            // ANDMAC_DROP=<dir> does what Finder does when the selected item is dropped there.
-            if let dir = ProcessInfo.processInfo.environment["ANDMAC_DROP"], let provider = collectionView(
-                grid, pasteboardWriterForItemAt: IndexPath(item: items.firstIndex(of: e)!, section: 0)) as? NSFilePromiseProvider {
-                let name = model.promiser.filePromiseProvider(provider, fileNameForType: provider.fileType)
-                model.promiser.filePromiseProvider(provider, writePromiseTo: URL(fileURLWithPath: dir).appendingPathComponent(name)) {
-                    NSLog("drop of %@ (%@): %@", name, provider.fileType, $0.map { "\($0)" } ?? "written")
+            select(Set(items.filter { names.contains($0.name) }.map(\.id)))
+            if let first = selectedIndices.first { reveal(items[first], keepingSelection: true) }
+        }
+
+        func popUpMenu() {
+            guard let view: NSView = mode == .list ? table : grid else { return }
+            let menu = menu(at: selectedIndices.first)
+            // Tracking blocks: start it outside the driver's queue block, and let it close itself.
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    let close = Timer(timeInterval: 2.5, repeats: false) { _ in menu.cancelTracking() }
+                    RunLoop.main.add(close, forMode: .common)
+                    _ = menu.popUp(positioning: nil, at: NSPoint(x: 260, y: view.visibleRect.minY + 120), in: view)
                 }
             }
         }
