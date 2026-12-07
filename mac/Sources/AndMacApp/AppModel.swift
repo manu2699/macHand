@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
     var beginRename: () -> Void = {}
     @Published var trashed: [Andmac_V1_TrashItem] = []
     private var seenUploads = Set<String>()
+    private var savedCount = 0
     private var queue: TransferQueue?
     private var transferTimer: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
@@ -534,32 +535,77 @@ final class AppModel: ObservableObject {
     /// Returns the folder's name when something is being saved. `quietly` leaves the transfer list closed.
     @discardableResult
     func copyToFolder(_ chosen: [FileEntry], quietly: Bool = false) -> String? {
+        guard let queue, !chosen.isEmpty, let folder = CopyPanel.chooseFolder() else { return nil }
         let files = chosen.filter { $0.kind != .directory }
-        guard let queue else { return nil }
-        error = files.count < chosen.count ? "Whole folders can’t be saved yet. Open the folder and select the files." : nil
-        guard !files.isEmpty, let folder = CopyPanel.chooseFolder() else { return nil }
         let plan = CopyPanel.plan(files, into: folder)
-        showingTransfers = !plan.isEmpty && !quietly
-        Task { for (e, url, conflict) in plan { await queue.download(e, to: url, conflict: conflict) } }
-        return plan.isEmpty ? nil : folder.lastPathComponent
+        // A folder whose name is taken is kept beside it, skipped, or merged into it.
+        let trees = chosen.filter { $0.kind == .directory }.map { ($0, folder.appendingPathComponent(PreviewCache.safeName($0.name))) }
+        let folders = ConflictPrompt.plan(trees, taken: { FileManager.default.fileExists(atPath: $0.1.path) },
+                                          name: { $0.0.name }, where: folder.lastPathComponent, replace: "Merge")
+        guard !plan.isEmpty || !folders.isEmpty else { return nil }
+        showingTransfers = !quietly
+        Task { await queue.download(plan.map { (entry: $0.0, url: $0.1, conflict: $0.2) }) }
+        for ((e, wanted), policy) in folders {
+            var url = wanted, n = 1
+            while policy == .rename, FileManager.default.fileExists(atPath: url.path) {
+                n += 1
+                url = TransferQueue.numbered(wanted, n)
+            }
+            save(e, at: url)
+        }
+        return folder.lastPathComponent
+    }
+
+    /// Lists a phone folder and queues everything in it.
+    private func save(_ folder: FileEntry, at url: URL) {
+        guard let client = conn?.client, let queue else { return }
+        Task {
+            do {
+                let download = FolderDownload(folder, tree: try await client.tree(id: folder.id), at: url)
+                // Merging: files already there are asked about like any others.
+                let planned = ConflictPrompt.plan(download.files.map { ($0.entry, $0.url) },
+                                                  taken: { FileManager.default.fileExists(atPath: $0.1.path) },
+                                                  name: { $0.1.lastPathComponent }, where: url.lastPathComponent)
+                try download.createFolders()
+                await queue.download(planned.map { (entry: $0.0.0, url: $0.0.1, conflict: $0.1) }, stamps: download.folders)
+            } catch { self.error = "Couldn’t save “\(folder.name)”: " + Plain.message(error) }
+        }
     }
 
     /// A file dragged out: copy it, and for a move put the phone's original in its trash once the copy is verified.
     private func fulfil(_ promise: DragPromise, at url: URL, done: @escaping (Error?) -> Void) {
-        guard let queue, let phone = previewContext?.deviceId else { return done(CocoaError(.fileWriteUnknown)) }
+        guard let queue, let phone = previewContext?.deviceId, let client = conn?.client else {
+            return done(CocoaError(.fileWriteUnknown))
+        }
+        let e = promise.entry
+        let failure: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in self?.error = "“\(e.name)” wasn’t copied. It is still on the phone." }
+        }
         Task.detached { [weak self] in
-            await queue.move(promise.entry, to: url, copied: { t in
-                done(t?.state == .done ? nil : CocoaError(t?.state == .cancelled ? .userCancelled : .fileWriteUnknown))
-                if t?.state != .done {
-                    Task { @MainActor [weak self] in self?.error = "“\(promise.entry.name)” wasn’t copied. It is still on the phone." }
+            if e.kind == .directory {
+                guard let tree = try? await client.tree(id: e.id) else {
+                    done(CocoaError(.fileWriteUnknown))
+                    return failure()
                 }
-            }, trash: { [weak self] e in
-                await self?.trashMoved(e, droppedAt: url, from: phone, batch: promise.batch) ?? false
-            })
+                await queue.move(FolderDownload(e, tree: tree, at: url), copied: { failed in
+                    done(failed == 0 ? nil : CocoaError(.fileWriteUnknown))
+                    if failed > 0 { failure() }
+                }, trash: { [weak self] files in
+                    await self?.trashMoved(e, only: files, droppedAt: url, from: phone, batch: promise.batch) ?? false
+                })
+            } else {
+                await queue.move(e, to: url, copied: { t in
+                    done(t?.state == .done ? nil : CocoaError(t?.state == .cancelled ? .userCancelled : .fileWriteUnknown))
+                    if t?.state != .done { failure() }
+                }, trash: { [weak self] entry in
+                    await self?.trashMoved(entry, droppedAt: url, from: phone, batch: promise.batch) ?? false
+                })
+            }
         }
     }
 
-    private func trashMoved(_ e: FileEntry, droppedAt url: URL, from phone: String, batch: DragBatch) async -> Bool {
+    private func trashMoved(_ e: FileEntry, only: [FileEntry] = [], droppedAt url: URL, from phone: String,
+                            batch: DragBatch) async -> Bool {
         guard await batch.isMove() else { return false }
         // Dropped on another app (Mail, a browser): what it got is its own scratch copy, not a place to move to.
         guard TransferQueue.isLastingPlace(url) else {
@@ -570,14 +616,15 @@ final class AppModel: ObservableObject {
         let kept = "Copied “\(e.name)”, but it is still on the phone"
         guard previewContext?.deviceId == phone else { error = kept + "."; return false }
         do {
-            let result = try await sendToTrash([e]).first
+            let result = try await sendToTrash([e], only: only.isEmpty ? [:] : [e.id: only]).first
             guard let result, result.error.isEmpty else {
                 error = kept + (result.map { ": \($0.error)" } ?? ".")
                 return false
             }
             batch.trashIds.append(result.trashID)
             undoable = batch.trashIds
-            notice = "Moved \(Format.count(batch.trashIds.count, "file")) to this Mac. Originals are in the phone’s Trash."
+            notice = "Moved \(Format.count(batch.trashIds.count, "item")) to this Mac. Originals are in the phone’s Trash."
+            if !result.warning.isEmpty { error = result.warning }
             return true
         } catch {
             self.error = kept + ": " + Plain.message(error)
@@ -697,66 +744,109 @@ final class AppModel: ObservableObject {
     func chooseUpload() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = true
         panel.prompt = "Add to Phone"
         if panel.runModal() == .OK { upload(panel.urls) }
     }
 
-    /// Into the folder on screen. Names already there are asked about (Android storage ignores case).
+    /// Into the folder on screen, or `into`. Names already there are asked about (Android storage ignores case).
     func upload(_ urls: [URL], into target: String? = nil) {
-        guard let queue, state == .connected, location != .trash else { return }
-        let files = urls.filter { !$0.hasDirectoryPath }
-        error = files.count < urls.count ? "Whole folders can’t be added yet. Choose the files inside." : nil
+        guard let queue, let client = conn?.client, state == .connected, location != .trash else { return }
         let folder = target ?? path
         Task {
-            // The folder on screen is known; another one has to be asked what it holds.
-            var present = all.map(\.name)
-            if folder != path, let client = conn?.client {
-                present = []
-                do {
+            do {
+                // The folder on screen is known; another one has to be asked what it holds.
+                var present = all.map(\.name)
+                if folder != path {
+                    present = []
                     for try await page in client.list(id: folder) where !page.provisional { present += page.entries.map(\.name) }
-                } catch { self.error = Plain.message(error); return }
-            }
-            let taken = Set(present.map { $0.lowercased() })
-            let plan = ConflictPrompt.plan(files, taken: { taken.contains($0.lastPathComponent.lowercased()) },
-                                           where: name(of: folder), note: "Replace moves the old file to Trash.")
-            showingTransfers = !plan.isEmpty
-            for (url, conflict) in plan {
-                do { try await queue.upload(url, to: folder, conflict: conflict) } catch { self.error = Plain.message(error) }
-            }
+                }
+                let taken = Set(present.map { $0.lowercased() })
+                let isTaken = { (url: URL) in taken.contains(url.lastPathComponent.lowercased()) }
+                let isFolder = { (url: URL) in (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+                let files = urls.filter { !isFolder($0) }
+                let plan = ConflictPrompt.plan(files, taken: isTaken, where: name(of: folder),
+                                               note: "Replace moves the old file to Trash.")
+                let folders = ConflictPrompt.plan(urls.filter(isFolder), taken: isTaken, name: \.lastPathComponent,
+                                                  where: name(of: folder), replace: "Merge")
+                guard !plan.isEmpty || !folders.isEmpty else { return }
+                showingTransfers = true
+                try await queue.upload(plan.map { (url: $0.0, directory: folder, conflict: $0.1) })
+                var used = present
+                for (url, policy) in folders {
+                    var name = url.lastPathComponent
+                    if policy == .rename { name = Names.free(name, taken: used) }
+                    used.append(name)
+                    try await add(url, to: folder, as: name, merging: policy == .replace)
+                }
+                if !folders.isEmpty, folder == path { refresh() }
+            } catch { self.error = Plain.message(error) }
         }
+    }
+
+    /// Creates a Mac folder's layout on the phone, then queues its files.
+    private func add(_ source: URL, to destination: String, as name: String, merging: Bool) async throws {
+        guard let queue, let client = conn?.client else { return }
+        let tree = try await Task.detached { try LocalTree(source) }.value
+        var made: [[String]: String] = [:]         // folder in the tree -> path on the phone
+        var stamps: [FolderStamp] = []
+        for folder in tree.folders {
+            let parent = folder.path.count == 1 ? destination : made[Array(folder.path.dropLast())]!
+            let result = try await client.makeFolder(in: parent, name: folder.path.count == 1 ? name : folder.path.last!,
+                                                     existingOk: true)
+            guard result.error.isEmpty else { throw ClientError.server("“\(folder.path.last!)”: \(result.error)") }
+            made[folder.path] = result.path
+            stamps.append(FolderStamp(path: result.path, modifiedMs: folder.modifiedMs))
+        }
+        // Merging: what the phone already has in there.
+        var existing = Set<String>()
+        if merging, let top = made[tree.folders[0].path] {
+            existing = Set(try await client.tree(id: top).map { ($0.parent + "/" + $0.name).lowercased() })
+        }
+        let files = tree.files.map { ($0.url, made[$0.path]!) }
+        let plan = ConflictPrompt.plan(files, taken: { existing.contains(($0.1 + "/" + $0.0.lastPathComponent).lowercased()) },
+                                       name: { $0.0.lastPathComponent }, where: name,
+                                       note: "Replace moves the old file to Trash.")
+        try await queue.upload(plan.map { (url: $0.0.0, directory: $0.0.1, conflict: $0.1) }, stamps: stamps)
     }
 
     // MARK: Delete (004: always to a recoverable trash)
 
     func moveToTrash(_ chosen: [FileEntry]) {
-        let files = chosen.filter { $0.kind != .directory }
-        error = files.count < chosen.count ? "Whole folders can’t be deleted yet. Open the folder and select the files." : nil
-        guard !files.isEmpty else { return }
-        Task { await trash(files) }
+        guard !chosen.isEmpty else { return }
+        Task { await trash(chosen) }
     }
 
     /// Moves to the phone's trash and takes what went there off the screen.
-    func sendToTrash(_ files: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
+    func sendToTrash(_ items: [FileEntry], only: [String: [FileEntry]] = [:]) async throws -> [Andmac_V1_ItemResult] {
         guard let conn else { throw URLError(.notConnectedToInternet) }
         let folder = path
-        let results = try await conn.client.trash(files)
-        let gone = Set(results.filter { $0.error.isEmpty }.map(\.id))
+        let results = try await conn.client.trash(items, only: only)
+        // A folder that kept something stays on screen.
+        let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
+        if !only.isEmpty { await reload() }
         return results
     }
 
     /// Returns the ids that restore what was moved to Trash.
     @discardableResult
-    func trash(_ files: [FileEntry]) async -> [String] {
+    func trash(_ items: [FileEntry]) async -> [String] {
         guard conn != nil else { return [] }
+        let noun = items.contains { $0.kind == .directory } ? "item" : "file"
         do {
-            let results = try await sendToTrash(files)
+            if items.contains(where: { $0.kind == .directory }) {
+                undoable = []
+                notice = "Moving to Trash…"
+            }
+            let results = try await sendToTrash(items)
             let done = results.filter { $0.error.isEmpty }
             undoable = done.map(\.trashID)
-            notice = done.isEmpty ? "" : "Moved \(Format.count(done.count, "file")) to Trash"
+            notice = done.isEmpty ? "" : "Moved \(Format.count(done.count, noun)) to Trash"
             if let failed = results.first(where: { !$0.error.isEmpty }) {
-                error = "Couldn’t delete \(Format.count(results.count - done.count, "file")): \(failed.error)"
+                error = "Couldn’t delete \(Format.count(results.count - done.count, noun)): \(failed.error)"
+            } else if let partial = done.first(where: { !$0.warning.isEmpty }) {
+                error = partial.warning
             }
             return done.map(\.trashID)
         } catch {
@@ -777,7 +867,7 @@ final class AppModel: ObservableObject {
             let results = try await conn.client.restore(trashIds)
             undoable.removeAll { trashIds.contains($0) }
             let done = results.filter { $0.error.isEmpty }.count
-            notice = "Put back \(Format.count(done, "file"))"
+            notice = "Put back \(Format.count(done, "item"))"
             if let failed = results.first(where: { !$0.error.isEmpty }) { error = "Couldn’t put it back: \(failed.error)" }
             if location == .trash { trashed = try await conn.client.trashList() }
             refresh()
@@ -793,14 +883,16 @@ final class AppModel: ObservableObject {
         let chosen = trashed.filter { trashIds.contains($0.trashID) }
         guard let conn, !chosen.isEmpty else { return }
         let size = Format.bytes(chosen.reduce(0) { $0 + $1.size })
-        var text = "\(Format.count(chosen.count, "file")), \(size). You can’t undo this."
+        let files = chosen.reduce(0) { $0 + ($1.folder ? Int($1.fileCount) : 1) }
+        let noun = chosen.contains(where: \.folder) ? "item" : "file"
+        var text = "\(Format.count(files, "file")), \(size). You can’t undo this."
         // "s:" ids are Android's own trash, which every app on the phone shares.
         if chosen.contains(where: { $0.trashID.hasPrefix("s:") }) {
             text += " This can include photos, videos and audio deleted by other apps on the phone."
         }
         // Emptying the Trash asks whatever the setting says.
         guard !(emptying || Prefs.asksBeforeDeleting)
-                || confirmPermanent(emptying ? "Empty the phone’s Trash?" : "Delete \(Format.count(chosen.count, "file")) permanently?",
+                || confirmPermanent(emptying ? "Empty the phone’s Trash?" : "Delete \(Format.count(chosen.count, noun)) permanently?",
                                     text, button: emptying ? "Empty Trash" : "Delete") else { return }
         Task {
             do {
@@ -809,7 +901,7 @@ final class AppModel: ObservableObject {
                 undoable.removeAll { done.contains($0) }
                 trashSelection.subtract(done)
                 let freed = chosen.filter { done.contains($0.trashID) }.reduce(0) { $0 + $1.size }
-                notice = done.isEmpty ? "" : "Deleted \(Format.count(done.count, "file")), freed \(Format.bytes(freed))"
+                notice = done.isEmpty ? "" : "Deleted \(Format.count(done.count, noun)), freed \(Format.bytes(freed))"
                 if let failed = results.first(where: { !$0.error.isEmpty }) {
                     error = "Couldn’t delete \(Format.count(results.count - done.count, "file")): \(failed.error)"
                 }
@@ -828,15 +920,15 @@ final class AppModel: ObservableObject {
     /// Asks, then moves to Trash and deletes exactly what that returned, so the phone's own rule (only things in
     /// its trash are ever destroyed) still holds. The result describes the first file, for the preview.
     @discardableResult
-    func deleteLive(_ chosen: [FileEntry]) async -> Removal {
-        let files = chosen.filter { $0.kind != .directory }
-        error = files.count < chosen.count ? "Whole folders can’t be deleted yet. Open the folder and select the files." : nil
+    func deleteLive(_ files: [FileEntry]) async -> Removal {
         guard let conn, !files.isEmpty else { return .kept }
-        let size = Format.bytes(files.reduce(0) { $0 + $1.size })
-        let what = files.count == 1 ? "“\(files[0].name)”" : Format.count(files.count, "file")
+        let folders = files.contains { $0.kind == .directory }
+        let noun = folders ? "item" : "file"
+        let what = files.count == 1 ? "“\(files[0].name)”" : Format.count(files.count, noun)
+        let detail = folders ? "Everything inside folders is deleted too."
+            : "\(Format.count(files.count, "file")), \(Format.bytes(files.reduce(0) { $0 + $1.size }))."
         guard !Prefs.asksBeforeDeleting
-                || confirmPermanent("Delete \(what) permanently?",
-                                    "\(Format.count(files.count, "file")), \(size). You can’t undo this.", button: "Delete")
+                || confirmPermanent("Delete \(what) permanently?", detail + " You can’t undo this.", button: "Delete")
         else { return .kept }
         let trashIds = await trash(files)
         guard !trashIds.isEmpty else { return .kept }
@@ -846,8 +938,8 @@ final class AppModel: ObservableObject {
             let done = Set(results.filter { $0.error.isEmpty }.map(\.id))
             let left = trashIds.filter { !done.contains($0) }
             undoable = left
-            notice = left.isEmpty ? "Deleted \(Format.count(done.count, "file")) permanently"
-                : "\(Format.count(left.count, "file")) could not be deleted and \(left.count == 1 ? "is" : "are") in Trash"
+            notice = left.isEmpty ? "Deleted \(Format.count(done.count, noun)) permanently"
+                : "\(Format.count(left.count, noun)) could not be deleted and \(left.count == 1 ? "is" : "are") in Trash"
             return left.isEmpty ? .deleted : .trashed(left[0])
         } catch {
             undoable = trashIds
@@ -951,11 +1043,26 @@ final class AppModel: ObservableObject {
     private func apply(_ list: [Transfer]) {
         if list != transfers {
             transfers = list
-            updateCopies()
+            // Looking for every saved file on disk is too much to do on each progress tick.
+            let saved = list.filter { !$0.isUpload && $0.state == .done }.count
+            if saved != savedCount { savedCount = saved; updateCopies() }
         }
         let uploaded = list.filter { $0.isUpload && $0.state == .done && !seenUploads.contains($0.id) }
         seenUploads.formUnion(uploaded.map(\.id))
-        if state == .connected, uploaded.contains(where: { $0.fileId == path }) { refresh() }
+        if state == .connected, uploaded.contains(where: { $0.fileId == path }) { refreshSoon() }
+    }
+
+    private var refreshDue = false
+
+    /// Coalesced: many small changes in a row re-list the folder once.
+    func refreshSoon() {
+        guard !refreshDue else { return }
+        refreshDue = true
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            refreshDue = false
+            await reload()
+        }
     }
 
     private func updateCopies() {

@@ -7,7 +7,7 @@ private struct TrashRow: Identifiable {
     var name: String { item.name }
     var daysLeft: Int { max(0, Int((Double(item.expiresMs) / 1000 - Date().timeIntervalSince1970) / 86400)) }
     var icon: NSImage {
-        var e = FileEntry(); e.name = item.name
+        var e = FileEntry(); e.name = item.name; e.kind = item.folder ? .directory : .other
         return FileIcon.image(for: e)
     }
 }
@@ -50,6 +50,9 @@ struct TrashView: View {
                     Image(nsImage: row.icon).resizable().frame(width: Metric.listIcon, height: Metric.listIcon)
                         .accessibilityHidden(true)
                     Text(row.name).lineLimit(1).truncationMode(.middle)
+                    if row.item.folder {
+                        Text(Format.count(Int(row.item.fileCount), "file")).foregroundStyle(.secondary)
+                    }
                 }
             }.width(min: 200, ideal: 320)
             TableColumn("Original Folder") { row in

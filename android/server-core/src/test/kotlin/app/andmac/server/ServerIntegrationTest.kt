@@ -16,6 +16,7 @@ import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
 import app.andmac.proto.TrashTarget
+import app.andmac.proto.TreeRequest
 import app.andmac.proto.UploadResult
 import app.andmac.proto.ThumbBatchRequest
 import app.andmac.proto.ThumbFormat
@@ -68,7 +69,8 @@ class ServerIntegrationTest {
         }
         File(root, "notes.txt").writeText("0123456789".repeat(100))
         identity = TlsIdentity.generate()
-        val source = FsFileSource(listOf(root))
+        val trash = Trash(listOf(root), now = { now })
+        val source = FsFileSource(listOf(root), trashed = trash::hides)
         macIdentity = TlsIdentity.generate()
         pairing = PairingManager(FilePeerStore(File(root.parentFile, "peers-${root.name}")), clock = { now })
         pairing.redeem(pairing.startPairing(), macIdentity.fingerprintHex, "test mac")   // most tests: already paired
@@ -79,7 +81,7 @@ class ServerIntegrationTest {
                 override fun info() = DeviceInfo(device_id = "d1", name = "test")
                 override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
             },
-            Trash(listOf(root), now = { now }),
+            trash,
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -586,5 +588,122 @@ class ServerIntegrationTest {
         assertEquals("abc", File(to, "in/a.txt").readText())
         assertEquals(1_500_000_000_000L, File(to, "in/a.txt").lastModified())
         assertTrue(root.list()!!.none { it.startsWith(Uploads.PREFIX) })
+    }
+
+    private fun restore(id: String) = ItemResults.ADAPTER.decode(
+        post("/trash/restore", RestoreRequest.ADAPTER.encode(RestoreRequest(listOf(id)))),
+    ).results.single()
+
+    private fun deleteForGood(id: String) = ItemResults.ADAPTER.decode(
+        post("/trash/delete", TrashDeleteRequest.ADAPTER.encode(TrashDeleteRequest(listOf(id)))),
+    ).results.single()
+
+    private fun album(): File {
+        val album = File(root, "album").apply { File(this, "inner/empty").mkdirs() }
+        File(album, "a.txt").writeText("aaaa")
+        File(album, "inner/b.txt").writeText("bb")
+        File(album, "inner").setLastModified(1_500_000_000_000L)
+        return album
+    }
+
+    @Test
+    fun foldersGoToTheTrashAsOneAndAreRebuilt() {
+        val album = album()
+        val done = trashOne(album.path, 0)
+        assertEquals("", done.error)
+        assertTrue(!album.exists())
+        val item = trashList().single()
+        assertTrue(item.folder)
+        assertEquals(2, item.file_count)
+        assertEquals(6L, item.size)
+        assertEquals("", restore(done.trash_id).error)
+        assertEquals("aaaa", File(album, "a.txt").readText())
+        assertEquals("bb", File(album, "inner/b.txt").readText())
+        assertTrue(File(album, "inner/empty").isDirectory)
+        assertEquals(1_500_000_000_000L, File(album, "inner").lastModified())
+        assertTrue(trashList().isEmpty())
+    }
+
+    @Test
+    fun folderDeletedForGoodAndExpired() {
+        val gone = trashOne(album().path, 0).trash_id
+        assertEquals("", deleteForGood(gone).error)
+        assertTrue(trashList().isEmpty())
+        assertTrue(File(root, Trash.DIRECTORY).walk().none { it.name == "a.txt" || it.name == "b.txt" })
+
+        trashOne(album().path, 0)
+        now += Trash.KEEP_MS + 1
+        assertTrue(trashList().isEmpty())
+    }
+
+    @Test
+    fun aMoveTrashesOnlyWhatWasCopied() {
+        val album = album()
+        File(album, "late.txt").writeText("arrived during the copy")
+        val only = listOf(
+            TrashTarget(id = File(album, "a.txt").path, size = 4), TrashTarget(id = File(album, "inner/b.txt").path, size = 999),
+        )
+        val done = ItemResults.ADAPTER.decode(
+            post("/trash", TrashRequest.ADAPTER.encode(TrashRequest(listOf(TrashTarget(id = album.path, only = only))))),
+        ).results.single()
+        assertEquals("", done.error)
+        assertTrue(!File(album, "a.txt").exists())
+        assertTrue(File(album, "inner/b.txt").exists())            // changed since it was copied
+        assertTrue(File(album, "late.txt").exists())
+    }
+
+    /** Like MediaStore: the file stays where it is under a hidden name. */
+    private class InPlaceTrash : SystemTrash {
+        private val held = LinkedHashMap<String, Pair<File, File>>()
+        private var next = 0
+        override fun trash(file: File): String? {
+            if (!file.name.endsWith(".jpg")) return null
+            val id = "s:t:${next++}"
+            val hidden = File(file.parentFile, ".trashed-1-${file.name}")
+            check(file.renameTo(hidden))
+            held[id] = hidden to file
+            return id
+        }
+        override fun list() = held.map { (id, f) -> TrashedFile(id, f.second.name, f.second.path, f.first.length(), 0) }
+        override fun restore(trashId: String): File {
+            val (hidden, original) = held.remove(trashId)!!
+            check(hidden.renameTo(original))
+            return original
+        }
+        override fun delete(trashId: String) { check(held.remove(trashId)!!.first.delete()) }
+    }
+
+    @Test
+    fun aFolderOfMediaIsHiddenUntilItsFilesAreGone() {
+        val dir = root.canonicalFile
+        val photos = File(dir, "photos").apply { mkdirs() }
+        File(photos, "p.jpg").writeText("jpg")
+        val trash = Trash(listOf(dir), InPlaceTrash())
+        val source = FsFileSource(listOf(dir), trashed = trash::hides)
+        fun listed() = source.list(dir.path)!!.any { it.name == "photos" }
+
+        val id = trash.trashFolder(photos).trashId
+        assertTrue(photos.isDirectory)                              // the trashed photo is still in it
+        assertTrue(!listed())
+        assertEquals(listOf("photos"), trash.list().map { it.name })
+        trash.restore(id)
+        assertTrue(listed() && File(photos, "p.jpg").exists())
+
+        val again = trash.trashFolder(photos).trashId
+        File(photos, "new.txt").writeText("someone saved here")
+        assertTrue(listed())                                        // never hide a file
+        File(photos, "new.txt").delete()
+        trash.delete(again)
+        assertTrue(!photos.exists())
+    }
+
+    @Test
+    fun treeListsEverythingWithItsFolder() {
+        val album = album()
+        val framed = post("/tree", TreeRequest.ADAPTER.encode(TreeRequest(album.path)))
+        val page = ListDirPage.ADAPTER.decode(framed.copyOfRange(4, framed.size))
+        assertEquals("", page.next_cursor)
+        val paths = page.entries.map { File(it.parent, it.name).relativeTo(album.canonicalFile).path }.toSet()
+        assertEquals(setOf("a.txt", "inner", "inner/b.txt", "inner/empty"), paths)
     }
 }

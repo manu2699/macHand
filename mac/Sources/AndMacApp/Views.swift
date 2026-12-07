@@ -79,7 +79,7 @@ struct BrowserView: View {
                 Divider()
                 Button("Save to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
                 Button("New Folder") { model.newFolder() }
-                Button("Add Files to Phone…") { model.chooseUpload() }
+                Button("Add to Phone…") { model.chooseUpload() }
                 Divider()
                 Toggle("Show Hidden Files", isOn: $model.showHidden)
                 Button("Refresh") { model.refresh() }

@@ -76,7 +76,9 @@ class FileOps(
                 "skip" -> return null
                 "replace" -> {
                     require(!from.path.startsWith(to.canonicalPath + File.separator)) { "that would replace its own folder" }
-                    trash.trash(to)
+                    if (to.isDirectory) trash.trashFolder(to) else trash.trash(to)
+                    // Media in a trashed folder stays on disk until it expires, so the name may still be taken.
+                    if (to.exists()) to = Trash.freeName(to)
                 }
                 else -> throw Exists()
             }

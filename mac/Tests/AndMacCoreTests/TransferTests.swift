@@ -59,6 +59,9 @@ private final class FakePhone: TransferSource, @unchecked Sendable {
 
     func abortUpload(_ spec: UploadSpec) async throws { aborted = true }
 
+    private(set) var folderDates: [String: Int64] = [:]
+    func setFolderDate(_ path: String, modifiedMs: Int64) async throws { folderDates[path] = modifiedMs }
+
     func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64) {
         (wrongHash ? Data(count: 32) : Data(SHA256.hash(data: content)), Int64(content.count), modifiedMs)
     }
@@ -362,5 +365,71 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         for name in ["a.docx", "a.pdf", "a.jpg", "a.mp4", "a.txt", "a.zip", "a.apk", "noextension"] {
             #expect(!OpenedFiles.isRunnable(name), "\(name)")
         }
+    }
+}
+
+@Suite struct FolderCopyTests {
+    private func item(_ name: String, in parent: String, folder: Bool = false, data: Data = Data(), ms: Int64 = 1_500_000_000_000) -> FileEntry {
+        var e = FileEntry(); e.id = parent + "/" + name; e.name = name; e.parent = parent; e.modifiedMs = ms
+        e.kind = folder ? .directory : .other; e.size = UInt64(data.count)
+        return e
+    }
+
+    @Test func copiesTheLayoutAndDatesFoldersLast() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        var album = FileEntry(); album.id = "/s/album"; album.name = "album"; album.kind = .directory
+        album.modifiedMs = 1_400_000_000_000
+        let tree = [item("inner", in: "/s/album", folder: true), item("a.bin", in: "/s/album", data: content),
+                    item(".nomedia", in: "/s/album/inner", data: content), item("empty", in: "/s/album/inner", folder: true)]
+        let plan = FolderDownload(album, tree: tree, at: dir.appendingPathComponent("album"))
+        let q = try TransferQueue(database: nil, retryDelay: 0.01)
+        await q.attach(deviceId: "d", source: phone)
+        let trashed = Trashed()
+        let moved = await q.move(plan, trash: { files in files.forEach { trashed.add($0.id) }; return true })
+        #expect(moved)
+        #expect(trashed.ids.sorted() == ["/s/album/a.bin", "/s/album/inner/.nomedia"])
+        let top = dir.appendingPathComponent("album")
+        #expect(try Data(contentsOf: top.appendingPathComponent("inner/.nomedia")) == content)
+        #expect(FileManager.default.fileExists(atPath: top.appendingPathComponent("inner/empty").path))
+        let date = try FileManager.default.attributesOfItem(atPath: top.path)[.modificationDate] as! Date
+        #expect(abs(date.timeIntervalSince1970 - 1_400_000_000) < 0.01)
+    }
+
+    @Test func nothingIsTrashedWhenOneFileFails() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        phone.wrongHash = true
+        var album = FileEntry(); album.id = "/s/a"; album.name = "a"; album.kind = .directory
+        let q = try TransferQueue(database: nil, retryDelay: 0.01)
+        await q.attach(deviceId: "d", source: phone)
+        let trashed = Trashed()
+        let plan = FolderDownload(album, tree: [item("x", in: "/s/a", data: content)], at: dir.appendingPathComponent("a"))
+        let moved = await q.move(plan, trash: { files in files.forEach { trashed.add($0.id) }; return true })
+        #expect(!moved)
+        #expect(trashed.ids.isEmpty)
+    }
+
+    @Test func namesFromThePhoneCannotLeaveTheFolder() {
+        var f = FileEntry(); f.name = "a"; f.kind = .directory
+        let plan = FolderDownload(f, tree: [item("..", in: "/s/a")], at: URL(fileURLWithPath: "/tmp/a"))
+        #expect(plan.files[0].url.path == "/tmp/a/_")
+    }
+
+    @Test func uploadedFoldersGetTheirDatesAfterTheFiles() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        let top = dir.appendingPathComponent("up")
+        try FileManager.default.createDirectory(at: top.appendingPathComponent("in"), withIntermediateDirectories: true)
+        try content.write(to: top.appendingPathComponent("in/f.bin"))
+        try Data().write(to: top.appendingPathComponent(".DS_Store"))
+        try FileManager.default.createSymbolicLink(at: top.appendingPathComponent("link"), withDestinationURL: dir)
+        let tree = try LocalTree(top)
+        #expect(tree.folders.map(\.path) == [["up"], ["up", "in"]])
+        #expect(tree.files.map(\.url.lastPathComponent) == ["f.bin"])
+        let q = try TransferQueue(database: nil, retryDelay: 0.01)
+        await q.attach(deviceId: "d", source: phone)
+        let ids = try await q.upload([(url: tree.files[0].url, directory: "/s/up/in", conflict: .rename)],
+                                     stamps: [FolderStamp(path: "/s/up", modifiedMs: 5), FolderStamp(path: "/s/up/in", modifiedMs: 7)])
+        _ = await q.wait(ids[0])
+        while phone.folderDates.count < 2 { try await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(phone.folderDates == ["/s/up": 5, "/s/up/in": 7])
     }
 }

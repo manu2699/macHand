@@ -46,7 +46,8 @@ final class DragPromiser: NSObject, NSFilePromiseProviderDelegate {
     }
 
     @MainActor func provider(for e: FileEntry) -> NSFilePromiseProvider {
-        let type = UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
+        let type: UTType = e.kind == .directory ? .folder
+            : UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
         let p = NSFilePromiseProvider(fileType: type.identifier, delegate: self)
         let batch = batch ?? DragBatch()
         self.batch = batch
@@ -101,8 +102,9 @@ enum ConflictPrompt {
         plan(urls, taken: taken, name: \.lastPathComponent, where: place, note: note)
     }
 
+    /// `replace` names the third choice: for folders it is Merge.
     static func plan<T>(_ items: [T], taken: (T) -> Bool, name: (T) -> String, where place: String,
-                        note: String = "") -> [(T, ConflictPolicy)] {
+                        note: String = "", replace: String = "Replace") -> [(T, ConflictPolicy)] {
         var plan: [(T, ConflictPolicy)] = []
         var forAll: NSApplication.ModalResponse?
         for item in items {
@@ -114,7 +116,7 @@ enum ConflictPrompt {
                 alert.informativeText = note
                 alert.addButton(withTitle: "Keep Both")
                 alert.addButton(withTitle: "Skip")
-                alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+                alert.addButton(withTitle: replace).hasDestructiveAction = replace == "Replace"
                 alert.showsSuppressionButton = true
                 alert.suppressionButton?.title = "Apply to all"
                 answer = alert.runModal()

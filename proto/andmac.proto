@@ -144,6 +144,7 @@ message ItemResult {
   string path = 3;           // restore: where it is now
   string error = 4;          // non-empty = nothing happened to this item
   bool exists = 5;           // move: the name is taken and no conflict policy was given
+  string warning = 6;        // trash of a folder: done, but some files stayed
 }
 
 message ItemResults {

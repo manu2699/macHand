@@ -499,6 +499,9 @@ public nonisolated struct Andmac_V1_ItemResult: Sendable {
   /// move: the name is taken and no conflict policy was given
   public var exists: Bool = false
 
+  /// trash of a folder: done, but some files stayed
+  public var warning: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1507,7 +1510,7 @@ nonisolated extension Andmac_V1_TrashRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}trash_id\0\u{1}path\0\u{1}error\0\u{1}exists\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}trash_id\0\u{1}path\0\u{1}error\0\u{1}exists\0\u{1}warning\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1520,6 +1523,7 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
       case 3: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.error) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.exists) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.warning) }()
       default: break
       }
     }
@@ -1541,6 +1545,9 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
     if self.exists != false {
       try visitor.visitSingularBoolField(value: self.exists, fieldNumber: 5)
     }
+    if !self.warning.isEmpty {
+      try visitor.visitSingularStringField(value: self.warning, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1550,6 +1557,7 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.path != rhs.path {return false}
     if lhs.error != rhs.error {return false}
     if lhs.exists != rhs.exists {return false}
+    if lhs.warning != rhs.warning {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

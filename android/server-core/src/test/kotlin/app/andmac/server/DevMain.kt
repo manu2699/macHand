@@ -13,7 +13,8 @@ fun main(args: Array<String>) {
     val tmp = System.getProperty("java.io.tmpdir")
     val identity = TlsIdentity.loadOrCreate(File(tmp, "andmac-dev.p12"))
     val pairing = PairingManager(FilePeerStore(File(tmp, "andmac-dev-peers")))
-    val source = FsFileSource(roots)
+    val trash = Trash(roots)
+    val source = FsFileSource(roots, trashed = trash::hides)
     val cache = ThumbDiskCache(File(tmp, "andmac-dev-thumbs"))
     val server = AndMacServer(
         ServerConfig(identity, port, pairing), source, ThumbService(source, JvmThumbGenerator(), cache),
@@ -26,7 +27,7 @@ fun main(args: Array<String>) {
                 )
             }
         },
-        Trash(roots),
+        trash,
     )
     server.start()
     val code = pairing.startPairing(ttlMs = 600_000)

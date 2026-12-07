@@ -184,12 +184,22 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     // MARK: Trash (004)
 
-    /// Moves files to the phone's recoverable trash. `size` guards against acting on a changed file.
-    public func trash(_ items: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
+    private static func target(_ e: FileEntry) -> Andmac_V1_TrashTarget {
+        var t = Andmac_V1_TrashTarget(); t.id = e.id; t.size = e.size
+        return t
+    }
+
+    /// Moves files and folders to the phone's recoverable trash. `size` guards against acting on a changed file.
+    /// `only`, per folder id, limits that folder to these files (what a move has copied).
+    public func trash(_ items: [FileEntry], only: [String: [FileEntry]] = [:]) async throws -> [Andmac_V1_ItemResult] {
         var r = Andmac_V1_TrashRequest()
-        r.items = items.map { var t = Andmac_V1_TrashTarget(); t.id = $0.id; t.size = $0.size; return t }
+        r.items = items.map { e in
+            var t = Self.target(e)
+            t.only = (only[e.id] ?? []).map(Self.target)
+            return t
+        }
         var req = request("/trash", method: "POST", body: try r.serializedData())
-        req.timeoutInterval = 300
+        req.timeoutInterval = 3600
         return try Andmac_V1_ItemResults(serializedBytes: try await unary(req)).results
     }
 
@@ -281,6 +291,22 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     public func abortUpload(_ spec: UploadSpec) async throws {
         _ = try await unary(uploadRequest(spec, method: "DELETE", all: false))
+    }
+
+    /// Everything under a folder. Throws rather than return part of it.
+    public func tree(id: String) async throws -> [FileEntry] {
+        var r = Andmac_V1_TreeRequest(); r.id = id
+        var req = request("/tree", method: "POST", body: try r.serializedData())
+        req.timeoutInterval = 600
+        var all: [FileEntry] = []
+        var whole = false
+        for try await page in frameStream(req, decode: { try ListDirPage(serializedBytes: $0) }) {
+            if !page.error.isEmpty { throw ClientError.server(page.error) }
+            all += page.entries
+            whole = page.nextCursor.isEmpty
+        }
+        guard whole else { throw URLError(.networkConnectionLost) }
+        return all
     }
 
     /// Streamed, paged directory listing: yields one page per server frame.

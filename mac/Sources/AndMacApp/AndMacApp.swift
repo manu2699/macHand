@@ -42,7 +42,7 @@ private struct Menus: Commands {
             Button("New Folder") { model.newFolder() }.keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!connected || inTrash)
             Button("Rename") { model.beginRename() }.disabled(model.selectionCount != 1 || inTrash)
-            Button("Add Files to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Add to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(!connected || inTrash)
             Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
             Button("Share…") { model.share() }.disabled(!hasSelection)

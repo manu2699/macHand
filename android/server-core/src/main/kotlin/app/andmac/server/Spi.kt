@@ -17,6 +17,9 @@ interface FileSource {
     /** Unsorted entries of a directory; null if not a readable directory in the exposed roots. */
     fun list(id: String): List<FileEntry>? = listing(id)?.complete()
 
+    /** Everything under a folder, one list per directory with `parent` set, folders before what is in them. */
+    fun tree(id: String): Sequence<List<FileEntry>>?
+
     /** The real file behind [id] for ranged reads; null if missing, a directory, or outside roots. */
     fun resolveFile(id: String): File?
 
@@ -75,7 +78,11 @@ interface SystemTrash {
     fun delete(trashId: String)
 }
 
-data class TrashedFile(val trashId: String, val name: String, val originalPath: String, val size: Long, val expiresMs: Long)
+data class TrashedFile(
+    val trashId: String, val name: String, val originalPath: String, val size: Long, val expiresMs: Long,
+    val folder: Boolean = false,
+    val fileCount: Int = 0,
+)
 
 /** Ids are either absolute paths (directories, unindexed files) or index ids with this prefix (005). */
 const val STABLE_ID_PREFIX = "m:"

@@ -71,15 +71,16 @@ class ServerService : Service() {
             val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
             val ids = Identity(this)
             val roots = listOf(android.os.Environment.getExternalStorageDirectory()) + extraVolumeRoots()
+            val scan: (File) -> Unit = { scanNow(this, it) }
+            val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
             val source = FsFileSource(
                 roots = roots,
                 enricher = MediaStoreEnricher(this),
+                trashed = trash::hides,
             ).apply { onTiming = { android.util.Log.i("andmac", it) } }
             val thumbs = ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
                 .apply { onTiming = { android.util.Log.i("andmac", it) } }
             val provider = AndroidDeviceProvider(this, ids.deviceId)
-            val scan: (File) -> Unit = { scanNow(this, it) }
-            val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
             kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
             val ops = app.andmac.server.FileOps({ roots }, trash, scan)

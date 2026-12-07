@@ -12,6 +12,8 @@ import java.net.URLConnection
 class FsFileSource(
     private val roots: List<File>,
     private val enricher: MetaEnricher? = null,
+    /** Folders that are in the trash although still on disk. */
+    private val trashed: (File) -> Boolean = { false },
 ) : FileSource {
     private val canonicalRoots = roots.map { it.canonicalFile }
 
@@ -44,12 +46,31 @@ class FsFileSource(
         return object : DirListing {
             override val indexed: List<FileEntry> = meta.mapNotNull { (path, m) ->
                 if (isHidden(path.substringAfterLast('/'))) null
+                else if (m.isDirectory && trashed(File(path))) null
                 else if (m.isDirectory) toEntry(File(path), true, 0, maxOf(m.modifiedMs, 0), m)
                 else if (m.size >= 0 && m.modifiedMs >= 0) toEntry(File(path), false, m.size, m.modifiedMs, m)
                 else null
             }
 
             override fun complete() = walk(dir, meta, indexMs)
+        }
+    }
+
+    override fun tree(id: String): Sequence<List<FileEntry>>? {
+        val top = resolve(id)?.takeIf { it.isDirectory } ?: return null
+        return sequence {
+            val pending = ArrayDeque(listOf(top))
+            while (pending.isNotEmpty()) {
+                val dir = pending.removeFirst()
+                // One folder that cannot be read would make the copy silently incomplete.
+                val entries = checkNotNull(listing(dir.path)?.complete()) { "cannot read ${dir.name}" }
+                for (e in entries) {
+                    if (e.kind != FileKind.FILE_KIND_DIRECTORY) continue
+                    val child = File(dir, e.name)
+                    if (!java.nio.file.Files.isSymbolicLink(child.toPath())) pending.addLast(child)
+                }
+                yield(entries.map { it.copy(parent = dir.path) })
+            }
         }
     }
 
@@ -68,6 +89,7 @@ class FsFileSource(
             } else {
                 statted++
                 val a = readAttrs(f) ?: continue
+                if (a.isDirectory && trashed(f)) continue
                 out += toEntry(f, a.isDirectory, a.size(), a.lastModifiedTime().toMillis(), m)
             }
         }

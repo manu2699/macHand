@@ -466,7 +466,7 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         private func dragged(_ e: FileEntry) -> NSPasteboardWriting? {
-            return model.promiser.provider(for: e)
+            model.promiser.provider(for: e)
         }
 
         /// The folder at this position that dragged files may go into; not one of the dragged ones.
@@ -583,7 +583,7 @@ struct ThumbGrid: NSViewRepresentable {
             }
             guard let index, index >= 0, index < items.count else {
                 add("New Folder", "folder.badge.plus", #selector(newFolderClicked))
-                add("Add Files from Mac…", "plus", #selector(addClicked))
+                add("Add from Mac…", "plus", #selector(addClicked))
                 if !model.clipboard.isEmpty {
                     add("Move \(Format.count(model.clipboard.count, "Item")) Here", "arrow.right.doc.on.clipboard", #selector(moveHereClicked))
                 }
@@ -606,20 +606,16 @@ struct ThumbGrid: NSViewRepresentable {
             let subject = chosen.count == 1 ? "“\(chosen[0].name)”" : "\(chosen.count) Items"
             add("Open", "arrow.up.forward.square", #selector(openClicked))
             if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
-            if !files.isEmpty {
-                menu.addItem(.separator())
-                add("Move to Trash", "trash", #selector(trashClicked))
-            }
+            menu.addItem(.separator())
+            add("Move to Trash", "trash", #selector(trashClicked))
             menu.addItem(.separator())
             add("Get Info", "info.circle", #selector(infoClicked))
             if chosen.count == 1 { add("Rename", "pencil", #selector(renameClicked)) }
             add("Copy \(subject)", "doc.on.doc", #selector(copyNamesClicked))
-            if !files.isEmpty {
-                add("Quick Look \(subject)", "eye", #selector(lookClicked))
-                menu.addItem(.separator())
-                add("Save to Mac…", "square.and.arrow.down", #selector(copyClicked))
-                add("Share…", "square.and.arrow.up", #selector(shareClicked))
-            }
+            if !files.isEmpty { add("Quick Look \(subject)", "eye", #selector(lookClicked)) }
+            menu.addItem(.separator())
+            add("Save to Mac…", "square.and.arrow.down", #selector(copyClicked))
+            if !files.isEmpty { add("Share…", "square.and.arrow.up", #selector(shareClicked)) }
             return menu
         }
 

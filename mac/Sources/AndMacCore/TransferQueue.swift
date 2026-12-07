@@ -22,10 +22,18 @@ public protocol TransferSource: RangeSource {
     func uploadOffset(_ spec: UploadSpec, channel: FileChannel) async throws -> Int64
     func uploadChunk(_ spec: UploadSpec, offset: Int64, data: Data, channel: FileChannel) async throws -> UploadStep
     func abortUpload(_ spec: UploadSpec) async throws
+    /// Sets the date of a folder that was added to the phone.
+    func setFolderDate(_ path: String, modifiedMs: Int64) async throws
     func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64)
 }
 
 extension AndMacClient: TransferSource {
+    public func setFolderDate(_ path: String, modifiedMs: Int64) async throws {
+        let url = path as NSString
+        _ = try await makeFolder(in: url.deletingLastPathComponent, name: url.lastPathComponent, existingOk: true,
+                                 modifiedMs: modifiedMs)
+    }
+
     public func fileHash(id: String) async throws -> (sha256: Data, size: Int64, modifiedMs: Int64) {
         let h = try await hash(id: id)
         return (h.sha256, Int64(h.size), h.modifiedMs)
@@ -56,6 +64,8 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public var isUpload = false
     /// Upload: the path the phone gave the file, which differs from the name sent if that was taken.
     public var landed: String?
+    /// Set when part of a folder copy, whose folder dates are set once all of it has arrived.
+    public var group: String?
     public var state: State = .queued
     public var done: Int64 = 0
     public var error: String?
@@ -66,7 +76,7 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public var remainingSeconds: Double? { speed > 0 && state == .running ? Double(size - done) / speed : nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, landed, state, done, error, created
+        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, landed, group, state, done, error, created
     }
 }
 
@@ -82,6 +92,15 @@ public actor TransferQueue {
             set { lock.lock(); _done = newValue; lock.unlock() }
         }
     }
+    /// The folder dates a folder copy still has to set.
+    private struct Group: Codable {
+        let id: String
+        let deviceId: String
+        let isUpload: Bool
+        let stamps: [FolderStamp]
+    }
+    private var groups: [String: Group] = [:]
+
     private struct Running {
         let task: Task<Void, Never>
         let slot: Int
@@ -115,9 +134,16 @@ public actor TransferQueue {
                 t.column("id", .text).primaryKey()
                 t.column("json", .blob).notNull()
             }
+            try db.create(table: "groups", ifNotExists: true) { t in
+                t.column("id", .text).primaryKey()
+                t.column("json", .blob).notNull()
+            }
         }
         self.db = db
         let stored = try db.read { try Data.fetchAll($0, sql: "SELECT json FROM transfers") }
+        for data in try db.read({ try Data.fetchAll($0, sql: "SELECT json FROM groups") }) {
+            if let g = try? JSONDecoder().decode(Group.self, from: data) { groups[g.id] = g }
+        }
         transfers = stored.compactMap { try? JSONDecoder().decode(Transfer.self, from: $0) }
             .sorted { $0.created < $1.created }
             .map { stored in
@@ -147,6 +173,7 @@ public actor TransferQueue {
         self.deviceId = deviceId
         self.source = source
         self.reconnect = reconnect
+        for id in Array(groups.keys) { settle(id) }
         pump()
     }
 
@@ -163,17 +190,44 @@ public actor TransferQueue {
 
     @discardableResult
     public func download(_ e: FileEntry, to destination: URL, conflict: ConflictPolicy = .rename) -> String {
-        let t = Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: e.id, name: e.name, size: Int64(e.size),
-                         modifiedMs: e.modifiedMs, destination: destination.path, conflict: conflict, created: Date())
-        transfers.append(t)
-        save(t)
-        pump()
-        return t.id
+        add([downloadOf(e, to: destination, conflict: conflict)])[0]
+    }
+
+    /// Many at once, as one write. `stamps` are Mac folders to date once all of them have arrived.
+    @discardableResult
+    public func download(_ files: [(entry: FileEntry, url: URL, conflict: ConflictPolicy)], stamps: [FolderStamp] = []) -> [String] {
+        var added = files.map { downloadOf($0.entry, to: $0.url, conflict: $0.conflict) }
+        let group = makeGroup(stamps, upload: false)
+        for i in added.indices { added[i].group = group }
+        let ids = add(added)
+        if let group { settle(group) }              // an empty folder has nothing to wait for
+        return ids
+    }
+
+    private func downloadOf(_ e: FileEntry, to destination: URL, conflict: ConflictPolicy) -> Transfer {
+        Transfer(id: UUID().uuidString, deviceId: deviceId, fileId: e.id, name: e.name, size: Int64(e.size),
+                 modifiedMs: e.modifiedMs, destination: destination.path, conflict: conflict, created: Date())
     }
 
     @discardableResult
     public func upload(_ file: URL, to directory: String, name: String? = nil,
                        conflict: ConflictPolicy = .rename) throws -> String {
+        add([try uploadOf(file, to: directory, name: name, conflict: conflict)])[0]
+    }
+
+    /// Many at once. `stamps` are phone folders to date once all of them have arrived.
+    @discardableResult
+    public func upload(_ files: [(url: URL, directory: String, conflict: ConflictPolicy)],
+                       stamps: [FolderStamp] = []) throws -> [String] {
+        var added = try files.map { try uploadOf($0.url, to: $0.directory, name: nil, conflict: $0.conflict) }
+        let group = makeGroup(stamps, upload: true)
+        for i in added.indices { added[i].group = group }
+        let ids = add(added)
+        if let group { settle(group) }
+        return ids
+    }
+
+    private func uploadOf(_ file: URL, to directory: String, name: String?, conflict: ConflictPolicy) throws -> Transfer {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular else { throw TransferError.notAFile }
         let modified = (attributes[.modificationDate] as? Date) ?? Date()
@@ -181,10 +235,45 @@ public actor TransferQueue {
                          size: (attributes[.size] as? Int64) ?? 0, modifiedMs: Int64(modified.timeIntervalSince1970 * 1000),
                          destination: file.path, conflict: conflict, created: Date())
         t.isUpload = true
-        transfers.append(t)
-        save(t)
+        return t
+    }
+
+    private func add(_ added: [Transfer]) -> [String] {
+        transfers += added
+        try? db?.write { db in
+            for t in added { try Self.write(t, to: db) }
+        }
         pump()
-        return t.id
+        onChange?()
+        return added.map(\.id)
+    }
+
+    private func makeGroup(_ stamps: [FolderStamp], upload: Bool) -> String? {
+        guard !stamps.isEmpty else { return nil }
+        let group = Group(id: UUID().uuidString, deviceId: deviceId, isUpload: upload, stamps: stamps)
+        groups[group.id] = group
+        if let json = try? JSONEncoder().encode(group) {
+            try? db?.write { try $0.execute(sql: "INSERT INTO groups (id, json) VALUES (?, ?)", arguments: [group.id, json]) }
+        }
+        return group.id
+    }
+
+    /// Sets a folder copy's dates once nothing of it is still on the way. A failed file may yet be resumed.
+    private func settle(_ id: String) {
+        guard let group = groups[id],
+              !transfers.contains(where: { $0.group == id && $0.state != .done && $0.state != .cancelled }) else { return }
+        if group.isUpload && (source == nil || group.deviceId != deviceId) { return }     // when the phone is back
+        groups[id] = nil
+        try? db?.write { try $0.execute(sql: "DELETE FROM groups WHERE id = ?", arguments: [id]) }
+        let deepestFirst = group.stamps.filter { $0.modifiedMs > 0 }.sorted { $0.path.count > $1.path.count }
+        if group.isUpload, let source {
+            Task { for s in deepestFirst { try? await source.setFolderDate(s.path, modifiedMs: s.modifiedMs) } }
+        } else {
+            for s in deepestFirst {
+                let date = Date(timeIntervalSince1970: Double(s.modifiedMs) / 1000)
+                try? FileManager.default.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: s.path)
+            }
+        }
     }
 
     public func pause(_ id: String) {
@@ -218,7 +307,10 @@ public actor TransferQueue {
     }
 
     public func clearFinished() {
-        for t in transfers where t.state.finished { delete(t.id) }
+        let gone = transfers.filter(\.state.finished).map(\.id)
+        try? db?.write { db in
+            for id in gone { try db.execute(sql: "DELETE FROM transfers WHERE id = ?", arguments: [id]) }
+        }
         transfers.removeAll { $0.state.finished }
         onChange?()
     }
@@ -272,6 +364,23 @@ public actor TransferQueue {
         return !["/private/var/", "/var/", "/private/tmp/", "/tmp/"].contains { path.hasPrefix($0) }
     }
 
+    /// The same for a folder: only if every file of it is verified and in place does `trash` get them.
+    @discardableResult
+    public func move(_ folder: FolderDownload, copied: @Sendable (_ failed: Int) -> Void = { _ in },
+                     trash: @Sendable ([FileEntry]) async -> Bool) async -> Bool {
+        do { try folder.createFolders() } catch { copied(folder.files.count + 1); return false }
+        let ids = download(folder.files.map { ($0.entry, $0.url, ConflictPolicy.rename) }, stamps: folder.folders)
+        var failed = 0
+        for (id, file) in zip(ids, folder.files) {
+            let t = await wait(id)
+            let kept = t.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.destination)[.size] as? Int64 }
+            if t?.state != .done || t?.size != Int64(file.entry.size) || kept != t?.size { failed += 1 }
+        }
+        copied(failed)
+        guard failed == 0 else { return false }
+        return await trash(folder.files.map(\.entry))
+    }
+
     // MARK: Running
 
     private func transfer(_ id: String) -> Transfer? { transfers.first { $0.id == id } }
@@ -283,18 +392,19 @@ public actor TransferQueue {
         save(transfers[i])
         if transfers[i].state.finished {
             let t = transfers[i]
+            if let group = t.group { settle(group) }
             waiters.removeValue(forKey: id)?.forEach { $0.resume(returning: t) }
         }
         onChange?()
     }
 
     private func save(_ t: Transfer) {
-        guard let db, let json = try? JSONEncoder().encode(t) else { return }
-        try? db.write { try $0.execute(sql: "INSERT OR REPLACE INTO transfers (id, json) VALUES (?, ?)", arguments: [t.id, json]) }
+        try? db?.write { try Self.write(t, to: $0) }
     }
 
-    private func delete(_ id: String) {
-        try? db?.write { try $0.execute(sql: "DELETE FROM transfers WHERE id = ?", arguments: [id]) }
+    private static func write(_ t: Transfer, to db: Database) throws {
+        let json = try JSONEncoder().encode(t)
+        try db.execute(sql: "INSERT OR REPLACE INTO transfers (id, json) VALUES (?, ?)", arguments: [t.id, json])
     }
 
     private func stop(_ id: String) {
@@ -485,7 +595,7 @@ public enum TransferError: Error, CustomStringConvertible {
     public var description: String {
         switch self {
         case .changedOnMac: return "the file changed on the Mac during the copy"
-        case .notAFile: return "folders are not uploaded yet"
+        case .notAFile: return "that is not a file"
         case .changed: return "the file changed on the phone during the copy"
         case .corrupt: return "the copy does not match the phone's checksum"
         }

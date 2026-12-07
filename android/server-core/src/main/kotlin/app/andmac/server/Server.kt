@@ -11,6 +11,8 @@ import app.andmac.proto.TrashItem
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
 import app.andmac.proto.TrashRequest
+import app.andmac.proto.TrashTarget
+import app.andmac.proto.TreeRequest
 import app.andmac.proto.UploadResult
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
@@ -171,20 +173,39 @@ class AndMacServer(
             post("/trash") {
                 val req = TrashRequest.ADAPTER.decode(call.receive<ByteArray>())
                 val results = withContext(Dispatchers.IO) {
-                    req.items.map { item ->
-                        runCatching {
-                            val f = files.resolveFile(item.id) ?: error("not found")
-                            // A path can be reused: never delete something other than what was listed.
-                            check(f.length() == item.size) { "the file has changed; refresh first" }
-                            ItemResult(id = item.id, trash_id = trash.trash(f))
-                        }.getOrElse { ItemResult(id = item.id, error = it.message ?: it.javaClass.simpleName) }
-                    }
+                    req.items.map { item -> attempt(item.id) { toTrash(item) } }
                 }
                 call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
             }
+            post("/tree") {
+                val req = TreeRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val tree = withContext(Dispatchers.IO) { files.tree(req.id) }
+                call.respondBytesWriter(PROTO_STREAM) {
+                    suspend fun page(p: ListDirPage) = writeFrame(this, ListDirPage.ADAPTER.encode(p))
+                    if (tree == null) return@respondBytesWriter page(ListDirPage(error = "cannot list ${req.id}"))
+                    var pending = ArrayList<app.andmac.proto.FileEntry>()
+                    try {
+                        val iterator = tree.iterator()
+                        while (withContext(Dispatchers.IO) { iterator.hasNext() }) {
+                            pending.addAll(iterator.next())
+                            if (pending.size >= DEFAULT_PAGE) {
+                                page(ListDirPage(entries = pending, next_cursor = "more"))
+                                pending = ArrayList()
+                            }
+                        }
+                        // The last page says the tree is whole: a copy must not mistake a cut stream for the end.
+                        page(ListDirPage(entries = pending))
+                    } catch (e: IllegalStateException) {
+                        page(ListDirPage(error = e.message ?: "cannot list ${req.id}"))
+                    }
+                }
+            }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {
-                    TrashItem(trash_id = it.trashId, name = it.name, original_path = it.originalPath, size = it.size, expires_ms = it.expiresMs)
+                    TrashItem(
+                        trash_id = it.trashId, name = it.name, original_path = it.originalPath, size = it.size,
+                        expires_ms = it.expiresMs, folder = it.folder, file_count = it.fileCount,
+                    )
                 }
                 call.respondBytes(TrashList.ADAPTER.encode(TrashList(items)), PROTO)
             }
@@ -328,6 +349,19 @@ class AndMacServer(
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
         }
+    }
+
+    private fun toTrash(item: TrashTarget): ItemResult {
+        files.resolveDirectory(item.id)?.let { folder ->
+            val only = item.only.takeIf { it.isNotEmpty() }?.mapNotNull { t -> files.resolveFile(t.id)?.let { it.path to t.size } }?.toMap()
+            val done = trash.trashFolder(folder, only)
+            val warning = if (done.failed == 0) "" else "${done.failed} files stayed on the phone: ${done.firstError}"
+            return ItemResult(id = item.id, trash_id = done.trashId, warning = warning)
+        }
+        val f = checkNotNull(files.resolveFile(item.id)) { "not found" }
+        // A path can be reused: never delete something other than what was listed.
+        check(f.length() == item.size) { "the file has changed; refresh first" }
+        return ItemResult(id = item.id, trash_id = trash.trash(f))
     }
 
     /** A file or a folder inside the exposed storage. */
