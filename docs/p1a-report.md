@@ -31,6 +31,22 @@ Date: 2026-12-07. Validated on SM-S911B (Android 17) over Wi-Fi.
   was not seen end to end on the device (covered by unit test only).
 - Portrait and landscape placeholders and thumbnails are placed correctly; the 0-byte videos show a film icon.
 
+## Bonjour discovery (added after the first P1a pass, `4b7dce0`)
+
+The phone advertises `_andmac._tcp` with its device id; the Mac tries the discovered address, then the last
+one that worked, then the QR addresses, and saves what succeeded. Needed because the phone's IP changed
+between P0 and P1a (`.104` to `.101`).
+
+| On SM-S911B, saved address deliberately wrong | Result |
+|---|---|
+| Screen on | 3 of 3 connected via Bonjour, 0.41–0.46 s |
+| Locked and dozing for 2 minutes | 3 of 3, 0.49–0.61 s |
+
+Not covered: a long deep doze on battery (the phone was charging), a real network change while the server
+keeps running, and networks that block multicast (then each connect waits 2.5 s before trying saved
+addresses). The Mac app embeds an `Info.plist` with the Local Network usage text; the permission prompt was
+not exercised. Tests: 14/14 Mac, including a real mDNS lookup on this machine.
+
 ## Grid on the phone (DCIM/Camera, 4,036 items, release build, 120 Hz display)
 
 | Measure | Cold Mac cache* | Warm Mac cache* | Warm, after listing fix |
@@ -77,9 +93,6 @@ Old P0 pairing is void: protocol v2, new QR. Mac thumbnails cached under path id
 
 ## Open questions
 
-- **Bonjour discovery is not built, so a paired phone is only found at the address it had when paired.** The
-  phone's IP changed between P0 and P1a (`.104` to `.101`). Until 001's `_andmac._tcp` discovery exists, a
-  DHCP change means pairing again or using adb. Suggested next.
 - Unpairing while the phone is unreachable only forgets it on the Mac; the phone keeps the Mac until removed there.
 - Listing time (above): stream names before `readdir` completes, or list from the index first.
 - `CLAUDE.md` does not list decision 005 yet.
