@@ -74,6 +74,70 @@ class FsFileSource(
         }
     }
 
+    override fun search(query: String, scope: String, kinds: Set<FileKind>): Sequence<List<FileEntry>>? {
+        val tops = if (scope.isEmpty()) canonicalRoots else listOf(resolveDirectory(scope) ?: return null)
+        return sequence {
+            var batch = ArrayList<FileEntry>()
+            var sent = System.nanoTime()
+            val seen = HashSet<String>()
+            for (top in tops) {
+                for ((path, m) in enricher?.search(query, top, kinds).orEmpty()) {
+                    if (!path.startsWith(top.path + File.separator)) continue
+                    if (path.substring(top.path.length + 1).split(File.separatorChar).any(::isHidden)) continue
+                    val file = File(path)
+                    if (!file.name.contains(query, ignoreCase = true)) continue
+                    val entry = when {
+                        m.isDirectory && trashed(file) -> continue
+                        m.isDirectory -> toEntry(file, true, 0, maxOf(m.modifiedMs, 0), m)
+                        m.size >= 0 && m.modifiedMs >= 0 -> toEntry(file, false, m.size, m.modifiedMs, m)
+                        else -> continue        // not scanned yet: the walk finds it
+                    }
+                    if (kinds.isNotEmpty() && entry.kind !in kinds) continue
+                    if (!seen.add(path)) continue
+                    batch.add(entry.copy(parent = file.parent ?: ""))
+                    if (batch.size >= SEARCH_BATCH) {
+                        yield(batch)
+                        batch = ArrayList()
+                        sent = System.nanoTime()
+                    }
+                }
+            }
+            if (batch.isNotEmpty()) {
+                yield(batch)
+                batch = ArrayList()
+                sent = System.nanoTime()
+            }
+            if (query.isEmpty() && seen.isNotEmpty()) return@sequence
+
+            // What the index does not have: `.nomedia` folders, files it has not scanned yet.
+            val pending = ArrayDeque(tops)
+            while (pending.isNotEmpty()) {
+                val dir = pending.removeFirst()
+                for (name in dir.list().orEmpty()) {
+                    if (isHidden(name) || (query.isEmpty() && name.startsWith("."))) continue
+                    val file = File(dir, name)
+                    val matches = name.contains(query, ignoreCase = true) && file.path !in seen
+                    val a = readAttrs(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ?: continue
+                    if (a.isSymbolicLink) continue
+                    if (a.isDirectory) {
+                        if (trashed(file)) continue
+                        pending.addLast(file)
+                    }
+                    if (!matches) continue
+                    val entry = toEntry(file, a.isDirectory, a.size(), a.lastModifiedTime().toMillis(), null)
+                    if (kinds.isEmpty() || entry.kind in kinds) batch.add(entry.copy(parent = dir.path))
+                }
+                val quietMs = (System.nanoTime() - sent) / 1_000_000
+                if (batch.size >= SEARCH_BATCH || (batch.isNotEmpty() && quietMs > 150) || quietMs > 1000) {
+                    yield(batch)
+                    batch = ArrayList()
+                    sent = System.nanoTime()
+                }
+            }
+            if (batch.isNotEmpty()) yield(batch)
+        }
+    }
+
     private fun walk(dir: File, meta: Map<String, MediaMeta>, indexMs: Long): List<FileEntry>? {
         val t1 = System.nanoTime()
         val names = dir.list() ?: return null
@@ -104,8 +168,8 @@ class FsFileSource(
         private set
     var onTiming: ((String) -> Unit)? = null
 
-    private fun readAttrs(f: File): java.nio.file.attribute.BasicFileAttributes? = try {
-        java.nio.file.Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+    private fun readAttrs(f: File, vararg options: java.nio.file.LinkOption): java.nio.file.attribute.BasicFileAttributes? = try {
+        java.nio.file.Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, *options)
     } catch (e: java.io.IOException) { null }
 
     private fun toEntry(f: File, isDir: Boolean, rawSize: Long, mtime0: Long, meta: MediaMeta?): FileEntry {
@@ -127,10 +191,13 @@ class FsFileSource(
             orientation = meta?.orientation ?: 0,
             duration_ms = (meta?.durationMs ?: 0).toULongOrZero(),
             thumb_version = if (thumbable) thumbVersion(mtime, size) else "",
+            taken_ms = maxOf(meta?.takenMs ?: 0, 0),
         )
     }
 
     companion object {
+        private const val SEARCH_BATCH = 200
+
         /** Trashed files and half-received uploads are not part of a folder's contents. */
         fun isHidden(name: String): Boolean =
             name == Trash.DIRECTORY || name.startsWith(".trashed-") || name.startsWith(Uploads.PREFIX)

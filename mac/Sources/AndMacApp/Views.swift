@@ -25,6 +25,10 @@ struct BrowserView: View {
             Sidebar().navigationSplitViewColumnWidth(min: 168, ideal: 200, max: 280)
         } detail: {
             VStack(spacing: 0) {
+                if model.isSearching && !inTrash {
+                    SearchBar()
+                    Divider()
+                }
                 ZStack {
                     // Stays alive behind Trash, so coming back is instant.
                     ThumbGrid().opacity(inTrash ? 0 : 1).accessibilityHidden(inTrash)
@@ -179,8 +183,11 @@ private struct FolderState: View {
             EmptyView()
         } else if model.loading {
             if model.slow { StateView(symbol: Symbol.folder, title: "Loading…", busy: true) }
-        } else if !model.search.isEmpty {
-            StateView(symbol: "magnifyingglass", title: "No Results", message: "Nothing in this folder is named “\(model.search)”.")
+        } else if model.searching {
+            StateView(symbol: "magnifyingglass", title: "Searching…", busy: true)
+        } else if model.isSearching {
+            StateView(symbol: "magnifyingglass", title: "No Results",
+                      message: "Nothing \(model.searchScope == .phone ? "on this phone" : "in this folder") is named “\(model.search)”.")
         } else if model.filter != .all {
             StateView(symbol: "line.3.horizontal.decrease.circle", title: "No \(model.filter.rawValue)",
                       message: "Choose Show Only → All Items to see everything here.")

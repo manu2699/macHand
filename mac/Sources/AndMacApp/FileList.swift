@@ -66,6 +66,9 @@ final class FileTable: NSTableView {
     var onDragEnd: (() -> Void)?
     var isOnMac: (FileEntry) -> Bool = { _ in false }
     var menuForRow: ((Int?) -> NSMenu?)?
+    /// "Phone ▸ DCIM ▸ Camera", for the column that search results have.
+    var place: (FileEntry) -> String = { _ in "" }
+    static let whereColumn = NSUserInterfaceItemIdentifier("Where")
     var onCopy: (() -> Void)?
     var onNameClick: ((Int) -> Void)?
     private let slowClick = ClickToRename()
@@ -112,6 +115,18 @@ final class FileTable: NSTableView {
             column.sortDescriptorPrototype = NSSortDescriptor(key: key.rawValue, ascending: key == .name || key == .kind)
             addTableColumn(column)
         }
+        let place = NSTableColumn(identifier: Self.whereColumn)
+        place.title = "Where"
+        place.width = 200
+        place.minWidth = 120
+        place.isHidden = true
+        addTableColumn(place)
+    }
+
+    func showsPlace(_ on: Bool) {
+        guard let column = tableColumn(withIdentifier: Self.whereColumn), column.isHidden == on else { return }
+        column.isHidden = !on
+        sizeToFit()
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -130,6 +145,13 @@ final class FileTable: NSTableView {
             return cell
         }
         let text = makeView(withIdentifier: id, owner: nil) as? TextCell ?? TextCell(identifier: id)
+        if id == Self.whereColumn {
+            text.label.stringValue = place(e)
+            text.label.lineBreakMode = .byTruncatingMiddle
+            text.label.alignment = .natural
+            text.toolTip = text.label.stringValue
+            return text
+        }
         switch AppModel.Sort(rawValue: id.rawValue) {
         case .modified: text.label.stringValue = Format.date(ms: e.modifiedMs)
         case .size: text.label.stringValue = e.kind == .directory ? "--" : Format.bytes(e.size)

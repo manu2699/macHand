@@ -2,6 +2,7 @@ package app.andmac.server
 
 import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
+import app.andmac.proto.FileKind
 import app.andmac.proto.Volume
 import java.io.File
 
@@ -19,6 +20,14 @@ interface FileSource {
 
     /** Everything under a folder, one list per directory with `parent` set, folders before what is in them. */
     fun tree(id: String): Sequence<List<FileEntry>>?
+
+    /**
+     * Items whose name contains [query] under [scope] (empty = all storage), of [kinds] (empty = any), with `parent`
+     * set: first what the index knows, then what only a directory walk finds. An empty batch is a sign of life.
+     * An empty [query] asks for the whole library, and walks only if the index has nothing. Null if [scope] is not
+     * a folder.
+     */
+    fun search(query: String, scope: String, kinds: Set<FileKind>): Sequence<List<FileEntry>>?
 
     /** The real file behind [id] for ranged reads; null if missing, a directory, or outside roots. */
     fun resolveFile(id: String): File?
@@ -62,6 +71,8 @@ data class MediaMeta(
     /** Opaque id that survives rename and move ([STABLE_ID_PREFIX]...); empty = identify by path. */
     val stableId: String = "",
     val isDirectory: Boolean = false,
+    /** When the photo or video was taken, if known. */
+    val takenMs: Long = 0,
 )
 
 /** The platform's own trash for media (004). */
@@ -93,4 +104,7 @@ interface MetaEnricher {
 
     /** Current path of a [MediaMeta.stableId]; null if it no longer exists. */
     fun pathOf(stableId: String): String? = null
+
+    /** Indexed items under [under] whose name contains [query], newest first, with their absolute paths. */
+    fun search(query: String, under: File, kinds: Set<FileKind>): List<Pair<String, MediaMeta>> = emptyList()
 }

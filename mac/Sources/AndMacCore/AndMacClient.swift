@@ -314,6 +314,17 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return all
     }
 
+    /// Names containing `query` under `scope` (empty: all storage), as they are found. The last page has an empty
+    /// cursor and says whether there was more; a stream that ends without it was cut.
+    public func search(_ query: String, scope: String = "", kinds: [Andmac_V1_FileKind] = [],
+                       limit: Int = 0) -> AsyncThrowingStream<ListDirPage, Error> {
+        var r = Andmac_V1_SearchRequest()
+        r.query = query; r.scope = scope; r.kinds = kinds; r.limit = UInt32(max(0, limit))
+        var req = request("/search", method: "POST", body: try! r.serializedData())
+        req.timeoutInterval = 60
+        return frameStream(req) { try ListDirPage(serializedBytes: $0) }
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

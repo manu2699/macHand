@@ -54,7 +54,18 @@ final class AppModel: ObservableObject {
     private var copies: [String: Transfer] = [:]
     @Published var trashSelection = Set<String>()
     @Published private(set) var stayDisconnected = false
-    @Published var search = "" { didSet { if search != oldValue { present() } } }
+    @Published var search = "" { didSet { if search != oldValue { searchChanged() } } }
+    @Published var searchScope = SearchScope(rawValue: UserDefaults.standard.string(forKey: "searchScope") ?? "") ?? .phone {
+        didSet {
+            guard searchScope != oldValue else { return }
+            UserDefaults.standard.set(searchScope.rawValue, forKey: "searchScope")
+            searchChanged(clearing: true)
+        }
+    }
+    @Published var searching = false
+    @Published var searchTruncated = false
+    var found: [FileEntry] = []
+    var searchTask: Task<Void, Never>?
     /// Starts as the default view from Settings; switching in the window does not change the default.
     @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: Prefs.view) ?? "") ?? .icons
     /// Names starting with a dot are hidden, as in Finder.
@@ -210,6 +221,8 @@ final class AppModel: ObservableObject {
         case "mode": if let m = ViewMode(rawValue: argument) { viewMode = m }
         case "sort": if let s = Sort(rawValue: argument) { sort(by: s, ascending: s == .name || s == .kind) }
         case "search": search = argument
+        case "scope": if let s = SearchScope(rawValue: argument) { searchScope = s }
+        case "enclosing": if let e = selection().first { showInEnclosingFolder(e) }
         case "select": selectNamed(argument.split(separator: "|").map(String.init))
         case "menu": popUpMenu()
         case "trashview": openTrash()
@@ -499,6 +512,7 @@ final class AppModel: ObservableObject {
         }
         var text = selectionCount > 0 ? "\(selectionCount.formatted()) of \(Format.count(entries.count, "item")) selected"
                                       : Format.count(entries.count, "item")
+        if isSearching { return searchTruncated ? text + ". Only the first matches are shown; type more to narrow them." : text }
         // A volume that reports no size says nothing about free space.
         if let v = volume, v.totalBytes > 0 { text += ", \(Format.bytes(v.freeBytes)) available" }
         if trashSize > 0 { text += ", \(Format.bytes(trashSize)) in Trash" }
@@ -518,9 +532,9 @@ final class AppModel: ObservableObject {
         present()
     }
 
-    private func present() {
-        var list = showHidden ? all : all.filter { !$0.name.hasPrefix(".") }
-        if !search.isEmpty { list = list.filter { $0.name.localizedStandardContains(search) } }
+    func present() {
+        var list = isSearching ? found.filter { $0.name.localizedStandardContains(search) } : all
+        if !showHidden { list = list.filter { !$0.name.hasPrefix(".") && !$0.parent.contains("/.") } }
         if let kind = filter.kind { list = list.filter { $0.kind == kind } }
         list.sort { a, b in
             let folders = (a.kind == .directory, b.kind == .directory)
@@ -838,6 +852,7 @@ final class AppModel: ObservableObject {
         refreshTrashSize()
         // A folder that kept something stays on screen.
         let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
+        found.removeAll { gone.contains($0.id) }
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
         if !only.isEmpty { await reload() }
         return results
@@ -1009,6 +1024,7 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         guard let conn, !loading else { return }
+        if isSearching { await runSearch() }
         let folder = path
         var fresh: [FileEntry] = []
         do {
@@ -1124,6 +1140,7 @@ final class AppModel: ObservableObject {
 
     func open(_ newPath: String, remember: Bool = true) {
         guard let conn, let loader else { return }
+        search = ""
         record(leavingFor: .folder(newPath), remember)
         error = nil
         if newPath == path && !all.isEmpty {
@@ -1136,7 +1153,6 @@ final class AppModel: ObservableObject {
         listTask?.cancel()
         path = newPath
         location = .folder(newPath)
-        search = ""
         filter = .all
         selectionCount = 0
         notice = ""; undoable = []

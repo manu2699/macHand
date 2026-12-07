@@ -77,13 +77,6 @@ private fun decodeScaled(file: File, maxEdge: Int): Bitmap =
 class MediaStoreEnricher(private val context: Context) : MetaEnricher {
     override fun enrich(dir: File): Map<String, MediaMeta> {
         val uri = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
-            MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.WIDTH,
-            MediaStore.Files.FileColumns.HEIGHT, MediaStore.Files.FileColumns.ORIENTATION,
-            MediaStore.Files.FileColumns.DURATION, MediaStore.Files.FileColumns.MIME_TYPE,
-            MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED,
-            MediaStore.Files.FileColumns._ID, "format",
-        )
         val primary = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
         val dirPath = dir.path.trimEnd('/') + "/"
         val (selection, args) = if (dirPath.startsWith(primary)) {
@@ -97,19 +90,55 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
         val out = HashMap<String, MediaMeta>()
         val ids = idPrefix()   // once per listing: getVersion is a binder call
         runCatching {
-            context.contentResolver.query(uri, projection, selection, args, null)?.use { c ->
+            context.contentResolver.query(uri, PROJECTION, selection, args, null)?.use { c ->
                 while (c.moveToNext()) {
                     val name = c.getString(0) ?: continue
-                    out[dirPath + name] = MediaMeta(
-                        width = c.getInt(1), height = c.getInt(2), orientation = exifFromDegrees(c.getInt(3)),
-                        durationMs = c.getLong(4), mime = c.getString(5) ?: "",
-                        // NULL until MediaProvider has scanned a fresh file: -1 makes the lister stat it.
-                        size = if (c.isNull(6)) -1 else c.getLong(6),
-                        modifiedMs = if (c.isNull(7)) -1 else c.getLong(7) * 1000,
-                        stableId = ids + c.getLong(8),
-                        isDirectory = c.getInt(9) == FORMAT_ASSOCIATION,
-                    )
+                    out[dirPath + name] = meta(c, ids)
                 }
+            }
+        }
+        return out
+    }
+
+    /** The row's metadata; columns as in [PROJECTION]. */
+    private fun meta(c: android.database.Cursor, ids: String) = MediaMeta(
+        width = c.getInt(1), height = c.getInt(2), orientation = exifFromDegrees(c.getInt(3)),
+        durationMs = c.getLong(4), mime = c.getString(5) ?: "",
+        // NULL until MediaProvider has scanned a fresh file: -1 makes the lister stat it.
+        size = if (c.isNull(6)) -1 else c.getLong(6),
+        modifiedMs = if (c.isNull(7)) -1 else c.getLong(7) * 1000,
+        stableId = ids + c.getLong(8),
+        isDirectory = c.getInt(9) == FORMAT_ASSOCIATION,
+        takenMs = c.getLong(10),
+    )
+
+    override fun search(query: String, under: File, kinds: Set<FileKind>): List<Pair<String, MediaMeta>> {
+        val where = StringBuilder("${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\'")
+        val args = mutableListOf(escapeLike(under.path.trimEnd('/') + "/") + "%")
+        if (query.isNotEmpty()) {
+            where.append(" AND ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? ESCAPE '\\'")
+            args += "%" + escapeLike(query) + "%"
+        }
+        // Narrow in the database when only media is wanted; the server checks the kind again.
+        val types = kinds.mapNotNull {
+            when (it) {
+                FileKind.FILE_KIND_IMAGE -> MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+                FileKind.FILE_KIND_VIDEO -> MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                FileKind.FILE_KIND_AUDIO -> MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO
+                else -> null
+            }
+        }
+        if (types.isNotEmpty() && types.size == kinds.size) {
+            where.append(" AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${types.joinToString(",")})")
+        }
+        val ids = idPrefix()
+        val out = ArrayList<Pair<String, MediaMeta>>()
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri("external"), PROJECTION + MediaStore.Files.FileColumns.DATA,
+                where.toString(), args.toTypedArray(), "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
+            )?.use { c ->
+                while (c.moveToNext()) out += (c.getString(PROJECTION.size) ?: continue) to meta(c, ids)
             }
         }
         return out
@@ -138,6 +167,14 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
     companion object {
         /** MTP object format of a directory row. */
         private const val FORMAT_ASSOCIATION = 0x3001
+
+        private val PROJECTION = arrayOf(
+            MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.WIDTH,
+            MediaStore.Files.FileColumns.HEIGHT, MediaStore.Files.FileColumns.ORIENTATION,
+            MediaStore.Files.FileColumns.DURATION, MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns._ID, "format", MediaStore.Files.FileColumns.DATE_TAKEN,
+        )
     }
 }
 

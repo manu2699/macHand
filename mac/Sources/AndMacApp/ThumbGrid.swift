@@ -110,6 +110,7 @@ struct ThumbGrid: NSViewRepresentable {
             grid.onDragEnd = { [weak container] in container?.ring.isHidden = true }
             table.onDragEnd = grid.onDragEnd
             table.isOnMac = { [weak self] e in self?.model.isOnMac(e) ?? false }
+            table.place = { [weak self] e in self?.model.place(of: e) ?? "" }
             model.share = { [weak self] in self?.share() }
             model.onMarks = { [weak self] in self?.refreshMarks() }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
@@ -248,6 +249,7 @@ struct ThumbGrid: NSViewRepresentable {
 
         func listingChanged() {
             table?.markSort(model.sort, ascending: model.ascending)
+            table?.showsPlace(model.isSearching)
             guard let grid, shownRevision != model.listingRevision || shownEntries != model.entriesRevision else { return }
             shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
@@ -274,10 +276,11 @@ struct ThumbGrid: NSViewRepresentable {
             }
             // Just made, renamed or asked for: select it, and start the rename of a new folder.
             if let wanted = model.reveal, items.contains(where: { wanted.names.contains($0.name) }) {
-                model.reveal = nil
+                // Later pages move it, so it is asked for again until the folder is whole.
+                if !model.loading { model.reveal = nil }
                 select(Set(items.filter { wanted.names.contains($0.name) }.map(\.id)))
                 if let first = selectedIndices.first { reveal(items[first], keepingSelection: true) }
-                if wanted.renaming { DispatchQueue.main.async { [weak self] in self?.beginRename() } }
+                if wanted.renaming, !model.loading { DispatchQueue.main.async { [weak self] in self?.beginRename() } }
             }
             scheduleViewport()
             if !items.isEmpty { bench?.listingArrived() }
@@ -334,7 +337,7 @@ struct ThumbGrid: NSViewRepresentable {
                 tableView.setDropRow(row, dropOperation: .on)
                 return local ? .move : .copy
             }
-            if local { return [] }
+            if local || model.isSearching { return [] }        // results are not a folder to drop into
             tableView.setDropRow(-1, dropOperation: .on)       // into the folder, not between rows
             container?.ring.isHidden = false
             return .copy
@@ -487,8 +490,9 @@ struct ThumbGrid: NSViewRepresentable {
                 proposedDropOperation.pointee = .on
                 return local ? .move : .copy
             }
-            container?.ring.isHidden = local
-            return local ? [] : .copy
+            let background = !local && !model.isSearching
+            container?.ring.isHidden = !background
+            return background ? .copy : []
         }
 
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
@@ -607,6 +611,9 @@ struct ThumbGrid: NSViewRepresentable {
             add("Open", "arrow.up.forward.square", #selector(openClicked))
             if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
             menu.addItem(.separator())
+            if model.isSearching, chosen.count == 1 {
+                add("Show in Enclosing Folder", "folder", #selector(enclosingClicked))
+            }
             add("Move to Trash", "trash", #selector(trashClicked))
             menu.addItem(.separator())
             add("Get Info", "info.circle", #selector(infoClicked))
@@ -653,6 +660,7 @@ struct ThumbGrid: NSViewRepresentable {
         @objc private func openWithOtherClicked() {
             if let app = Handoff.chooseApp(), let e = firstSelected { activate(e, with: app) }
         }
+        @objc private func enclosingClicked() { if let e = firstSelected { model.showInEnclosingFolder(e) } }
         @objc private func newFolderClicked() { model.newFolder() }
         @objc private func moveHereClicked() { model.moveItemsHere() }
         @objc private func renameClicked() { DispatchQueue.main.async { [weak self] in self?.beginRename() } }

@@ -1,5 +1,6 @@
 package app.andmac.server
 
+import app.andmac.proto.SearchRequest
 import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
 import app.andmac.proto.FileKind
@@ -47,6 +48,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -716,5 +718,59 @@ class ServerIntegrationTest {
         trashOne(File(root, "notes.txt").path, 1000)
         assertEquals(3, summary().count)
         assertEquals(1006L, summary().bytes)
+    }
+
+    private fun search(query: String, scope: String = "", limit: Int = 0, kinds: List<FileKind> = emptyList()): List<ListDirPage> {
+        val framed = post("/search", SearchRequest.ADAPTER.encode(SearchRequest(query, scope, kinds, limit)))
+        val pages = ArrayList<ListDirPage>()
+        var at = 0
+        while (at < framed.size) {
+            val length = java.nio.ByteBuffer.wrap(framed, at, 4).int
+            pages += ListDirPage.ADAPTER.decode(framed.copyOfRange(at + 4, at + 4 + length))
+            at += 4 + length
+        }
+        return pages
+    }
+
+    @Test
+    fun searchFindsNamesAnywhereButNotInTheTrash() {
+        val album = album()
+        File(album, "inner/Notes copy.TXT").writeText("x")
+        File(root, "old notes.txt").writeText("gone")
+        trashOne(File(root, "old notes.txt").path, 4)
+
+        val found = search("notes").flatMap { it.entries }
+        assertEquals(setOf("notes.txt", "Notes copy.TXT"), found.map { it.name }.toSet())
+        assertEquals(File(album, "inner").canonicalPath, found.single { it.name == "Notes copy.TXT" }.parent)
+        assertEquals("", search("notes").last().next_cursor)
+
+        assertEquals(listOf("Notes copy.TXT"), search("notes", album.path).flatMap { it.entries }.map { it.name })
+        assertEquals(listOf("inner"), search("inn").flatMap { it.entries }.map { it.name })
+        assertTrue(search("txt", kinds = listOf(FileKind.FILE_KIND_IMAGE)).flatMap { it.entries }.isEmpty())
+        assertNotEquals("", search("x", File(root, "missing").path).single().error)
+
+        val cut = search("", limit = 2)
+        assertEquals(2, cut.sumOf { it.entries.size })
+        assertTrue(cut.last().truncated)
+    }
+
+    @Test
+    fun searchAnswersFromTheIndexFirstThenAddsWhatOnlyAWalkFinds() {
+        val dir = File(root, "indexed").canonicalFile.apply { mkdirs() }
+        val known = File(dir, "photo known.jpg").apply { writeText("1") }
+        File(dir, "photo hidden from index.jpg").writeText("22")
+        val index = object : MetaEnricher {
+            override fun enrich(dir: File): Map<String, MediaMeta> = emptyMap()
+            override fun search(query: String, under: File, kinds: Set<FileKind>) =
+                listOf(known.path to MediaMeta(size = 1, modifiedMs = 1000, takenMs = 5000, stableId = "m:v:7"))
+        }
+        val source = FsFileSource(listOf(dir), index)
+        val batches = source.search("photo", "", emptySet())!!.toList()
+        assertEquals(listOf("photo known.jpg"), batches.first().map { it.name })
+        assertEquals("m:v:7", batches.first().single().id)
+        assertEquals(5000, batches.first().single().taken_ms)
+        assertEquals(listOf("photo hidden from index.jpg"), batches.drop(1).flatten().map { it.name })
+        // The whole library is what the index says it is.
+        assertEquals(listOf("photo known.jpg"), source.search("", "", emptySet())!!.toList().flatten().map { it.name })
     }
 }

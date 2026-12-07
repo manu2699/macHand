@@ -7,6 +7,7 @@ import app.andmac.proto.HelloResponse
 import app.andmac.proto.ItemResult
 import app.andmac.proto.ItemResults
 import app.andmac.proto.RestoreRequest
+import app.andmac.proto.SearchRequest
 import app.andmac.proto.TrashItem
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
@@ -66,6 +67,8 @@ const val PROTOCOL_VERSION = 2
 val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
+const val DEFAULT_SEARCH_LIMIT = 5_000
+const val MAX_SEARCH_LIMIT = 100_000
 const val UPLOAD_OFFSET = "Upload-Offset"
 const val PAIR_PROOF = "Pair-Proof"
 
@@ -154,7 +157,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -199,6 +202,27 @@ class AndMacServer(
                     } catch (e: IllegalStateException) {
                         page(ListDirPage(error = e.message ?: "cannot list ${req.id}"))
                     }
+                }
+            }
+            post("/search") {
+                val req = SearchRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val found = withContext(Dispatchers.IO) { files.search(req.query, req.scope, req.kinds.toSet()) }
+                val limit = if (req.limit <= 0) DEFAULT_SEARCH_LIMIT else minOf(req.limit, MAX_SEARCH_LIMIT)
+                call.respondBytesWriter(PROTO_STREAM) {
+                    suspend fun page(p: ListDirPage) = writeFrame(this, ListDirPage.ADAPTER.encode(p))
+                    if (found == null) return@respondBytesWriter page(ListDirPage(error = "cannot search ${req.scope}"))
+                    var left = limit
+                    var truncated = false
+                    val iterator = found.iterator()
+                    // Writing each batch, even an empty one, is what notices that the Mac stopped listening.
+                    while (!truncated && withContext(Dispatchers.IO) { iterator.hasNext() }) {
+                        val batch = iterator.next()
+                        truncated = batch.size > left
+                        val send = if (truncated) batch.take(left) else batch
+                        left -= send.size
+                        page(ListDirPage(entries = send, next_cursor = "more"))
+                    }
+                    page(ListDirPage(truncated = truncated))
                 }
             }
             post("/trash/list") {
