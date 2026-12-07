@@ -82,7 +82,8 @@ class ServerService : Service() {
             val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
             kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
-            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan))
+            val ops = app.andmac.server.FileOps({ roots }, trash, scan)
+            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops)
             s.start()
             server = s
             advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }

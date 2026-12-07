@@ -14,6 +14,9 @@ import app.andmac.proto.TrashRequest
 import app.andmac.proto.UploadResult
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
+import app.andmac.proto.MakeFolderRequest
+import app.andmac.proto.MoveRequest
+import app.andmac.proto.RenameRequest
 import app.andmac.proto.PairRequest
 import app.andmac.proto.PairResponse
 import app.andmac.proto.SortKey
@@ -78,6 +81,7 @@ class AndMacServer(
     private val device: DeviceProvider,
     private val trash: Trash,
     private val uploads: Uploads = Uploads(trash),
+    private val ops: FileOps = FileOps({ device.volumes().map { File(it.root_path) } }, trash),
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -147,7 +151,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -200,6 +204,36 @@ class AndMacServer(
                     req.trash_ids.map { id ->
                         runCatching { trash.delete(id); ItemResult(id = id) }
                             .getOrElse { ItemResult(id = id, error = it.message ?: it.javaClass.simpleName) }
+                    }
+                }
+                call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
+            }
+            post("/rename") {
+                val req = RenameRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val result = withContext(Dispatchers.IO) {
+                    attempt(req.id) { ItemResult(id = req.id, path = ops.rename(existing(req.id), req.name).path) }
+                }
+                call.respondBytes(ItemResult.ADAPTER.encode(result), PROTO)
+            }
+            post("/mkdir") {
+                val req = MakeFolderRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val result = withContext(Dispatchers.IO) {
+                    attempt(req.dir) {
+                        val parent = checkNotNull(files.resolveDirectory(req.dir)) { "not found" }
+                        val made = ops.makeFolder(parent, req.name, req.existing_ok, req.modified_ms)
+                        ItemResult(id = req.dir, path = made.path)
+                    }
+                }
+                call.respondBytes(ItemResult.ADAPTER.encode(result), PROTO)
+            }
+            post("/move") {
+                val req = MoveRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val results = withContext(Dispatchers.IO) {
+                    req.ids.map { id ->
+                        attempt(id) {
+                            val dir = checkNotNull(files.resolveDirectory(req.dir)) { "not found" }
+                            ItemResult(id = id, path = ops.move(existing(id), dir, req.conflict)?.path ?: "")
+                        }
                     }
                 }
                 call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results)), PROTO)
@@ -294,6 +328,19 @@ class AndMacServer(
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
         }
+    }
+
+    /** A file or a folder inside the exposed storage. */
+    private fun existing(id: String): File =
+        checkNotNull(files.resolveFile(id) ?: files.resolveDirectory(id)) { "not found" }
+
+    /** One item's outcome: a failure is reported for that item, not as a failed request. */
+    private fun attempt(id: String, work: () -> ItemResult): ItemResult = try {
+        work()
+    } catch (e: FileOps.Exists) {
+        ItemResult(id = id, error = e.message!!, exists = true)
+    } catch (e: Exception) {
+        ItemResult(id = id, error = e.message ?: e.javaClass.simpleName)
     }
 
     private val UNPAIRED_PATHS = setOf("/pair", "/pair/scanned")

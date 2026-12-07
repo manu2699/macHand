@@ -212,6 +212,33 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return try Andmac_V1_ItemResults(serializedBytes: try await unary(req)).results
     }
 
+    // MARK: File operations on the phone
+
+    private func send<M: SwiftProtobuf.Message>(_ path: String, _ message: M, timeout: TimeInterval = 300) async throws -> Data {
+        var req = request(path, method: "POST", body: try message.serializedData())
+        req.timeoutInterval = timeout
+        return try await unary(req)
+    }
+
+    public func rename(id: String, to name: String) async throws -> Andmac_V1_ItemResult {
+        var r = Andmac_V1_RenameRequest(); r.id = id; r.name = name
+        return try Andmac_V1_ItemResult(serializedBytes: try await send("/rename", r))
+    }
+
+    public func makeFolder(in dir: String, name: String, existingOk: Bool = false,
+                           modifiedMs: Int64 = 0) async throws -> Andmac_V1_ItemResult {
+        var r = Andmac_V1_MakeFolderRequest()
+        r.dir = dir; r.name = name; r.existingOk = existingOk; r.modifiedMs = modifiedMs
+        return try Andmac_V1_ItemResult(serializedBytes: try await send("/mkdir", r))
+    }
+
+    /// `conflict` nil: a taken name comes back as `exists`, with nothing moved.
+    public func move(ids: [String], to dir: String, conflict: ConflictPolicy? = nil) async throws -> [Andmac_V1_ItemResult] {
+        var r = Andmac_V1_MoveRequest()
+        r.ids = ids; r.dir = dir; r.conflict = conflict?.rawValue ?? ""
+        return try Andmac_V1_ItemResults(serializedBytes: try await send("/move", r, timeout: 3600)).results
+    }
+
     // MARK: Upload (001: PUT with Content-Range, HEAD to resume)
 
     private func uploadRequest(_ spec: UploadSpec, method: String, all: Bool) -> URLRequest {

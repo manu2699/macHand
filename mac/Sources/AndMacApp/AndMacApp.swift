@@ -39,6 +39,9 @@ private struct Menus: Commands {
             Button("Quick Look") { model.quickLook() }.keyboardShortcut("y").disabled(!hasSelection)
             Button("Get Info") { model.getInfo() }.keyboardShortcut("i").disabled(!connected || inTrash)
             Divider()
+            Button("New Folder") { model.newFolder() }.keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(!connected || inTrash)
+            Button("Rename") { model.beginRename() }.disabled(model.selectionCount != 1 || inTrash)
             Button("Add Files to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(!connected || inTrash)
             Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
@@ -56,6 +59,8 @@ private struct Menus: Commands {
                 .disabled(!inTrash || model.trashed.isEmpty)
         }
         CommandGroup(after: .pasteboard) {
+            Button("Move Items Here") { model.moveItemsHere() }.keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(!connected || inTrash || model.clipboard.isEmpty)
             Divider()
             Button("Find") { model.focusSearch() }.keyboardShortcut("f").disabled(!connected || inTrash)
         }

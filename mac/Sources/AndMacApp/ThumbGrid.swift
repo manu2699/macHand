@@ -21,6 +21,7 @@ struct ThumbGrid: NSViewRepresentable {
         grid.allowsMultipleSelection = true
         grid.delegate = context.coordinator
         grid.setDraggingSourceOperationMask([.move, .copy, .generic], forLocal: false)
+        grid.setDraggingSourceOperationMask(.move, forLocal: true)      // onto a folder
         grid.registerForDraggedTypes([.fileURL])       // files dropped from Finder are uploaded
         let open = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleClicked(_:)))
         open.numberOfClicksRequired = 2
@@ -37,6 +38,7 @@ struct ThumbGrid: NSViewRepresentable {
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.rowDoubleClicked)
         table.setDraggingSourceOperationMask([.move, .copy, .generic], forLocal: false)
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.registerForDraggedTypes([.fileURL])
         let tableScroll = NSScrollView()
         tableScroll.documentView = table
@@ -97,6 +99,7 @@ struct ThumbGrid: NSViewRepresentable {
         let overlay = PreviewOverlay(frame: .zero)
         private weak var container: BrowserContainer?
         private var sharing: Task<Void, Never>?
+        private weak var editor: NameEditor?
 
         init(model: AppModel) { self.model = model }
 
@@ -122,6 +125,11 @@ struct ThumbGrid: NSViewRepresentable {
             model.openSelection = { [weak self] in if let e = self?.firstSelected { self?.activate(e) } }
             model.selectNamed = { [weak self] in self?.selectNamed($0) }
             model.popUpMenu = { [weak self] in self?.popUpMenu() }
+            model.beginRename = { [weak self] in self?.beginRename() }
+            grid.onCopy = { [weak self] in self?.copySelection() }
+            table.onCopy = grid.onCopy
+            grid.onNameClick = { [weak self] _ in self?.beginRename() }
+            table.onNameClick = { [weak self] _ in self?.beginRename() }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
                                                    name: NSView.boundsDidChangeNotification, object: tableScroll.contentView)
             overlay.placeholder = { [weak self] id in self?.model.image(for: id) }
@@ -244,7 +252,7 @@ struct ThumbGrid: NSViewRepresentable {
             shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
             shownRevision = model.listingRevision
-            if newFolder { overlay.close(); container?.gallery.show(nil, context: nil, placeholder: nil) }
+            if newFolder { overlay.close(); container?.gallery.show(nil, context: nil, placeholder: nil); editor?.finish(keeping: false) }
             let keep = newFolder ? [] : Set(selected.map(\.id))   // later pages, sort and search keep the selection
             items = model.entries
             prefetched = []
@@ -263,6 +271,13 @@ struct ThumbGrid: NSViewRepresentable {
             if let id = model.cameFrom, let e = items.first(where: { $0.id == id }) {
                 model.cameFrom = nil
                 reveal(e)
+            }
+            // Just made, renamed or asked for: select it, and start the rename of a new folder.
+            if let wanted = model.reveal, items.contains(where: { wanted.names.contains($0.name) }) {
+                model.reveal = nil
+                select(Set(items.filter { wanted.names.contains($0.name) }.map(\.id)))
+                if let first = selectedIndices.first { reveal(items[first], keepingSelection: true) }
+                if wanted.renaming { DispatchQueue.main.async { [weak self] in self?.beginRename() } }
             }
             scheduleViewport()
             if !items.isEmpty { bench?.listingArrived() }
@@ -302,18 +317,34 @@ struct ThumbGrid: NSViewRepresentable {
             row < items.count ? dragged(items[row]) : nil
         }
 
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
+                       forRowIndexes rowIndexes: IndexSet) {
+            table?.cancelSlowClick()
+            model.dragging = rowIndexes.filter { $0 < items.count }.map { items[$0] }
+        }
+
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
-                       operation: NSDragOperation) { model.promiser.ended(operation) }
+                       operation: NSDragOperation) { dragEnded(operation) }
 
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation: NSTableView.DropOperation) -> NSDragOperation {
-            if info.draggingSource as? NSTableView === tableView { return [] }
+            let local = info.draggingSource as? NSTableView === tableView
+            if proposedDropOperation == .on, row >= 0, row < items.count, folder(at: row, local: local) != nil {
+                container?.ring.isHidden = true
+                tableView.setDropRow(row, dropOperation: .on)
+                return local ? .move : .copy
+            }
+            if local { return [] }
             tableView.setDropRow(-1, dropOperation: .on)       // into the folder, not between rows
+            container?.ring.isHidden = false
             return .copy
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
-                       dropOperation: NSTableView.DropOperation) -> Bool { accept(info) }
+                       dropOperation: NSTableView.DropOperation) -> Bool {
+            let local = info.draggingSource as? NSTableView === tableView
+            return accept(info, onto: row >= 0 && row < items.count ? folder(at: row, local: local) : nil, local: local)
+        }
 
         @objc func rowDoubleClicked() {
             guard let row = table?.clickedRow, row >= 0, row < items.count else { return }
@@ -419,38 +450,112 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
+                            willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
+            (grid as? GridView)?.cancelSlowClick()
+            model.dragging = indexPaths.map(\.item).sorted().filter { $0 < items.count }.map { items[$0] }
+        }
+
+        func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
                             endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
+            dragEnded(operation)
+        }
+
+        private func dragEnded(_ operation: NSDragOperation) {
             model.promiser.ended(operation)
+            model.dragging = []
         }
 
         private func dragged(_ e: FileEntry) -> NSPasteboardWriting? {
-            guard e.kind != .directory else {
-                DispatchQueue.main.async { [model] in
-                    model.error = "Whole folders can’t be saved yet. Open the folder and select the files."
-                }
-                return nil
-            }
             return model.promiser.provider(for: e)
+        }
+
+        /// The folder at this position that dragged files may go into; not one of the dragged ones.
+        private func folder(at index: Int, local: Bool) -> FileEntry? {
+            let e = items[index]
+            guard e.kind == .directory, !(local && model.dragging.contains { $0.id == e.id }) else { return nil }
+            return e
         }
 
         func collectionView(_ collectionView: NSCollectionView, validateDrop draggingInfo: NSDraggingInfo,
                             proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                             dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-            let ours = draggingInfo.draggingSource as? NSCollectionView === collectionView
-            container?.ring.isHidden = ours
-            return ours ? [] : .copy
+            let local = draggingInfo.draggingSource as? NSCollectionView === collectionView
+            let point = collectionView.convert(draggingInfo.draggingLocation, from: nil)
+            if let hit = collectionView.indexPathForItem(at: point), hit.item < items.count, folder(at: hit.item, local: local) != nil {
+                container?.ring.isHidden = true
+                proposedDropIndexPath.pointee = hit as NSIndexPath
+                proposedDropOperation.pointee = .on
+                return local ? .move : .copy
+            }
+            container?.ring.isHidden = local
+            return local ? [] : .copy
         }
 
         func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
-                            indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool { accept(draggingInfo) }
+                            indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
+            let local = draggingInfo.draggingSource as? NSCollectionView === collectionView
+            let target = dropOperation == .on && indexPath.item < items.count ? folder(at: indexPath.item, local: local) : nil
+            return accept(draggingInfo, onto: target, local: local)
+        }
 
-        private func accept(_ info: NSDraggingInfo) -> Bool {
+        private func accept(_ info: NSDraggingInfo, onto target: FileEntry?, local: Bool) -> Bool {
             container?.ring.isHidden = true
+            if local {
+                guard let target else { return false }
+                let items = model.dragging
+                DispatchQueue.main.async { [model] in model.move(items, to: target.id) }   // after the drag ends; may ask
+                return true
+            }
             let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                            options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             guard !urls.isEmpty else { return false }
-            DispatchQueue.main.async { [model] in model.upload(urls) }   // after the drag ends; may open an alert
+            DispatchQueue.main.async { [model] in model.upload(urls, into: target?.id) }
             return true
+        }
+
+        // MARK: Rename and clipboard
+
+        private func beginRename() {
+            guard !isCovered, selectedIndices.count == 1, let i = selectedIndices.first, editor == nil else { return }
+            let e = items[i]
+            let view: NSView
+            let frame: NSRect
+            if mode == .list, let table, let name = table.nameFrame(row: i) {
+                table.scrollRowToVisible(i)
+                view = table
+                frame = name.insetBy(dx: 0, dy: 1)
+            } else if mode == .icons, let grid, let item = grid.item(at: IndexPath(item: i, section: 0)) as? ThumbItem,
+                      let name = item.nameFrame(in: grid) {
+                view = grid
+                frame = NSRect(x: name.minX - Space.xs, y: name.minY - 2, width: name.width + Space.s, height: 22)
+            } else {
+                return askName(e)            // the filmstrip has no name to type over
+            }
+            let field = NameEditor(e, frame: frame, centred: mode == .icons) { [weak self] name in
+                if let name { self?.model.rename(e, to: name) }
+            }
+            view.addSubview(field)
+            editor = field
+            field.begin()
+        }
+
+        private func askName(_ e: FileEntry) {
+            let alert = NSAlert()
+            alert.messageText = "Rename “\(e.name)”"
+            let field = NSTextField(string: e.name)
+            field.frame = NSRect(x: 0, y: 0, width: Metric.settingsNote, height: 24)
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Rename")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            if alert.runModal() == .alertFirstButtonReturn { model.rename(e, to: field.stringValue) }
+        }
+
+        private func copySelection() {
+            guard !selected.isEmpty else { return }
+            model.clipboard = selected.map { var e = $0; e.parent = model.parent(of: $0); return e }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(selected.map(\.name).joined(separator: "\n"), forType: .string)
         }
 
         /// Right-click, in Finder's order and wording. On an item: what can be done with it; on empty space,
@@ -477,7 +582,11 @@ struct ThumbGrid: NSViewRepresentable {
                 menu.addItem(parent)
             }
             guard let index, index >= 0, index < items.count else {
+                add("New Folder", "folder.badge.plus", #selector(newFolderClicked))
                 add("Add Files from Mac…", "plus", #selector(addClicked))
+                if !model.clipboard.isEmpty {
+                    add("Move \(Format.count(model.clipboard.count, "Item")) Here", "arrow.right.doc.on.clipboard", #selector(moveHereClicked))
+                }
                 menu.addItem(.separator())
                 add("Get Info", "info.circle", #selector(folderInfoClicked))
                 menu.addItem(.separator())
@@ -503,6 +612,8 @@ struct ThumbGrid: NSViewRepresentable {
             }
             menu.addItem(.separator())
             add("Get Info", "info.circle", #selector(infoClicked))
+            if chosen.count == 1 { add("Rename", "pencil", #selector(renameClicked)) }
+            add("Copy \(subject)", "doc.on.doc", #selector(copyNamesClicked))
             if !files.isEmpty {
                 add("Quick Look \(subject)", "eye", #selector(lookClicked))
                 menu.addItem(.separator())
@@ -546,6 +657,10 @@ struct ThumbGrid: NSViewRepresentable {
         @objc private func openWithOtherClicked() {
             if let app = Handoff.chooseApp(), let e = firstSelected { activate(e, with: app) }
         }
+        @objc private func newFolderClicked() { model.newFolder() }
+        @objc private func moveHereClicked() { model.moveItemsHere() }
+        @objc private func renameClicked() { DispatchQueue.main.async { [weak self] in self?.beginRename() } }
+        @objc private func copyNamesClicked() { copySelection() }
         @objc private func openClicked() { if let e = firstSelected { activate(e) } }
         @objc private func lookClicked() { model.quickLook() }
         @objc private func addClicked() { model.chooseUpload() }
@@ -594,7 +709,7 @@ struct ThumbGrid: NSViewRepresentable {
             guard !isCovered, let e = firstSelected else { return false }
             switch key {
             case .space: if e.kind != .directory { preview(e) }
-            case .open: activate(e)
+            case .rename: beginRename()
             case .trash: model.moveToTrash(selected)
             case .deleteForGood: model.deleteForGood(selected)
             case .held: break

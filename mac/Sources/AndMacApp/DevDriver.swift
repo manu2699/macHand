@@ -61,6 +61,7 @@ enum DevDriver {
                 }
             }
             fflush(stdout)
+        case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
         case "sidebar": clickSidebar(argument)
         case "key": press(argument)
         case "activate": NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)

@@ -45,7 +45,7 @@ final class AppModel: ObservableObject {
     @Published var path = ""
     /// What the window shows: the folder's contents, searched and sorted.
     @Published var entries: [FileEntry] = []
-    private var all: [FileEntry] = []
+    var all: [FileEntry] = []
     @Published var loading = false
     /// Loading has taken long enough to say so.
     @Published var slow = false
@@ -79,6 +79,16 @@ final class AppModel: ObservableObject {
     /// "Moved 3 files to Trash", with the ids Undo restores.
     @Published var notice = "" { didSet { dismissNoticeLater() } }
     @Published var undoable: [String] = []
+    /// Undo for what is not a delete (a move on the phone).
+    var undoStep: (() -> Void)?
+    var canUndo: Bool { !undoable.isEmpty || undoStep != nil }
+    /// Files copied with ⌘C, for Move Items Here.
+    @Published var clipboard: [FileEntry] = []
+    /// Names the content view should select once they are listed; `renaming` starts editing the first.
+    var reveal: (names: [String], renaming: Bool)?
+    /// What is being dragged within the window.
+    var dragging: [FileEntry] = []
+    var beginRename: () -> Void = {}
     @Published var trashed: [Andmac_V1_TrashItem] = []
     private var seenUploads = Set<String>()
     private var queue: TransferQueue?
@@ -109,7 +119,7 @@ final class AppModel: ObservableObject {
     var deleteInPreview: () -> Bool = { false }
 
     private var store: CredentialStore?
-    private var conn: Connector.Result?
+    var conn: Connector.Result?
     private var loader: ThumbLoader?
     private var cache: ThumbCache?
     private var rootPath = ""
@@ -120,15 +130,15 @@ final class AppModel: ObservableObject {
     /// Grid hook: a thumbnail (or failure) arrived for this id.
     var onThumb: ((String) -> Void)?
     private var visible: [FileEntry] = []
-    private var byId: [String: FileEntry] = [:]
-    private let metadata = MetadataBox()
+    var byId: [String: FileEntry] = [:]
+    let metadata = MetadataBox()
     private(set) var listSeconds: Double?
     private(set) var entriesSeconds: Double?   // first cells on screen
     private(set) var firstThumbSeconds: Double?
     private(set) var firstScreenSeconds: Double?
     private var failed = Set<String>()
     private var listStart = Date()
-    private var listTask: Task<Void, Never>?
+    var listTask: Task<Void, Never>?
 
     init() {
         UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
@@ -215,6 +225,13 @@ final class AppModel: ObservableObject {
         case "sendback": if let e = edited { sendBack(e) }
         case "notnow": if let e = edited { notNow(e) }
         case "disconnect": disconnectByChoice()
+        case "rename": if let e = selection().first { rename(e, to: argument) }
+        case "editname": beginRename()
+        case "newfolder": newFolder()
+        case "copy": clipboard = selection()
+        case "movehere": moveItemsHere()
+        case "moveto": move(selection(), to: argument.hasPrefix("/") ? argument : root + "/" + argument)
+        case "undo": undo()
         case "lose": lostConnection()
         case "error": error = argument
         default: NSLog("drive: unknown command %@", command)
@@ -386,7 +403,7 @@ final class AppModel: ObservableObject {
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
-        search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []
+        search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil
     }
 
     private func lostConnection() {
@@ -686,16 +703,24 @@ final class AppModel: ObservableObject {
     }
 
     /// Into the folder on screen. Names already there are asked about (Android storage ignores case).
-    func upload(_ urls: [URL]) {
+    func upload(_ urls: [URL], into target: String? = nil) {
         guard let queue, state == .connected, location != .trash else { return }
         let files = urls.filter { !$0.hasDirectoryPath }
         error = files.count < urls.count ? "Whole folders can’t be added yet. Choose the files inside." : nil
-        let taken = Set(all.map { $0.name.lowercased() })
-        let folder = path
-        let plan = ConflictPrompt.plan(files, taken: { taken.contains($0.lastPathComponent.lowercased()) },
-                                       where: name(of: folder), note: "Replace moves the old file to Trash.")
-        showingTransfers = !plan.isEmpty
+        let folder = target ?? path
         Task {
+            // The folder on screen is known; another one has to be asked what it holds.
+            var present = all.map(\.name)
+            if folder != path, let client = conn?.client {
+                present = []
+                do {
+                    for try await page in client.list(id: folder) where !page.provisional { present += page.entries.map(\.name) }
+                } catch { self.error = Plain.message(error); return }
+            }
+            let taken = Set(present.map { $0.lowercased() })
+            let plan = ConflictPrompt.plan(files, taken: { taken.contains($0.lastPathComponent.lowercased()) },
+                                           where: name(of: folder), note: "Replace moves the old file to Trash.")
+            showingTransfers = !plan.isEmpty
             for (url, conflict) in plan {
                 do { try await queue.upload(url, to: folder, conflict: conflict) } catch { self.error = Plain.message(error) }
             }
@@ -712,7 +737,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Moves to the phone's trash and takes what went there off the screen.
-    private func sendToTrash(_ files: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
+    func sendToTrash(_ files: [FileEntry]) async throws -> [Andmac_V1_ItemResult] {
         guard let conn else { throw URLError(.notConnectedToInternet) }
         let folder = path
         let results = try await conn.client.trash(files)
@@ -867,18 +892,28 @@ final class AppModel: ObservableObject {
 
     /// Re-lists the folder on screen, keeping the thumbnails and the scroll position.
     func refresh() {
+        Task { await reload() }
+    }
+
+    func reload() async {
         guard let conn, !loading else { return }
         let folder = path
-        Task {
-            var fresh: [FileEntry] = []
-            do {
-                for try await page in conn.client.list(id: folder) where !page.provisional { fresh += page.entries }
-            } catch { return }
-            guard folder == path else { return }
-            byId = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            metadata.add(fresh)
-            show(fresh)
+        var fresh: [FileEntry] = []
+        do {
+            for try await page in conn.client.list(id: folder) where !page.provisional {
+                if !page.error.isEmpty { return }
+                fresh += page.entries
+            }
+        } catch { return }
+        guard folder == path else { return }
+        // A file changed in place keeps its id: its old picture must not stay.
+        for e in fresh where byId[e.id].map({ $0.thumbVersion != e.thumbVersion }) ?? false {
+            images.remove(e.id)
+            failed.remove(e.id)
         }
+        byId = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        metadata.add(fresh)
+        show(fresh)
     }
 
     /// Errors are read out, and leave by themselves while browsing (the welcome screen keeps its own).
@@ -894,7 +929,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func undo() {
+        if let step = undoStep {
+            notice = ""
+            step()
+        } else {
+            restore(undoable)
+        }
+    }
+
     private func dismissNoticeLater() {
+        undoStep = nil
         noticeTask?.cancel()
         guard !notice.isEmpty else { return }
         noticeTask = Task {
@@ -1021,7 +1066,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func show(_ list: [FileEntry]) {
+    func show(_ list: [FileEntry]) {
         all = list
         present()
         if entriesSeconds == nil && !list.isEmpty { entriesSeconds = Date().timeIntervalSince(listStart) }

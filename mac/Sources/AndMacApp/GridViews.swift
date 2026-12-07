@@ -4,14 +4,14 @@ import AndMacCore
 
 /// Keys the file views handle themselves, on top of AppKit's own arrow-key selection.
 enum FileKey {
-    case space, open, trash, deleteForGood
+    case space, rename, trash, deleteForGood
     /// A delete key held down: swallowed, so it cannot sweep through the folder.
     case held
 
     init?(_ event: NSEvent) {
         switch event.keyCode {
         case 49: self = .space
-        case 36, 76: self = .open
+        case 36, 76: self = .rename              // Finder: Return renames, ⌘↓ and ⌘O open
         case 51, 117:                                // ⌫ and ⌦
             switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
             case [] where Prefs.bareDeleteKeyTrashes, .command: self = .trash
@@ -31,6 +31,10 @@ final class GridView: NSCollectionView {
     var onType: ((String) -> Void)?
     var menuForItem: ((IndexPath?) -> NSMenu?)?
     var onDragEnd: (() -> Void)?
+    var onCopy: (() -> Void)?
+    /// A plain click on the name of the one selected item.
+    var onNameClick: ((IndexPath) -> Void)?
+    private let slowClick = ClickToRename()
     private var typed = ""
     private var typedAt: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
@@ -39,7 +43,23 @@ final class GridView: NSCollectionView {
         menuForItem?(indexPathForItem(at: convert(event.locationInWindow, from: nil)))
     }
 
+    @objc func copy(_ sender: Any?) { onCopy?() }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let hit = indexPathForItem(at: point)
+        let onName = hit.map { selectionIndexPaths == [$0] && window?.firstResponder === self
+            && (item(at: $0) as? ThumbItem)?.isName(point, in: self) == true } ?? false
+        super.mouseDown(with: event)
+        slowClick.clicked(event, onSelectedName: onName) { [weak self] in
+            if let hit, self?.selectionIndexPaths == [hit] { self?.onNameClick?(hit) }
+        }
+    }
+
+    func cancelSlowClick() { slowClick.cancel() }
+
     override func keyDown(with event: NSEvent) {
+        slowClick.cancel()
         if let key = FileKey(event), onKey?(key) == true { return }
         if event.modifierFlags.intersection([.command, .control]).isEmpty, let text = event.characters,
            let first = text.unicodeScalars.first, CharacterSet.alphanumerics.union(.punctuationCharacters).contains(first) {
@@ -118,8 +138,15 @@ final class ThumbItem: NSCollectionViewItem {
 
     override var isSelected: Bool { didSet { cell.selected = isSelected } }
     override var highlightState: NSCollectionViewItem.HighlightState {
-        didSet { cell.selected = highlightState == .forSelection || (highlightState != .forDeselection && isSelected) }
+        didSet {
+            cell.selected = highlightState == .forSelection || highlightState == .asDropTarget
+                || (highlightState != .forDeselection && isSelected)
+        }
     }
+
+    /// Where the name is, in the collection view's coordinates; nil in the filmstrip, which shows none.
+    func nameFrame(in view: NSView) -> NSRect? { cell.nameFrame.map { cell.convert($0, to: view) } }
+    func isName(_ point: NSPoint, in view: NSView) -> Bool { nameFrame(in: view)?.contains(point) ?? false }
 
     /// Finder's icon view: picture or file icon, name underneath (two lines, middle truncated), a grey
     /// plate behind a selected icon and an accent pill behind its name.
@@ -140,6 +167,7 @@ final class ThumbItem: NSCollectionViewItem {
 
         override var isFlipped: Bool { true }
         private var compact: Bool { bounds.height < Metric.gridCell.height }
+        var nameFrame: NSRect? { compact ? nil : label.frame }
         private var emphasized: Bool { (superview as? GridView)?.isEmphasized ?? false }
 
         override init(frame: NSRect) {

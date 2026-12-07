@@ -32,6 +32,15 @@
 ///          body = the bytes named by Content-Range. 202 + Upload-Offset until complete, then UploadResult.
 ///   DELETE /upload?...     -> drops the partial upload
 ///
+///   POST /rename           RenameRequest -> ItemResult
+///   POST /mkdir            MakeFolderRequest -> ItemResult
+///   POST /move             MoveRequest   -> ItemResults    (within the phone, across volumes too)
+///   POST /tree             TreeRequest   -> stream of ListDirPage (everything under a folder)
+///   POST /search           SearchRequest -> stream of ListDirPage (matches, as they are found)
+///   POST /info             InfoRequest   -> stream of FileInfo (EXIF and media tags)
+///   POST /trash/summary    (empty)       -> TrashSummary
+///   GET  /events?watch=<folder id>... -> endless stream of Event (001, layer 6)
+///
 /// Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 
 #if canImport(FoundationEssentials)
@@ -385,6 +394,12 @@ public nonisolated struct Andmac_V1_FileEntry: Sendable {
   /// directories only, 0 if not computed
   public var childCount: UInt32 = 0
 
+  /// containing folder; only in /tree and /search results
+  public var parent: String = String()
+
+  /// when a photo or video was made, 0 if unknown
+  public var takenMs: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -443,6 +458,10 @@ public nonisolated struct Andmac_V1_TrashTarget: Sendable {
   /// as listed; a file that no longer matches is not touched
   public var size: UInt64 = 0
 
+  /// Folders only: if not empty, only these files in it go to the trash (a move trashes exactly what was
+  /// copied); otherwise everything in the folder does.
+  public var only: [Andmac_V1_TrashTarget] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -477,6 +496,9 @@ public nonisolated struct Andmac_V1_ItemResult: Sendable {
   /// non-empty = nothing happened to this item
   public var error: String = String()
 
+  /// move: the name is taken and no conflict policy was given
+  public var exists: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -509,6 +531,28 @@ public nonisolated struct Andmac_V1_TrashItem: Sendable {
 
   /// removed for good after this
   public var expiresMs: Int64 = 0
+
+  /// a whole folder, restored and deleted as one
+  public var folder: Bool = false
+
+  /// folders: files of it still in the trash
+  public var fileCount: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_TrashSummary: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// files
+  public var count: UInt32 = 0
+
+  /// still using the phone's storage
+  public var bytes: UInt64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -601,6 +645,9 @@ public nonisolated struct Andmac_V1_ListDirPage: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// search: there were more matches than the limit
+  public var truncated: Bool = false
+
   public var entries: [Andmac_V1_FileEntry] = []
 
   /// empty on last page
@@ -683,6 +730,256 @@ public nonisolated struct Andmac_V1_ThumbFrame: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+public nonisolated struct Andmac_V1_RenameRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var name: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_MakeFolderRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// id of the folder to create it in
+  public var dir: String = String()
+
+  public var name: String = String()
+
+  /// merging an uploaded folder: an existing one is fine
+  public var existingOk: Bool = false
+
+  /// 0 = leave as is
+  public var modifiedMs: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_MoveRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var ids: [String] = []
+
+  /// destination folder id
+  public var dir: String = String()
+
+  /// "" = report `exists`; rename | replace (old goes to Trash) | skip
+  public var conflict: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_TreeRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_SearchRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// part of a name; empty matches everything
+  public var query: String = String()
+
+  /// folder id to search under; empty = the whole phone
+  public var scope: String = String()
+
+  /// empty = any
+  public var kinds: [Andmac_V1_FileKind] = []
+
+  /// 0 = server default
+  public var limit: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_InfoRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var ids: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// What a listing does not carry. Zero / empty = unknown.
+public nonisolated struct Andmac_V1_FileInfo: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
+
+  public var error: String {
+    get {_storage._error}
+    set {_uniqueStorage()._error = newValue}
+  }
+
+  public var width: UInt32 {
+    get {_storage._width}
+    set {_uniqueStorage()._width = newValue}
+  }
+
+  public var height: UInt32 {
+    get {_storage._height}
+    set {_uniqueStorage()._height = newValue}
+  }
+
+  public var durationMs: UInt64 {
+    get {_storage._durationMs}
+    set {_uniqueStorage()._durationMs = newValue}
+  }
+
+  public var takenMs: Int64 {
+    get {_storage._takenMs}
+    set {_uniqueStorage()._takenMs = newValue}
+  }
+
+  public var cameraMake: String {
+    get {_storage._cameraMake}
+    set {_uniqueStorage()._cameraMake = newValue}
+  }
+
+  public var cameraModel: String {
+    get {_storage._cameraModel}
+    set {_uniqueStorage()._cameraModel = newValue}
+  }
+
+  public var lens: String {
+    get {_storage._lens}
+    set {_uniqueStorage()._lens = newValue}
+  }
+
+  public var iso: UInt32 {
+    get {_storage._iso}
+    set {_uniqueStorage()._iso = newValue}
+  }
+
+  public var exposureS: Double {
+    get {_storage._exposureS}
+    set {_uniqueStorage()._exposureS = newValue}
+  }
+
+  public var fNumber: Double {
+    get {_storage._fNumber}
+    set {_uniqueStorage()._fNumber = newValue}
+  }
+
+  public var focalMm: Double {
+    get {_storage._focalMm}
+    set {_uniqueStorage()._focalMm = newValue}
+  }
+
+  public var hasLocation_p: Bool {
+    get {_storage._hasLocation_p}
+    set {_uniqueStorage()._hasLocation_p = newValue}
+  }
+
+  public var latitude: Double {
+    get {_storage._latitude}
+    set {_uniqueStorage()._latitude = newValue}
+  }
+
+  public var longitude: Double {
+    get {_storage._longitude}
+    set {_uniqueStorage()._longitude = newValue}
+  }
+
+  public var artist: String {
+    get {_storage._artist}
+    set {_uniqueStorage()._artist = newValue}
+  }
+
+  public var album: String {
+    get {_storage._album}
+    set {_uniqueStorage()._album = newValue}
+  }
+
+  public var title: String {
+    get {_storage._title}
+    set {_uniqueStorage()._title = newValue}
+  }
+
+  /// folders: everything in them
+  public var totalBytes: UInt64 {
+    get {_storage._totalBytes}
+    set {_uniqueStorage()._totalBytes = newValue}
+  }
+
+  /// folders
+  public var fileCount: UInt32 {
+    get {_storage._fileCount}
+    set {_uniqueStorage()._fileCount = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct Andmac_V1_Event: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// watched folders whose contents changed
+  public var changedDirs: [String] = []
+
+  /// something changed somewhere in the media index
+  public var libraryChanged: Bool = false
+
+  /// sent when free space or the set of volumes changes
+  public var volumes: [Andmac_V1_Volume] = []
+
+  /// sent when it changes
+  public var trash: Andmac_V1_TrashSummary {
+    get {_trash ?? Andmac_V1_TrashSummary()}
+    set {_trash = newValue}
+  }
+  /// Returns true if `trash` has been explicitly set.
+  public var hasTrash: Bool {self._trash != nil}
+  /// Clears the value of `trash`. Subsequent reads from it will return its default value.
+  public mutating func clearTrash() {self._trash = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _trash: Andmac_V1_TrashSummary? = nil
 }
 
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
@@ -940,7 +1237,7 @@ nonisolated extension Andmac_V1_Volume: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Andmac_V1_FileEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}kind\0\u{1}size\0\u{3}modified_ms\0\u{1}mime\0\u{1}width\0\u{1}height\0\u{1}orientation\0\u{3}duration_ms\0\u{3}thumb_version\0\u{3}has_embedded_thumb\0\u{3}child_count\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}kind\0\u{1}size\0\u{3}modified_ms\0\u{1}mime\0\u{1}width\0\u{1}height\0\u{1}orientation\0\u{3}duration_ms\0\u{3}thumb_version\0\u{3}has_embedded_thumb\0\u{3}child_count\0\u{1}parent\0\u{3}taken_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -961,6 +1258,8 @@ nonisolated extension Andmac_V1_FileEntry: SwiftProtobuf.Message, SwiftProtobuf.
       case 11: try { try decoder.decodeSingularStringField(value: &self.thumbVersion) }()
       case 12: try { try decoder.decodeSingularBoolField(value: &self.hasEmbeddedThumb_p) }()
       case 13: try { try decoder.decodeSingularUInt32Field(value: &self.childCount) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self.parent) }()
+      case 15: try { try decoder.decodeSingularInt64Field(value: &self.takenMs) }()
       default: break
       }
     }
@@ -1006,6 +1305,12 @@ nonisolated extension Andmac_V1_FileEntry: SwiftProtobuf.Message, SwiftProtobuf.
     if self.childCount != 0 {
       try visitor.visitSingularUInt32Field(value: self.childCount, fieldNumber: 13)
     }
+    if !self.parent.isEmpty {
+      try visitor.visitSingularStringField(value: self.parent, fieldNumber: 14)
+    }
+    if self.takenMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.takenMs, fieldNumber: 15)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1023,6 +1328,8 @@ nonisolated extension Andmac_V1_FileEntry: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.thumbVersion != rhs.thumbVersion {return false}
     if lhs.hasEmbeddedThumb_p != rhs.hasEmbeddedThumb_p {return false}
     if lhs.childCount != rhs.childCount {return false}
+    if lhs.parent != rhs.parent {return false}
+    if lhs.takenMs != rhs.takenMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1130,7 +1437,7 @@ nonisolated extension Andmac_V1_HashResponse: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Andmac_V1_TrashTarget: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TrashTarget"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}size\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}size\0\u{1}only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1140,6 +1447,7 @@ nonisolated extension Andmac_V1_TrashTarget: SwiftProtobuf.Message, SwiftProtobu
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self.size) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.only) }()
       default: break
       }
     }
@@ -1152,12 +1460,16 @@ nonisolated extension Andmac_V1_TrashTarget: SwiftProtobuf.Message, SwiftProtobu
     if self.size != 0 {
       try visitor.visitSingularUInt64Field(value: self.size, fieldNumber: 2)
     }
+    if !self.only.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.only, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Andmac_V1_TrashTarget, rhs: Andmac_V1_TrashTarget) -> Bool {
     if lhs.id != rhs.id {return false}
     if lhs.size != rhs.size {return false}
+    if lhs.only != rhs.only {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1195,7 +1507,7 @@ nonisolated extension Andmac_V1_TrashRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}trash_id\0\u{1}path\0\u{1}error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}trash_id\0\u{1}path\0\u{1}error\0\u{1}exists\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1207,6 +1519,7 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
       case 2: try { try decoder.decodeSingularStringField(value: &self.trashID) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.exists) }()
       default: break
       }
     }
@@ -1225,6 +1538,9 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
     if !self.error.isEmpty {
       try visitor.visitSingularStringField(value: self.error, fieldNumber: 4)
     }
+    if self.exists != false {
+      try visitor.visitSingularBoolField(value: self.exists, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1233,6 +1549,7 @@ nonisolated extension Andmac_V1_ItemResult: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.trashID != rhs.trashID {return false}
     if lhs.path != rhs.path {return false}
     if lhs.error != rhs.error {return false}
+    if lhs.exists != rhs.exists {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1270,7 +1587,7 @@ nonisolated extension Andmac_V1_ItemResults: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Andmac_V1_TrashItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TrashItem"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trash_id\0\u{1}name\0\u{3}original_path\0\u{1}size\0\u{3}expires_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trash_id\0\u{1}name\0\u{3}original_path\0\u{1}size\0\u{3}expires_ms\0\u{1}folder\0\u{3}file_count\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1283,6 +1600,8 @@ nonisolated extension Andmac_V1_TrashItem: SwiftProtobuf.Message, SwiftProtobuf.
       case 3: try { try decoder.decodeSingularStringField(value: &self.originalPath) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.size) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.expiresMs) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.folder) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.fileCount) }()
       default: break
       }
     }
@@ -1304,6 +1623,12 @@ nonisolated extension Andmac_V1_TrashItem: SwiftProtobuf.Message, SwiftProtobuf.
     if self.expiresMs != 0 {
       try visitor.visitSingularInt64Field(value: self.expiresMs, fieldNumber: 5)
     }
+    if self.folder != false {
+      try visitor.visitSingularBoolField(value: self.folder, fieldNumber: 6)
+    }
+    if self.fileCount != 0 {
+      try visitor.visitSingularUInt32Field(value: self.fileCount, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1313,6 +1638,43 @@ nonisolated extension Andmac_V1_TrashItem: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.originalPath != rhs.originalPath {return false}
     if lhs.size != rhs.size {return false}
     if lhs.expiresMs != rhs.expiresMs {return false}
+    if lhs.folder != rhs.folder {return false}
+    if lhs.fileCount != rhs.fileCount {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_TrashSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrashSummary"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}count\0\u{1}bytes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.count) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.bytes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.count != 0 {
+      try visitor.visitSingularUInt32Field(value: self.count, fieldNumber: 1)
+    }
+    if self.bytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.bytes, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_TrashSummary, rhs: Andmac_V1_TrashSummary) -> Bool {
+    if lhs.count != rhs.count {return false}
+    if lhs.bytes != rhs.bytes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1505,7 +1867,7 @@ nonisolated extension Andmac_V1_ListDirRequest: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListDirPage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{3}next_cursor\0\u{3}total_count\0\u{1}error\0\u{1}provisional\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{3}next_cursor\0\u{3}total_count\0\u{1}error\0\u{1}provisional\0\u{1}truncated\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1518,6 +1880,7 @@ nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.totalCount) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.error) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.provisional) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
       default: break
       }
     }
@@ -1539,10 +1902,14 @@ nonisolated extension Andmac_V1_ListDirPage: SwiftProtobuf.Message, SwiftProtobu
     if self.provisional != false {
       try visitor.visitSingularBoolField(value: self.provisional, fieldNumber: 5)
     }
+    if self.truncated != false {
+      try visitor.visitSingularBoolField(value: self.truncated, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Andmac_V1_ListDirPage, rhs: Andmac_V1_ListDirPage) -> Bool {
+    if lhs.truncated != rhs.truncated {return false}
     if lhs.entries != rhs.entries {return false}
     if lhs.nextCursor != rhs.nextCursor {return false}
     if lhs.totalCount != rhs.totalCount {return false}
@@ -1693,6 +2060,486 @@ nonisolated extension Andmac_V1_ThumbFrame: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.height != rhs.height {return false}
     if lhs.fromCache != rhs.fromCache {return false}
     if lhs.genMs != rhs.genMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_RenameRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RenameRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_RenameRequest, rhs: Andmac_V1_RenameRequest) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_MakeFolderRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MakeFolderRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}dir\0\u{1}name\0\u{3}existing_ok\0\u{3}modified_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.dir) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.existingOk) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.modifiedMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.dir.isEmpty {
+      try visitor.visitSingularStringField(value: self.dir, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if self.existingOk != false {
+      try visitor.visitSingularBoolField(value: self.existingOk, fieldNumber: 3)
+    }
+    if self.modifiedMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.modifiedMs, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_MakeFolderRequest, rhs: Andmac_V1_MakeFolderRequest) -> Bool {
+    if lhs.dir != rhs.dir {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.existingOk != rhs.existingOk {return false}
+    if lhs.modifiedMs != rhs.modifiedMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_MoveRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MoveRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ids\0\u{1}dir\0\u{1}conflict\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.ids) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.dir) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.conflict) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.ids.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.ids, fieldNumber: 1)
+    }
+    if !self.dir.isEmpty {
+      try visitor.visitSingularStringField(value: self.dir, fieldNumber: 2)
+    }
+    if !self.conflict.isEmpty {
+      try visitor.visitSingularStringField(value: self.conflict, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_MoveRequest, rhs: Andmac_V1_MoveRequest) -> Bool {
+    if lhs.ids != rhs.ids {return false}
+    if lhs.dir != rhs.dir {return false}
+    if lhs.conflict != rhs.conflict {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_TreeRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TreeRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_TreeRequest, rhs: Andmac_V1_TreeRequest) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_SearchRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SearchRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}query\0\u{1}scope\0\u{1}kinds\0\u{1}limit\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.query) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.scope) }()
+      case 3: try { try decoder.decodeRepeatedEnumField(value: &self.kinds) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.limit) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.query.isEmpty {
+      try visitor.visitSingularStringField(value: self.query, fieldNumber: 1)
+    }
+    if !self.scope.isEmpty {
+      try visitor.visitSingularStringField(value: self.scope, fieldNumber: 2)
+    }
+    if !self.kinds.isEmpty {
+      try visitor.visitPackedEnumField(value: self.kinds, fieldNumber: 3)
+    }
+    if self.limit != 0 {
+      try visitor.visitSingularUInt32Field(value: self.limit, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_SearchRequest, rhs: Andmac_V1_SearchRequest) -> Bool {
+    if lhs.query != rhs.query {return false}
+    if lhs.scope != rhs.scope {return false}
+    if lhs.kinds != rhs.kinds {return false}
+    if lhs.limit != rhs.limit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_InfoRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InfoRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ids\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.ids) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.ids.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.ids, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_InfoRequest, rhs: Andmac_V1_InfoRequest) -> Bool {
+    if lhs.ids != rhs.ids {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_FileInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FileInfo"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}error\0\u{1}width\0\u{1}height\0\u{3}duration_ms\0\u{3}taken_ms\0\u{3}camera_make\0\u{3}camera_model\0\u{1}lens\0\u{1}iso\0\u{3}exposure_s\0\u{3}f_number\0\u{3}focal_mm\0\u{3}has_location\0\u{1}latitude\0\u{1}longitude\0\u{1}artist\0\u{1}album\0\u{1}title\0\u{3}total_bytes\0\u{3}file_count\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _error: String = String()
+    var _width: UInt32 = 0
+    var _height: UInt32 = 0
+    var _durationMs: UInt64 = 0
+    var _takenMs: Int64 = 0
+    var _cameraMake: String = String()
+    var _cameraModel: String = String()
+    var _lens: String = String()
+    var _iso: UInt32 = 0
+    var _exposureS: Double = 0
+    var _fNumber: Double = 0
+    var _focalMm: Double = 0
+    var _hasLocation_p: Bool = false
+    var _latitude: Double = 0
+    var _longitude: Double = 0
+    var _artist: String = String()
+    var _album: String = String()
+    var _title: String = String()
+    var _totalBytes: UInt64 = 0
+    var _fileCount: UInt32 = 0
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _error = source._error
+      _width = source._width
+      _height = source._height
+      _durationMs = source._durationMs
+      _takenMs = source._takenMs
+      _cameraMake = source._cameraMake
+      _cameraModel = source._cameraModel
+      _lens = source._lens
+      _iso = source._iso
+      _exposureS = source._exposureS
+      _fNumber = source._fNumber
+      _focalMm = source._focalMm
+      _hasLocation_p = source._hasLocation_p
+      _latitude = source._latitude
+      _longitude = source._longitude
+      _artist = source._artist
+      _album = source._album
+      _title = source._title
+      _totalBytes = source._totalBytes
+      _fileCount = source._fileCount
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._error) }()
+        case 3: try { try decoder.decodeSingularUInt32Field(value: &_storage._width) }()
+        case 4: try { try decoder.decodeSingularUInt32Field(value: &_storage._height) }()
+        case 5: try { try decoder.decodeSingularUInt64Field(value: &_storage._durationMs) }()
+        case 6: try { try decoder.decodeSingularInt64Field(value: &_storage._takenMs) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._cameraMake) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._cameraModel) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._lens) }()
+        case 10: try { try decoder.decodeSingularUInt32Field(value: &_storage._iso) }()
+        case 11: try { try decoder.decodeSingularDoubleField(value: &_storage._exposureS) }()
+        case 12: try { try decoder.decodeSingularDoubleField(value: &_storage._fNumber) }()
+        case 13: try { try decoder.decodeSingularDoubleField(value: &_storage._focalMm) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._hasLocation_p) }()
+        case 15: try { try decoder.decodeSingularDoubleField(value: &_storage._latitude) }()
+        case 16: try { try decoder.decodeSingularDoubleField(value: &_storage._longitude) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._artist) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._album) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
+        case 20: try { try decoder.decodeSingularUInt64Field(value: &_storage._totalBytes) }()
+        case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._fileCount) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._error.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._error, fieldNumber: 2)
+      }
+      if _storage._width != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._width, fieldNumber: 3)
+      }
+      if _storage._height != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._height, fieldNumber: 4)
+      }
+      if _storage._durationMs != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._durationMs, fieldNumber: 5)
+      }
+      if _storage._takenMs != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._takenMs, fieldNumber: 6)
+      }
+      if !_storage._cameraMake.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cameraMake, fieldNumber: 7)
+      }
+      if !_storage._cameraModel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cameraModel, fieldNumber: 8)
+      }
+      if !_storage._lens.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lens, fieldNumber: 9)
+      }
+      if _storage._iso != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._iso, fieldNumber: 10)
+      }
+      if _storage._exposureS.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._exposureS, fieldNumber: 11)
+      }
+      if _storage._fNumber.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._fNumber, fieldNumber: 12)
+      }
+      if _storage._focalMm.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._focalMm, fieldNumber: 13)
+      }
+      if _storage._hasLocation_p != false {
+        try visitor.visitSingularBoolField(value: _storage._hasLocation_p, fieldNumber: 14)
+      }
+      if _storage._latitude.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._latitude, fieldNumber: 15)
+      }
+      if _storage._longitude.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._longitude, fieldNumber: 16)
+      }
+      if !_storage._artist.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._artist, fieldNumber: 17)
+      }
+      if !_storage._album.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._album, fieldNumber: 18)
+      }
+      if !_storage._title.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 19)
+      }
+      if _storage._totalBytes != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._totalBytes, fieldNumber: 20)
+      }
+      if _storage._fileCount != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._fileCount, fieldNumber: 21)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_FileInfo, rhs: Andmac_V1_FileInfo) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._error != rhs_storage._error {return false}
+        if _storage._width != rhs_storage._width {return false}
+        if _storage._height != rhs_storage._height {return false}
+        if _storage._durationMs != rhs_storage._durationMs {return false}
+        if _storage._takenMs != rhs_storage._takenMs {return false}
+        if _storage._cameraMake != rhs_storage._cameraMake {return false}
+        if _storage._cameraModel != rhs_storage._cameraModel {return false}
+        if _storage._lens != rhs_storage._lens {return false}
+        if _storage._iso != rhs_storage._iso {return false}
+        if _storage._exposureS != rhs_storage._exposureS {return false}
+        if _storage._fNumber != rhs_storage._fNumber {return false}
+        if _storage._focalMm != rhs_storage._focalMm {return false}
+        if _storage._hasLocation_p != rhs_storage._hasLocation_p {return false}
+        if _storage._latitude != rhs_storage._latitude {return false}
+        if _storage._longitude != rhs_storage._longitude {return false}
+        if _storage._artist != rhs_storage._artist {return false}
+        if _storage._album != rhs_storage._album {return false}
+        if _storage._title != rhs_storage._title {return false}
+        if _storage._totalBytes != rhs_storage._totalBytes {return false}
+        if _storage._fileCount != rhs_storage._fileCount {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Event"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.changedDirs) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.libraryChanged) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.volumes) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._trash) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.changedDirs.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.changedDirs, fieldNumber: 1)
+    }
+    if self.libraryChanged != false {
+      try visitor.visitSingularBoolField(value: self.libraryChanged, fieldNumber: 2)
+    }
+    if !self.volumes.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.volumes, fieldNumber: 3)
+    }
+    try { if let v = self._trash {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_Event, rhs: Andmac_V1_Event) -> Bool {
+    if lhs.changedDirs != rhs.changedDirs {return false}
+    if lhs.libraryChanged != rhs.libraryChanged {return false}
+    if lhs.volumes != rhs.volumes {return false}
+    if lhs._trash != rhs._trash {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

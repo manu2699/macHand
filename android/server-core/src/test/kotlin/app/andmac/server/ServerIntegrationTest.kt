@@ -6,7 +6,11 @@ import app.andmac.proto.FileKind
 import app.andmac.proto.HelloResponse
 import app.andmac.proto.ListDirPage
 import app.andmac.proto.ListDirRequest
+import app.andmac.proto.ItemResult
 import app.andmac.proto.ItemResults
+import app.andmac.proto.MakeFolderRequest
+import app.andmac.proto.MoveRequest
+import app.andmac.proto.RenameRequest
 import app.andmac.proto.RestoreRequest
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
@@ -513,5 +517,74 @@ class ServerIntegrationTest {
         )
         assertEquals(206, r.statusCode())
         assertEquals("0123456789", r.body())
+    }
+
+    private fun rename(id: String, name: String) =
+        ItemResult.ADAPTER.decode(post("/rename", RenameRequest.ADAPTER.encode(RenameRequest(id = id, name = name))))
+
+    private fun mkdir(dir: File, name: String, existingOk: Boolean = false, modified: Long = 0) = ItemResult.ADAPTER.decode(
+        post("/mkdir", MakeFolderRequest.ADAPTER.encode(MakeFolderRequest(dir.path, name, existingOk, modified))),
+    )
+
+    private fun move(ids: List<File>, dir: File, conflict: String = "") = ItemResults.ADAPTER.decode(
+        post("/move", MoveRequest.ADAPTER.encode(MoveRequest(ids.map { it.path }, dir.path, conflict))),
+    ).results
+
+    @Test
+    fun renameNeverOverwrites() {
+        val f = File(root, "notes.txt")
+        assertTrue(rename(f.path, "img0.jpg").exists)
+        assertTrue(rename(f.path, "../x").error.isNotEmpty())
+        assertTrue(rename(f.path, Trash.DIRECTORY).error.isNotEmpty())
+        assertTrue(rename(root.path, "other").error.isNotEmpty())      // the volume itself
+        val done = rename(f.path, "Notes.txt")                         // case only
+        assertEquals("", done.error)
+        assertEquals("Notes.txt", File(done.path).canonicalFile.name)
+        assertEquals("renamed", File(rename(File(root, "sub").path, "renamed").path).name)
+    }
+
+    @Test
+    fun newFolders() {
+        assertEquals("", mkdir(root, "new").error)
+        assertTrue(mkdir(root, "new").exists)
+        assertEquals("", mkdir(root, "new", existingOk = true, modified = 1_500_000_000_000L).error)
+        assertEquals(1_500_000_000_000L, File(root, "new").lastModified())
+        assertTrue(mkdir(root, "notes.txt", existingOk = true).exists)
+        assertTrue(mkdir(root, "a/b").error.isNotEmpty())
+    }
+
+    @Test
+    fun movesWithinThePhone() {
+        val sub = File(root, "sub")
+        File(sub, "notes.txt").writeText("old")
+        val f = File(root, "notes.txt")
+        assertTrue(move(listOf(f), sub).single().exists)
+        assertTrue(f.exists())
+        assertEquals("", move(listOf(f), sub, "skip").single().path)
+        assertEquals("notes 2.txt", File(move(listOf(f), sub, "rename").single().path).name)
+        File(root, "notes.txt").writeText("newest")
+        assertEquals("", move(listOf(File(root, "notes.txt")), sub, "replace").single().error)
+        assertEquals("newest", File(sub, "notes.txt").readText())
+        assertEquals("old", trashed("notes.txt"))                     // what was there is recoverable
+        assertTrue(move(listOf(sub), sub).single().error.isNotEmpty())  // into itself
+        File(root, "outer").mkdirs()
+        assertEquals("", move(listOf(sub), File(root, "outer")).single().error)
+        assertEquals(1000L, File(root, "outer/sub/notes 2.txt").length())
+    }
+
+    private fun trashed(name: String): String =
+        File(root, Trash.DIRECTORY).walk().first { it.name == name }.readText()
+
+    @Test
+    fun movingToAnotherVolumeCopiesChecksAndRemoves() {
+        val from = File(root, "outer").apply { File(this, "in").mkdirs() }
+        File(from, "in/a.txt").writeText("abc")
+        File(from, "in/a.txt").setLastModified(1_500_000_000_000L)
+        val to = File(root, "carried")
+        FileOps({ listOf(root) }, Trash(listOf(root))).carry(from, to)
+        assertTrue(!from.exists())
+        assertEquals("abc", File(to, "in/a.txt").readText())
+        assertEquals(1_500_000_000_000L, File(to, "in/a.txt").lastModified())
+        assertTrue(root.list()!!.none { it.startsWith(Uploads.PREFIX) })
     }
 }

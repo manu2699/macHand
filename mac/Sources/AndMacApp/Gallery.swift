@@ -15,7 +15,7 @@ final class BrowserContainer: NSView {
     /// The gallery's large picture or document may hold the keyboard; delete keys still reach the selection.
     var onKey: ((FileKey) -> Bool)?
     override func keyDown(with event: NSEvent) {
-        if let key = FileKey(event), key != .space, key != .open, onKey?(key) == true { return }
+        if let key = FileKey(event), key != .space, key != .rename, onKey?(key) == true { return }
         super.keyDown(with: event)
     }
 

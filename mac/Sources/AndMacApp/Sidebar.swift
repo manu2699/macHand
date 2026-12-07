@@ -19,6 +19,8 @@ struct SourceList: NSViewRepresentable {
 
     var groups: [Group]
     var selection: AppModel.Location
+    /// Files over a row: `urls` nil when they are this window's own. Returns what dropping would do.
+    var drop: (AppModel.Location, _ urls: [URL]?, _ perform: Bool) -> NSDragOperation
     var choose: (AppModel.Location) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -39,6 +41,8 @@ struct SourceList: NSViewRepresentable {
         list.dataSource = context.coordinator
         list.delegate = context.coordinator
         context.coordinator.list = list
+        // A file dragged from this window is a promise, one from Finder a file URL.
+        list.registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
 
         let scroll = NSScrollView()
         scroll.documentView = list
@@ -49,6 +53,7 @@ struct SourceList: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.drop = drop
         context.coordinator.update(groups, selection: selection, choose: choose)
     }
 
@@ -65,6 +70,7 @@ struct SourceList: NSViewRepresentable {
         }
 
         weak var list: NSOutlineView?
+        var drop: (AppModel.Location, [URL]?, Bool) -> NSDragOperation = { _, _, _ in [] }
         private var groups: [Group] = []
         private var nodes: [Node] = []
         private var choose: (AppModel.Location) -> Void = { _ in }
@@ -166,6 +172,25 @@ struct SourceList: NSViewRepresentable {
                 ])
             }
             return cell
+        }
+
+        private func operation(_ info: NSDraggingInfo, _ item: Any?, perform: Bool) -> NSDragOperation {
+            guard let row = (item as? Node)?.row else { return [] }
+            // Drags from this app have a source view; anything from outside has none.
+            if info.draggingSource != nil { return drop(row.location, nil, perform) }
+            let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                           options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            return urls.isEmpty ? [] : drop(row.location, urls, perform)
+        }
+
+        func outlineView(_ view: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
+                         proposedChildIndex index: Int) -> NSDragOperation {
+            guard index == NSOutlineViewDropOnItemIndex else { return [] }
+            return operation(info, item, perform: false)
+        }
+
+        func outlineView(_ view: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+            operation(info, item, perform: true) != []
         }
 
         func outlineViewSelectionDidChange(_ notification: Notification) {

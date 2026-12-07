@@ -127,7 +127,7 @@ struct Toast: View {
             if !model.notice.isEmpty {
                 capsule {
                     Text(model.notice).lineLimit(2)
-                    if !model.undoable.isEmpty { Button("Undo") { model.restore(model.undoable) }.smallButton() }
+                    if model.canUndo { Button("Undo") { model.undo() }.smallButton() }
                 }
             }
         }

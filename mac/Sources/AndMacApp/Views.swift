@@ -78,6 +78,7 @@ struct BrowserView: View {
                 Button("Get Info") { model.getInfo() }
                 Divider()
                 Button("Save to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
+                Button("New Folder") { model.newFolder() }
                 Button("Add Files to Phone…") { model.chooseUpload() }
                 Divider()
                 Toggle("Show Hidden Files", isOn: $model.showHidden)
@@ -122,9 +123,29 @@ private struct Sidebar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        SourceList(groups: groups, selection: model.location) { target in
+        SourceList(groups: groups, selection: model.location, drop: drop) { target in
             // After the table has finished with the click: opening a folder updates this list again.
             DispatchQueue.main.async { if target != model.location { model.go(target) } }
+        }
+    }
+
+    /// Files dragged from the window move there (onto Trash: to Trash); files from Finder are copied there.
+    private func drop(_ target: AppModel.Location, urls: [URL]?, perform: Bool) -> NSDragOperation {
+        let local = urls == nil
+        let items = model.dragging
+        switch target {
+        case .folder(let folder):
+            if local {
+                guard !items.isEmpty, !items.contains(where: { $0.id == folder }), folder != model.path else { return [] }
+                if perform { DispatchQueue.main.async { model.move(items, to: folder) } }
+                return .move
+            }
+            if perform, let urls { DispatchQueue.main.async { model.upload(urls, into: folder) } }
+            return .copy
+        case .trash:
+            guard local, !items.isEmpty else { return [] }
+            if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
+            return .move
         }
     }
 

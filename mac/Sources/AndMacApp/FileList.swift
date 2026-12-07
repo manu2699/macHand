@@ -66,6 +66,34 @@ final class FileTable: NSTableView {
     var onDragEnd: (() -> Void)?
     var isOnMac: (FileEntry) -> Bool = { _ in false }
     var menuForRow: ((Int?) -> NSMenu?)?
+    var onCopy: (() -> Void)?
+    var onNameClick: ((Int) -> Void)?
+    private let slowClick = ClickToRename()
+
+    @objc func copy(_ sender: Any?) { onCopy?() }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = row(at: point)
+        let onName = row >= 0 && selectedRowIndexes == [row] && window?.firstResponder === self
+            && nameFrame(row: row)?.contains(point) == true
+        super.mouseDown(with: event)
+        slowClick.clicked(event, onSelectedName: onName) { [weak self] in
+            if self?.selectedRowIndexes == [row] { self?.onNameClick?(row) }
+        }
+    }
+
+    func cancelSlowClick() { slowClick.cancel() }
+
+    /// The text part of a row's name cell.
+    func nameFrame(row: Int) -> NSRect? {
+        let column = column(withIdentifier: NSUserInterfaceItemIdentifier(AppModel.Sort.name.rawValue))
+        guard column >= 0, row >= 0, row < numberOfRows else { return nil }
+        var frame = frameOfCell(atColumn: column, row: row)
+        frame.origin.x += Metric.listIcon + Space.s
+        frame.size.width -= Metric.listIcon + Space.s
+        return frame
+    }
 
     init() {
         super.init(frame: .zero)
@@ -137,6 +165,7 @@ final class FileTable: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
+        slowClick.cancel()
         if let key = FileKey(event), onKey?(key) == true { return }
         super.keyDown(with: event)
     }

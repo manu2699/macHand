@@ -22,6 +22,15 @@
 //          body = the bytes named by Content-Range. 202 + Upload-Offset until complete, then UploadResult.
 //   DELETE /upload?...     -> drops the partial upload
 //
+//   POST /rename           RenameRequest -> ItemResult
+//   POST /mkdir            MakeFolderRequest -> ItemResult
+//   POST /move             MoveRequest   -> ItemResults    (within the phone, across volumes too)
+//   POST /tree             TreeRequest   -> stream of ListDirPage (everything under a folder)
+//   POST /search           SearchRequest -> stream of ListDirPage (matches, as they are found)
+//   POST /info             InfoRequest   -> stream of FileInfo (EXIF and media tags)
+//   POST /trash/summary    (empty)       -> TrashSummary
+//   GET  /events?watch=<folder id>... -> endless stream of Event (001, layer 6)
+//
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
 
@@ -99,6 +108,8 @@ message FileEntry {
   string thumb_version = 11; // hash of mtime+size; cache key component. Empty = no thumbnail.
   bool has_embedded_thumb = 12;
   uint32 child_count = 13;   // directories only, 0 if not computed
+  string parent = 14;        // containing folder; only in /tree and /search results
+  int64 taken_ms = 15;       // when a photo or video was made, 0 if unknown
 }
 
 message StatRequest {
@@ -118,6 +129,9 @@ message HashResponse {
 message TrashTarget {
   string id = 1;
   uint64 size = 2;           // as listed; a file that no longer matches is not touched
+  // Folders only: if not empty, only these files in it go to the trash (a move trashes exactly what was
+  // copied); otherwise everything in the folder does.
+  repeated TrashTarget only = 3;
 }
 
 message TrashRequest {
@@ -129,6 +143,7 @@ message ItemResult {
   string trash_id = 2;       // trash: how to restore it
   string path = 3;           // restore: where it is now
   string error = 4;          // non-empty = nothing happened to this item
+  bool exists = 5;           // move: the name is taken and no conflict policy was given
 }
 
 message ItemResults {
@@ -141,6 +156,13 @@ message TrashItem {
   string original_path = 3;
   uint64 size = 4;
   int64 expires_ms = 5;      // removed for good after this
+  bool folder = 6;           // a whole folder, restored and deleted as one
+  uint32 file_count = 7;     // folders: files of it still in the trash
+}
+
+message TrashSummary {
+  uint32 count = 1;          // files
+  uint64 bytes = 2;          // still using the phone's storage
 }
 
 message TrashList {
@@ -179,6 +201,7 @@ message ListDirRequest {
 
 // One frame of a streamed listing. The server sends frames until next_cursor is empty.
 message ListDirPage {
+  bool truncated = 6;        // search: there were more matches than the limit
   repeated FileEntry entries = 1;
   string next_cursor = 2;    // empty on last page
   uint32 total_count = 3;    // total entries in the directory (sent on every page)
@@ -223,4 +246,71 @@ message ThumbFrame {
   uint32 height = 8;
   bool from_cache = 9;       // phone served ready-made bytes (for measurements)
   uint32 gen_ms = 10;        // phone-side generation time (for measurements)
+}
+
+// ---- File operations on the phone ----
+
+message RenameRequest {
+  string id = 1;
+  string name = 2;
+}
+
+message MakeFolderRequest {
+  string dir = 1;            // id of the folder to create it in
+  string name = 2;
+  bool existing_ok = 3;      // merging an uploaded folder: an existing one is fine
+  int64 modified_ms = 4;     // 0 = leave as is
+}
+
+message MoveRequest {
+  repeated string ids = 1;
+  string dir = 2;            // destination folder id
+  string conflict = 3;       // "" = report `exists`; rename | replace (old goes to Trash) | skip
+}
+
+message TreeRequest {
+  string id = 1;
+}
+
+message SearchRequest {
+  string query = 1;          // part of a name; empty matches everything
+  string scope = 2;          // folder id to search under; empty = the whole phone
+  repeated FileKind kinds = 3; // empty = any
+  uint32 limit = 4;          // 0 = server default
+}
+
+message InfoRequest {
+  repeated string ids = 1;
+}
+
+// What a listing does not carry. Zero / empty = unknown.
+message FileInfo {
+  string id = 1;
+  string error = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  uint64 duration_ms = 5;
+  int64 taken_ms = 6;
+  string camera_make = 7;
+  string camera_model = 8;
+  string lens = 9;
+  uint32 iso = 10;
+  double exposure_s = 11;
+  double f_number = 12;
+  double focal_mm = 13;
+  bool has_location = 14;
+  double latitude = 15;
+  double longitude = 16;
+  string artist = 17;
+  string album = 18;
+  string title = 19;
+  uint64 total_bytes = 20;   // folders: everything in them
+  uint32 file_count = 21;    // folders
+}
+
+message Event {
+  repeated string changed_dirs = 1; // watched folders whose contents changed
+  bool library_changed = 2;         // something changed somewhere in the media index
+  repeated Volume volumes = 3;      // sent when free space or the set of volumes changes
+  TrashSummary trash = 4;           // sent when it changes
 }

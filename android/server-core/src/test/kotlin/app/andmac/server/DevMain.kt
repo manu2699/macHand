@@ -4,22 +4,29 @@ import app.andmac.proto.DeviceInfo
 import app.andmac.proto.Volume
 import java.io.File
 
-/** Desktop dev server: `./gradlew :server-core:runDevServer --args="<root> [port]"`. Prints a pairing payload. */
+/** Desktop dev server: `./gradlew :server-core:runDevServer --args="<root> [port] [sd-root]"`. Prints a pairing payload. */
 fun main(args: Array<String>) {
     val root = File(args.getOrElse(0) { System.getProperty("user.home") })
     val port = args.getOrNull(1)?.toInt() ?: 0
+    val sd = args.getOrNull(2)?.let(::File)
+    val roots = listOfNotNull(root, sd)
     val tmp = System.getProperty("java.io.tmpdir")
     val identity = TlsIdentity.loadOrCreate(File(tmp, "andmac-dev.p12"))
     val pairing = PairingManager(FilePeerStore(File(tmp, "andmac-dev-peers")))
-    val source = FsFileSource(listOf(root))
+    val source = FsFileSource(roots)
     val cache = ThumbDiskCache(File(tmp, "andmac-dev-thumbs"))
     val server = AndMacServer(
         ServerConfig(identity, port, pairing), source, ThumbService(source, JvmThumbGenerator(), cache),
         object : DeviceProvider {
-            override fun info() = DeviceInfo(device_id = "dev", name = "JVM dev server", model = "jvm")
-            override fun volumes() = listOf(Volume(id = "dev", label = "root", root_path = root.path))
+            override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm")
+            override fun volumes() = roots.map {
+                Volume(
+                    id = if (it == root) "external_primary" else "sdcard", label = if (it == root) "Internal storage" else "SD card",
+                    root_path = it.canonicalPath, total_bytes = it.totalSpace, free_bytes = it.usableSpace, removable = it != root,
+                )
+            }
         },
-        Trash(listOf(root)),
+        Trash(roots),
     )
     server.start()
     val code = pairing.startPairing(ttlMs = 600_000)
