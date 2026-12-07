@@ -39,7 +39,9 @@ enum CopyPanel {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "Copy"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.message = "Choose where to save on this Mac"
+        panel.prompt = "Save Here"
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -88,36 +90,27 @@ enum ConflictPrompt {
     }
 }
 
-/// Both kinds of trash on the phone as one list (004).
-struct TrashSheet: View {
+/// Like Safari's downloads button: shows progress, opens the list.
+struct TransfersButton: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Phone trash").font(.headline)
-            if model.trashed.isEmpty { Text("Nothing here.").foregroundStyle(.secondary) }
-            List(model.trashed, id: \.trashID) { item in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(item.name).lineLimit(1).truncationMode(.middle)
-                        Text(detail(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                    }
-                    Spacer()
-                    Button("Restore") { model.restore([item.trashID]) }
-                }
+        Button { model.showingTransfers.toggle() } label: {
+            if let fraction {
+                ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small)
+            } else {
+                Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
             }
-            HStack {
-                Text("Files are removed for good after 30 days.").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Close") { model.showingTrash = false }.keyboardShortcut(.cancelAction)
-            }
-        }.padding(14).frame(width: 520, height: 380)
+        }
+        .help("Files being copied")
+        .popover(isPresented: $model.showingTransfers, arrowEdge: .bottom) { TransferPanel().environmentObject(model) }
     }
 
-    private func detail(_ item: Andmac_V1_TrashItem) -> String {
-        let days = max(0, Int((Double(item.expiresMs) / 1000 - Date().timeIntervalSince1970) / 86400))
-        let size = ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file)
-        return "\(size) · \(days) days left · \((item.originalPath as NSString).deletingLastPathComponent)"
+    private var fraction: Double? {
+        let active = model.transfers.filter { !$0.state.finished && $0.state != .paused }
+        let total = active.reduce(0) { $0 + $1.size }
+        guard !active.isEmpty else { return nil }
+        return total == 0 ? 0 : Double(active.reduce(0) { $0 + $1.done }) / Double(total)
     }
 }
 
@@ -127,23 +120,29 @@ struct TransferPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(summary).font(.caption.bold())
+                Text(summary).font(.headline)
                 Spacer()
-                Button("Clear finished") { model.clearFinishedTransfers() }.controlSize(.small)
-            }.padding(.horizontal, 8).padding(.top, 6)
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(model.transfers.reversed()) { TransferRow(t: $0) }
-                }.padding(8)
-            }.frame(height: min(170, CGFloat(model.transfers.count) * 52 + 12))
-        }
+                Button("Clear") { model.clearFinishedTransfers() }
+                    .controlSize(.small).disabled(!model.transfers.contains { $0.state.finished })
+            }.padding(12)
+            Divider()
+            if model.transfers.isEmpty {
+                Text("Nothing is being copied.").foregroundStyle(.secondary).padding(24)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(model.transfers.reversed()) { TransferRow(t: $0) }
+                    }.padding(12)
+                }.frame(height: min(320, CGFloat(model.transfers.count) * 56 + 14))
+            }
+        }.frame(width: 380)
     }
 
     private var summary: String {
         let active = model.transfers.filter { !$0.state.finished }
-        guard !active.isEmpty else { return "Transfers" }
+        guard !active.isEmpty else { return "Copies" }
         let speed = active.reduce(0) { $0 + $1.speed }
-        return "Transfers: \(active.count) to go" + (speed > 0 ? " · \(bytes(Int64(speed)))/s" : "")
+        return "Copying \(active.count) file\(active.count == 1 ? "" : "s")" + (speed > 0 ? " · \(bytes(Int64(speed)))/s" : "")
     }
 }
 
@@ -183,19 +182,17 @@ private struct TransferRow: View {
     private var detail: String {
         let amount = "\(bytes(t.done)) of \(bytes(t.size))"
         switch t.state {
-        case .queued: return "queued · \(amount)"
+        case .queued: return "Waiting to start"
         case .running:
-            let rate = t.speed > 0 ? " · \(bytes(Int64(t.speed)))/s" : ""
-            return amount + rate + (t.remainingSeconds.map { " · \(duration($0)) left" } ?? "")
-        case .verifying: return "checking the copy…"
-        case .waiting: return "waiting for the phone · \(amount)"
-        case .paused: return "paused · \(amount)"
+            return amount + (t.remainingSeconds.map { " · \(duration($0)) left" } ?? "")
+        case .verifying: return "Checking the copy…"
+        case .waiting: return "Waiting for your phone · \(amount)"
+        case .paused: return "Paused · \(amount)"
         case .done:
-            let place = t.isUpload ? "on the phone in \((t.fileId as NSString).lastPathComponent)"
-                                   : (t.destination as NSString).deletingLastPathComponent
-            return "\(bytes(t.size)) · verified · \(place)"
-        case .failed: return t.error ?? "failed"
-        case .cancelled: return "cancelled"
+            let folder = ((t.isUpload ? t.fileId : (t.destination as NSString).deletingLastPathComponent) as NSString).lastPathComponent
+            return "\(bytes(t.size)) · \(t.isUpload ? "Added to" : "Saved in") \(folder)"
+        case .failed: return "Didn’t finish: \(t.error ?? "unknown problem")"
+        case .cancelled: return "Cancelled"
         }
     }
 

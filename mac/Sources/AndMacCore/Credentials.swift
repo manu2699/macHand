@@ -84,85 +84,9 @@ private func makeIdentity(certDER: Data, keychain: SecKeychain) throws -> SecIde
     return identity
 }
 
-/// Default store: the user's login Keychain (private key imported there; certificate and paired phones as
-/// generic password items).
-public final class KeychainCredentialStore: CredentialStore {
-    private let service: String
-    public init(service: String = "app.andmac") { self.service = service }
-
-    private var certService: String { service + ".identity" }
-    private var deviceService: String { service + ".paired" }
-
-    private func query(_ service: String, _ account: String? = nil) -> [CFString: Any] {
-        var q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
-        if let account { q[kSecAttrAccount] = account }
-        return q
-    }
-
-    private func read(_ service: String, _ account: String) throws -> Data? {
-        var q = query(service, account)
-        q[kSecReturnData] = true
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw CredentialError.security("keychain read", status) }
-        return out as? Data
-    }
-
-    private func write(_ data: Data, _ service: String, _ account: String) throws {
-        let update = SecItemUpdate(query(service, account) as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if update == errSecSuccess { return }
-        var q = query(service, account)
-        q[kSecValueData] = data
-        let status = SecItemAdd(q as CFDictionary, nil)
-        guard status == errSecSuccess else { throw CredentialError.security("keychain write", status) }
-    }
-
-    private func defaultKeychain() throws -> SecKeychain {
-        var kc: SecKeychain?
-        let status = SecKeychainCopyDefault(&kc)
-        guard status == errSecSuccess, let kc else { throw CredentialError.security("default keychain", status) }
-        return kc
-    }
-
-    public func identity() throws -> SecIdentity {
-        let keychain = try defaultKeychain()
-        if let der = try read(certService, "certificate") { return try makeIdentity(certDER: der, keychain: keychain) }
-        let (key, cert) = try generateClientCredentials()
-        try importPrivateKey(key, into: keychain)
-        try write(cert, certService, "certificate")
-        return try makeIdentity(certDER: cert, keychain: keychain)
-    }
-
-    public func devices() throws -> [PairedDevice] {
-        var q = query(deviceService)
-        q[kSecReturnAttributes] = true
-        q[kSecMatchLimit] = kSecMatchLimitAll
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess, let rows = out as? [[String: Any]] else {
-            throw CredentialError.security("keychain list", status)
-        }
-        // Data cannot be returned with kSecMatchLimitAll for passwords, so read each item.
-        return try rows.compactMap { row in
-            guard let account = row[kSecAttrAccount as String] as? String, let data = try read(deviceService, account) else { return nil }
-            return try? JSONDecoder().decode(PairedDevice.self, from: data)
-        }
-    }
-
-    public func save(_ device: PairedDevice) throws {
-        try write(try JSONEncoder().encode(device), deviceService, device.deviceId)
-    }
-
-    public func remove(deviceId: String) throws {
-        let status = SecItemDelete(query(deviceService, deviceId) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialError.security("keychain delete", status) }
-    }
-}
-
-/// For tests, the probe and dev runs only: files (0600) in a directory, with the key imported into a
-/// throw-away keychain. Avoids Keychain access prompts every time an unsigned dev binary is rebuilt.
+/// Files (0600) in a private directory, with the key imported into a throw-away keychain for as long as
+/// the process runs. Not the login Keychain: without an Apple signing identity macOS asks for the password
+/// again after every build. The cost: any program running as this user can read the key.
 public final class FileCredentialStore: CredentialStore {
     private let dir: URL
     private var cached: SecIdentity?
@@ -187,15 +111,28 @@ public final class FileCredentialStore: CredentialStore {
             try writePrivate(key, "client.key.pem")
             try writePrivate(cert, "client.cert.der")
         }
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("andmac-\(UUID().uuidString).keychain").path
+        removeStaleKeychains()
+        let path = dir.appendingPathComponent("session-\(getpid())-\(UUID().uuidString).keychain").path
         let password = UUID().uuidString
         var keychain: SecKeychain?
         let status = SecKeychainCreate(path, UInt32(password.utf8.count), password, false, nil, &keychain)
         guard status == errSecSuccess, let keychain else { throw CredentialError.security("temporary keychain", status) }
+        // Never lock it (on sleep or after a while): that would ask the user for a password they cannot know.
+        var settings = SecKeychainSettings(version: UInt32(SEC_KEYCHAIN_SETTINGS_VERS1), lockOnSleep: false,
+                                           useLockInterval: false, lockInterval: UInt32(Int32.max))
+        SecKeychainSetSettings(keychain, &settings)
         try importPrivateKey(try Data(contentsOf: keyURL), into: keychain)
         let identity = try makeIdentity(certDER: try Data(contentsOf: certURL), keychain: keychain)
         cached = identity
         return identity
+    }
+
+    /// Session keychains left by processes that have exited.
+    private func removeStaleKeychains() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix("session-") {
+            guard let pid = pid_t(name.split(separator: "-")[1]), kill(pid, 0) != 0, errno == ESRCH else { continue }
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        }
     }
 
     public func devices() throws -> [PairedDevice] {
@@ -214,11 +151,15 @@ public final class FileCredentialStore: CredentialStore {
 }
 
 public enum Credentials {
-    /// Keychain, unless ANDMAC_STATE_DIR points tests / dev runs at a directory.
+    /// ~/Library/Application Support/and-mac, unless ANDMAC_STATE_DIR points tests / dev runs elsewhere.
     public static func standard() throws -> CredentialStore {
         if let dir = ProcessInfo.processInfo.environment["ANDMAC_STATE_DIR"] {
             return try FileCredentialStore(directory: URL(fileURLWithPath: dir))
         }
-        return KeychainCredentialStore()
+        let dir = URL.applicationSupportDirectory.appendingPathComponent("and-mac", isDirectory: true)
+        let store = try FileCredentialStore(directory: dir)
+        // The folder may already exist (the transfer queue lives there too) with wider permissions.
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        return store
     }
 }

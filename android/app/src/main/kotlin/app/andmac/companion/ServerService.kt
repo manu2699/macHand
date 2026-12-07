@@ -45,7 +45,11 @@ class ServerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) {
+            Prefs.setWanted(this, false)          // stopped from the notification or the switch: stay off
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startForegroundNotification()
         if (server == null) start()
         return START_STICKY
@@ -101,16 +105,16 @@ class ServerService : Service() {
 
     private fun startForegroundNotification() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "and-mac server", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
         val stop = android.app.PendingIntent.getService(
             this, 0, Intent(this, ServerService::class.java).setAction(ACTION_STOP),
             android.app.PendingIntent.FLAG_IMMUTABLE,
         )
         val n = Notification.Builder(this, CHANNEL)
-            .setContentTitle("and-mac is serving files")
-            .setContentText("Your Mac can browse this phone")
+            .setContentTitle("and-mac is on")
+            .setContentText("Your Mac can see the files on this phone")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
             .setOngoing(true).build()
         startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }

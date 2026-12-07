@@ -6,37 +6,67 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
+    enum Location: Hashable { case folder(String), trash }
+    enum ViewMode: String { case icons, list }
+    enum Sort: String, CaseIterable {
+        case name = "Name", modified = "Date Modified", size = "Size", kind = "Kind"
+    }
 
     @Published var payloadText: String = ""
     @Published var pairedDevices: [PairedDevice] = []
-    @Published var transport: Transport = ProcessInfo.processInfo.environment["ANDMAC_TRANSPORT"] == "adb" ? .adb : .wifi
     @Published var state: State = .disconnected
     @Published var error: String?
     @Published var deviceName = ""
-    @Published var endpoint = ""
-    @Published var protocolName = ""
+    /// "Wi-Fi" or "USB cable".
+    @Published var linkName = ""
+    @Published var volumes: [Andmac_V1_Volume] = []
+    @Published var favorites: [Favorite] = []
 
+    @Published var location: Location = .folder("")
     @Published var path = ""
+    /// What the window shows: the folder's contents, searched and sorted.
     @Published var entries: [FileEntry] = []
+    private var all: [FileEntry] = []
     @Published var loading = false
+    @Published var search = "" { didSet { if search != oldValue { present() } } }
+    @Published var viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "view") ?? "") ?? .icons {
+        didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "view") }
+    }
+    /// Names starting with a dot are hidden, as in Finder.
+    @Published var showHidden = false { didSet { present() } }
+    /// Newest first by default: on a phone the thing wanted is usually the last one made.
+    @Published var sort = Sort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .modified
+    @Published var ascending = UserDefaults.standard.bool(forKey: "ascending")
+    @Published var selectionCount = 0
+    private var history: [Location] = []
+    private var future: [Location] = []
+    /// The folder just left on the way up, for the content view to select.
+    var cameFrom: String?
     /// Bumped on every folder open so the grid knows to start over.
     private(set) var listingRevision = 0
     /// Bumped whenever `entries` is replaced, even with as many items.
     private(set) var entriesRevision = 0
-    @Published var statsLine = ""
 
     @Published var transfers: [Transfer] = []
-    /// "Moved 3 files to the phone's trash", with the ids Undo restores.
-    @Published var notice = ""
+    @Published var showingTransfers = false
+    /// "Moved 3 files to Trash", with the ids Undo restores.
+    @Published var notice = "" { didSet { dismissNoticeLater() } }
     @Published var undoable: [String] = []
-    @Published var showingTrash = false
     @Published var trashed: [Andmac_V1_TrashItem] = []
     private var seenUploads = Set<String>()
     private var queue: TransferQueue?
     private var transferTimer: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var noticeTask: Task<Void, Never>?
     let promiser = DragPromiser()
-    /// Grid hook: what is selected right now.
+    /// Content view hooks: what is selected right now, and Quick Look on it.
     var selection: () -> [FileEntry] = { [] }
+    var quickLook: () -> Void = {}
+    var openSelection: () -> Void = {}
+    /// Closes the preview popup; false when there is none.
+    var closePreview: () -> Bool = { false }
+    /// Deletes the file shown in the preview popup; false when there is none.
+    var deleteInPreview: () -> Bool = { false }
 
     private var store: CredentialStore?
     private var conn: Connector.Result?
@@ -56,7 +86,6 @@ final class AppModel: ObservableObject {
     private(set) var entriesSeconds: Double?   // first cells on screen
     private(set) var firstThumbSeconds: Double?
     private(set) var firstScreenSeconds: Double?
-    private var statsScheduled = false
     private var failed = Set<String>()
     private var listStart = Date()
     private var listTask: Task<Void, Never>?
@@ -72,53 +101,89 @@ final class AppModel: ObservableObject {
                 await q.setChangeHandler { [weak self] in Task { @MainActor in self?.watchTransfers() } }
                 self.watchTransfers()
             }
-        } catch { self.error = "\(error)" }
+        } catch { self.error = Plain.message(error) }
         promiser.copy = { [weak self] e, url, done in self?.fulfil(e, at: url, done: done) }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
-            else if env["ANDMAC_AUTOCONNECT"] != nil, let d = self.pairedDevices.first { self.connect(d) }
+            else if let d = self.pairedDevices.first { self.connect(d) }   // a paired phone reconnects by itself
         }
     }
 
-    /// Redeem the pasted one-time pairing payload, then connect.
+    /// USB first when a cable is there (001: prefer the fastest link), otherwise Wi-Fi. The user never chooses.
+    private static var transports: [Transport] {
+        switch ProcessInfo.processInfo.environment["ANDMAC_TRANSPORT"] {   // dev aid
+        case "adb": return [.adb]
+        case "wifi": return [.wifi]
+        default: return Adb.locate() == nil ? [.wifi] : [.adb, .wifi]
+        }
+    }
+
+    private static func overBestLink<T>(_ work: (Transport) async throws -> T) async throws -> T {
+        var last: Error = ClientError.server("no connection to try")
+        // The Wi-Fi error is the one worth reporting, so it comes last.
+        for transport in transports {
+            do { return try await work(transport) } catch { last = error }
+        }
+        throw last
+    }
+
+    /// Redeem the one-time pairing code (scanned or pasted), then connect.
     func pair() {
-        guard let store else { return }
+        guard let store, state != .connecting else { return }
         error = nil
         state = .connecting
+        retryTask?.cancel()
+        let text = payloadText
         Task {
             do {
-                let device = try await Connector.pair(try PairingPayload.parse(payloadText), store: store, via: transport)
+                let payload = try PairingPayload.parse(text)
+                let device = try await Self.overBestLink { try await Connector.pair(payload, store: store, via: $0) }
                 payloadText = ""
                 pairedDevices = try store.devices()
+                state = .disconnected
                 connect(device)
             } catch {
-                self.error = "\(error)"
+                self.error = Plain.message(error)
                 state = .disconnected
             }
         }
     }
 
-    func unpair(_ device: PairedDevice) {
+    /// Forget the phone (after asking).
+    func forget(_ device: PairedDevice) {
         guard let store else { return }
+        let alert = NSAlert()
+        alert.messageText = "Forget “\(device.name)”?"
+        alert.informativeText = "To use it with this Mac again you will need to scan its code again."
+        alert.addButton(withTitle: "Forget")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        retryTask?.cancel()
+        if state == .connected { disconnect() }
         error = nil
         Task {
             do {
-                if try await !Connector.unpair(device, store: store, via: transport) {
-                    self.error = "Forgotten on this Mac. The phone was unreachable: also remove this Mac there."
+                var told = false
+                if let c = try? await Self.overBestLink({ try await Connector.connect(device, store: store, via: $0) }) {
+                    told = (try? await c.client.unpair()) != nil
                 }
+                try store.remove(deviceId: device.deviceId)
+                if !told { self.error = "Removed from this Mac. Also remove this Mac in and-mac on the phone." }
                 pairedDevices = try store.devices()
-            } catch { self.error = "\(error)" }
+            } catch { self.error = Plain.message(error) }
         }
     }
 
-    func connect(_ device: PairedDevice) {
-        guard let store else { return }
-        error = nil
+    func connect(_ device: PairedDevice, quietly: Bool = false) {
+        guard let store, state == .disconnected else { return }
+        retryTask?.cancel()
+        if !quietly { error = nil }
         state = .connecting
         Task {
             do {
-                let c = try await Connector.connect(device, store: store, via: transport)
+                let c = try await Self.overBestLink { try await Connector.connect(device, store: store, via: $0) }
+                error = nil
                 conn = c
                 cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
                 let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
@@ -135,41 +200,173 @@ final class AppModel: ObservableObject {
                 previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
                                                 cache: try PreviewCache(directory: PreviewCache.defaultDirectory()))
                 deviceName = c.hello.device.name
-                endpoint = "\(c.transport.rawValue) · \(c.endpoint)\(c.discovered ? " (Bonjour)" : "")"
+                linkName = c.transport == .adb ? "USB cable" : "Wi-Fi"
+                volumes = c.hello.volumes
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
+                favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
-                let client = c.client, transport = transport
+                let client = c.client, transport = c.transport
                 await queue?.attach(deviceId: device.deviceId, source: client) {
                     // Same address first; otherwise find the phone again (new IP, replugged cable).
                     if (try? await client.hello(timeout: 3)) != nil { return client }
                     return try? await Connector.connect(device, store: store, via: transport).client
                 }
-                open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"] ?? rootPath)   // env: dev aid
+                history = []; future = []
+                open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"]   // env: dev aid
+                     ?? favorites.first?.path ?? rootPath, remember: false)
             } catch {
-                self.error = "\(error)"
+                self.error = Plain.message(error)
                 state = .disconnected
+                retry(device)
             }
         }
     }
 
+    /// Keeps looking for a paired phone, so turning it on is all it takes.
+    private func retry(_ device: PairedDevice) {
+        retryTask?.cancel()
+        retryTask = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { connect(device, quietly: true) }
+        }
+    }
+
     func disconnect() {
+        retryTask?.cancel()
         listTask?.cancel()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
-        conn = nil; loader = nil; previewContext = nil; entries = []; state = .disconnected
+        conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
+        search = ""; location = .folder(""); path = ""
+    }
+
+    private func lostConnection() {
+        guard state == .connected, let device = pairedDevices.first else { return }
+        disconnect()
+        error = "Lost the connection to your phone."
+        retry(device)
+    }
+
+    // MARK: Moving around
+
+    var canGoBack: Bool { !history.isEmpty }
+    var canGoForward: Bool { !future.isEmpty }
+    var canGoUp: Bool { location != .trash && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
+
+    /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
+    func back() {
+        if closePreview() { return }
+        guard let previous = history.popLast() else { return }
+        future.append(location)
+        go(previous, remember: false)
+    }
+
+    func forward() {
+        _ = closePreview()
+        guard let next = future.popLast() else { return }
+        history.append(location)
+        go(next, remember: false)
+    }
+
+    func up() {
+        if canGoUp { open((path as NSString).deletingLastPathComponent) }
+    }
+
+    func go(_ target: Location, remember: Bool = true) {
+        switch target {
+        case .trash: openTrash(remember: remember)
+        case .folder(let p): open(p, remember: remember)
+        }
+    }
+
+    private func record(leavingFor target: Location, _ remember: Bool) {
+        guard remember, location != target, location != .folder("") else { return }
+        history.append(location)
+        future = []
+    }
+
+    /// The folder's name as shown: volumes by their own names.
+    var title: String { location == .trash ? "Trash" : name(of: path) }
+
+    func name(of folder: String) -> String {
+        if let v = volumes.first(where: { $0.rootPath == folder }) { return v.removable ? v.label : deviceName }
+        return (folder as NSString).lastPathComponent
+    }
+
+    /// Path bar: the volume, then each folder down to the one shown.
+    var crumbs: [(name: String, path: String)] {
+        guard let volume = volumes.first(where: { path == $0.rootPath || path.hasPrefix($0.rootPath + "/") }) else {
+            return path.isEmpty ? [] : [(name(of: path), path)]
+        }
+        var at = volume.rootPath
+        var out = [(name: name(of: at), path: at)]
+        for part in path.dropFirst(at.count).split(separator: "/") {
+            at += "/" + part
+            out.append((String(part), at))
+        }
+        return out
+    }
+
+    var statusText: String {
+        if location == .trash { return count(trashed.count, "item") }
+        var text = selectionCount > 0 ? "\(selectionCount) of \(count(entries.count, "item")) selected" : count(entries.count, "item")
+        if let v = volumes.first(where: { path == $0.rootPath || path.hasPrefix($0.rootPath + "/") }) {
+            text += ", \(ByteCountFormatter.string(fromByteCount: Int64(v.freeBytes), countStyle: .file)) available"
+        }
+        return text
+    }
+
+    private func count(_ n: Int, _ noun: String) -> String { "\(n.formatted()) \(noun)\(n == 1 ? "" : "s")" }
+
+    // MARK: Search and sort
+
+    func sort(by key: Sort, ascending up: Bool) {
+        guard key != sort || up != ascending else { return }
+        sort = key; ascending = up
+        UserDefaults.standard.set(key.rawValue, forKey: "sort")
+        UserDefaults.standard.set(up, forKey: "ascending")
+        present()
+    }
+
+    private func present() {
+        var list = showHidden ? all : all.filter { !$0.name.hasPrefix(".") }
+        if !search.isEmpty { list = list.filter { $0.name.localizedStandardContains(search) } }
+        list.sort { a, b in
+            let folders = (a.kind == .directory, b.kind == .directory)
+            if folders.0 != folders.1 { return folders.0 }        // folders stay on top
+            let order: ComparisonResult
+            switch sort {
+            case .name: order = .orderedSame
+            case .modified: order = compare(a.modifiedMs, b.modifiedMs)
+            case .size: order = compare(a.size, b.size)
+            case .kind: order = compare(a.kind.rawValue, b.kind.rawValue)
+            }
+            let result = order == .orderedSame ? a.name.localizedStandardCompare(b.name) : order
+            return ascending ? result == .orderedAscending : result == .orderedDescending
+        }
+        entriesRevision += 1
+        entries = list
+    }
+
+    private func compare<T: Comparable>(_ a: T, _ b: T) -> ComparisonResult {
+        a < b ? .orderedAscending : a > b ? .orderedDescending : .orderedSame
     }
 
     // MARK: Phone → Mac copies
 
-    func copyToFolder(_ chosen: [FileEntry]) {
+    /// Returns the folder's name when something is being saved. `quietly` leaves the transfer list closed.
+    @discardableResult
+    func copyToFolder(_ chosen: [FileEntry], quietly: Bool = false) -> String? {
         let files = chosen.filter { $0.kind != .directory }
-        guard let queue else { return }
-        error = files.count < chosen.count ? "Folders are not copied yet: open one and select its files." : nil
-        guard !files.isEmpty, let folder = CopyPanel.chooseFolder() else { return }
+        guard let queue else { return nil }
+        error = files.count < chosen.count ? "Whole folders can’t be saved yet. Open the folder and select the files." : nil
+        guard !files.isEmpty, let folder = CopyPanel.chooseFolder() else { return nil }
         let plan = CopyPanel.plan(files, into: folder)
+        showingTransfers = !plan.isEmpty && !quietly
         Task { for (e, url, conflict) in plan { await queue.download(e, to: url, conflict: conflict) } }
+        return plan.isEmpty ? nil : folder.lastPathComponent
     }
 
     private func fulfil(_ e: FileEntry, at url: URL, done: @escaping (Error?) -> Void) {
@@ -186,23 +383,23 @@ final class AppModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.prompt = "Upload"
+        panel.prompt = "Add to Phone"
         if panel.runModal() == .OK { upload(panel.urls) }
     }
 
     /// Into the folder on screen. Names already there are asked about (Android storage ignores case).
     func upload(_ urls: [URL]) {
-        guard let queue, state == .connected else { return }
+        guard let queue, state == .connected, location != .trash else { return }
         let files = urls.filter { !$0.hasDirectoryPath }
-        error = files.count < urls.count ? "Folders are not uploaded yet: choose files." : nil
-        let taken = Set(entries.map { $0.name.lowercased() })
+        error = files.count < urls.count ? "Whole folders can’t be added yet. Choose the files inside." : nil
+        let taken = Set(all.map { $0.name.lowercased() })
         let folder = path
         let plan = ConflictPrompt.plan(files, taken: { taken.contains($0.lastPathComponent.lowercased()) },
-                                       where: (folder as NSString).lastPathComponent,
-                                       note: "Replace moves the old file to the phone's trash.")
+                                       where: name(of: folder), note: "Replace moves the old file to Trash.")
+        showingTransfers = !plan.isEmpty
         Task {
             for (url, conflict) in plan {
-                do { try await queue.upload(url, to: folder, conflict: conflict) } catch { self.error = "\(error)" }
+                do { try await queue.upload(url, to: folder, conflict: conflict) } catch { self.error = Plain.message(error) }
             }
         }
     }
@@ -211,44 +408,64 @@ final class AppModel: ObservableObject {
 
     func moveToTrash(_ chosen: [FileEntry]) {
         let files = chosen.filter { $0.kind != .directory }
-        guard let conn else { return }
-        error = files.count < chosen.count ? "Folders are not deleted yet: open one and select its files." : nil
+        error = files.count < chosen.count ? "Whole folders can’t be deleted yet. Open the folder and select the files." : nil
         guard !files.isEmpty else { return }
+        Task { await trash(files) }
+    }
+
+    /// Returns the ids that restore what was moved to Trash.
+    @discardableResult
+    func trash(_ files: [FileEntry]) async -> [String] {
+        guard let conn else { return [] }
         let folder = path
-        Task {
-            do {
-                let results = try await conn.client.trash(files)
-                let done = results.filter { $0.error.isEmpty }
-                let gone = Set(done.map(\.id))
-                if folder == path { show(entries.filter { !gone.contains($0.id) }) }
-                undoable = done.map(\.trashID)
-                notice = done.isEmpty ? "" : "Moved \(done.count) file\(done.count == 1 ? "" : "s") to the phone's trash"
-                if let failed = results.first(where: { !$0.error.isEmpty }) {
-                    error = "\(results.count - done.count) not deleted: \(failed.error)"
-                }
-            } catch { self.error = "\(error)" }
+        do {
+            let results = try await conn.client.trash(files)
+            let done = results.filter { $0.error.isEmpty }
+            let gone = Set(done.map(\.id))
+            if folder == path { show(all.filter { !gone.contains($0.id) }) }
+            undoable = done.map(\.trashID)
+            notice = done.isEmpty ? "" : "Moved \(count(done.count, "file")) to Trash"
+            if let failed = results.first(where: { !$0.error.isEmpty }) {
+                error = "Couldn’t delete \(count(results.count - done.count, "file")): \(failed.error)"
+            }
+            return done.map(\.trashID)
+        } catch {
+            self.error = Plain.message(error)
+            return []
         }
     }
 
     func restore(_ trashIds: [String]) {
-        guard let conn, !trashIds.isEmpty else { return }
-        Task {
-            do {
-                let results = try await conn.client.restore(trashIds)
-                undoable.removeAll { trashIds.contains($0) }
-                let done = results.filter { $0.error.isEmpty }.count
-                notice = "Restored \(done) file\(done == 1 ? "" : "s")"
-                if let failed = results.first(where: { !$0.error.isEmpty }) { error = "not restored: \(failed.error)" }
-                if showingTrash { trashed = try await conn.client.trashList() }
-                refresh()
-            } catch { self.error = "\(error)" }
+        Task { await putBack(trashIds) }
+    }
+
+    /// True when everything came back.
+    @discardableResult
+    func putBack(_ trashIds: [String]) async -> Bool {
+        guard let conn, !trashIds.isEmpty else { return false }
+        do {
+            let results = try await conn.client.restore(trashIds)
+            undoable.removeAll { trashIds.contains($0) }
+            let done = results.filter { $0.error.isEmpty }.count
+            notice = "Put back \(count(done, "file"))"
+            if let failed = results.first(where: { !$0.error.isEmpty }) { error = "Couldn’t put it back: \(failed.error)" }
+            if location == .trash { trashed = try await conn.client.trashList() }
+            refresh()
+            return done == trashIds.count
+        } catch {
+            self.error = Plain.message(error)
+            return false
         }
     }
 
-    func openTrash() {
+    func openTrash(remember: Bool = true) {
         guard let conn else { return }
+        _ = closePreview()
+        record(leavingFor: .trash, remember)
+        location = .trash
+        selectionCount = 0
         Task {
-            do { trashed = try await conn.client.trashList(); showingTrash = true } catch { self.error = "\(error)" }
+            do { trashed = try await conn.client.trashList() } catch { self.error = Plain.message(error) }
         }
     }
 
@@ -257,14 +474,23 @@ final class AppModel: ObservableObject {
         guard let conn, !loading else { return }
         let folder = path
         Task {
-            var all: [FileEntry] = []
+            var fresh: [FileEntry] = []
             do {
-                for try await page in conn.client.list(id: folder) where !page.provisional { all += page.entries }
+                for try await page in conn.client.list(id: folder) where !page.provisional { fresh += page.entries }
             } catch { return }
             guard folder == path else { return }
-            byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            metadata.add(all)
-            show(all)
+            byId = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            metadata.add(fresh)
+            show(fresh)
+        }
+    }
+
+    private func dismissNoticeLater() {
+        noticeTask?.cancel()
+        guard !notice.isEmpty else { return }
+        noticeTask = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if !Task.isCancelled { notice = ""; undoable = [] }
         }
     }
 
@@ -297,12 +523,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func open(_ newPath: String) {
+    func open(_ newPath: String, remember: Bool = true) {
         guard let conn, let loader else { return }
+        record(leavingFor: .folder(newPath), remember)
+        if newPath == path && !all.isEmpty {
+            // Already listed (possibly behind Trash): keep the scroll position and selection.
+            if location == .trash { location = .folder(newPath); refresh() }
+            return
+        }
+        cameFrom = path.hasPrefix(newPath + "/")
+            ? newPath + "/" + path.dropFirst(newPath.count + 1).prefix { $0 != "/" } : nil
         listTask?.cancel()
         path = newPath
+        location = .folder(newPath)
+        search = ""
+        selectionCount = 0
         notice = ""; undoable = []
-        entries = []
+        all = []; entries = []
         images.removeAll()
         failed = []
         visible = []; byId = [:]; metadata.clear()
@@ -311,13 +548,16 @@ final class AppModel: ObservableObject {
         listingRevision += 1
         loading = true
         listStart = Date()
+        // The phone sorts the same way, so its early first page is the right first screen.
+        let key: Andmac_V1_SortKey = sort == .name ? .name : sort == .modified ? .modified : sort == .size ? .size : .kind
+        let descending = !ascending
         listTask = Task {
             await loader.reset()
-            var all: [FileEntry] = []
+            var fresh: [FileEntry] = []
             var provisional = 0      // entries on screen from the index-only first page
             do {
-                for try await page in conn.client.list(id: newPath) {
-                    if !page.error.isEmpty { self.error = page.error; break }
+                for try await page in conn.client.list(id: newPath, sort: key, descending: descending) {
+                    if !page.error.isEmpty { self.error = "This folder can’t be opened."; break }
                     for e in page.entries { self.byId[e.id] = e }
                     metadata.add(page.entries)
                     if page.provisional {
@@ -325,30 +565,30 @@ final class AppModel: ObservableObject {
                         self.show(page.entries)
                         continue
                     }
-                    all += page.entries
+                    fresh += page.entries
                     // Do not shrink the grid while the real pages catch up with the early one.
-                    if all.count >= provisional || page.nextCursor.isEmpty { self.show(all) }
+                    if fresh.count >= provisional || page.nextCursor.isEmpty { self.show(fresh) }
                 }
-            } catch { if !Task.isCancelled { self.error = "\(error)" } }
+            } catch {
+                if !Task.isCancelled {
+                    if error is URLError { return self.lostConnection() }
+                    self.error = Plain.message(error)
+                }
+            }
+            if Task.isCancelled { return }
             self.loading = false
             self.entriesRevision += 1
             self.listSeconds = Date().timeIntervalSince(self.listStart)
-            self.protocolName = conn.client.negotiatedProtocols.joined(separator: ",")
             // Folder warm-up (003): after visible cells are requested, fetch the rest at low priority.
             try? await Task.sleep(nanoseconds: 600_000_000)
-            if !Task.isCancelled { await loader.warmUp(all) }
+            if !Task.isCancelled { await loader.warmUp(self.entries) }
         }
     }
 
     private func show(_ list: [FileEntry]) {
-        entriesRevision += 1
-        entries = list
+        all = list
+        present()
         if entriesSeconds == nil && !list.isEmpty { entriesSeconds = Date().timeIntervalSince(listStart) }
-    }
-
-    func up() {
-        guard path != rootPath, path != "/" else { return }
-        open((path as NSString).deletingLastPathComponent)
     }
 
     func thumbFailed(_ id: String) -> Bool { failed.contains(id) }
@@ -383,15 +623,6 @@ final class AppModel: ObservableObject {
         if firstThumbSeconds == nil { firstThumbSeconds = Date().timeIntervalSince(listStart) }
         onThumb?(id)
         checkFirstScreen()
-        guard !statsScheduled else { return }   // throttled: each update re-renders SwiftUI
-        statsScheduled = true
-        Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            statsScheduled = false
-            if let s = await loader?.stats {
-                statsLine = "thumbs: \(s.fetched) fetched, \(s.cacheHits) cached, first in \(Int((firstThumbSeconds ?? 0) * 1000)) ms"
-            }
-        }
     }
 }
 

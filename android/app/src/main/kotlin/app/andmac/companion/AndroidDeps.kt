@@ -138,32 +138,13 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
     companion object {
         /** MTP object format of a directory row. */
         private const val FORMAT_ASSOCIATION = 0x3001
-
-        /** P0 check #2: does MediaStore.Files list everything a directory walk finds (incl. .nomedia dirs)? */
-        fun coverage(context: Context, root: File): String {
-            val walked = root.walkTopDown().onEnter { it.canRead() }.filter { it.isFile }.map { it.path }.toList()
-            val inStore = HashSet<String>()
-            val prefix = escape(root.path.trimEnd('/') + "/")
-            context.contentResolver.query(
-                MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.Files.FileColumns.DATA),
-                "${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\' AND format != 12289",
-                arrayOf("$prefix%"), null,
-            )?.use { while (it.moveToNext()) inStore += it.getString(0) }
-            val missing = walked.filter { it !in inStore }
-            val nomedia = missing.count { p -> generateSequence(File(p).parentFile) { it.parentFile }
-                .takeWhile { it.path.startsWith(root.path) }.any { File(it, ".nomedia").exists() } }
-            return "walk=${walked.size} mediastore=${inStore.size} missing=${missing.size} " +
-                "(under .nomedia: $nomedia)\nsample missing: ${missing.take(8)}"
-        }
-
-        private fun escape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     }
 }
 
 class AndroidDeviceProvider(private val context: Context, private val deviceId: String) : DeviceProvider {
     override fun info() = DeviceInfo(
         device_id = deviceId,
-        name = Build.MODEL,
+        name = deviceName(context),
         manufacturer = Build.MANUFACTURER,
         model = Build.MODEL,
         android_release = Build.VERSION.RELEASE,

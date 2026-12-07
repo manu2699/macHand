@@ -22,6 +22,18 @@ class Identity(context: Context) {
     init { prefs.edit().remove("token").apply() }   // P0 static bearer token is gone
 }
 
+/** The name the owner gave the phone ("Sam's Galaxy"), not the model number. */
+fun deviceName(context: Context): String =
+    android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+
+/** Whether the owner wants the Mac to be able to connect; opening the app honours it. */
+object Prefs {
+    private fun prefs(context: Context) = context.getSharedPreferences("andmac", Context.MODE_PRIVATE)
+    fun wanted(context: Context) = prefs(context).getBoolean("wanted", true)
+    fun setWanted(context: Context, on: Boolean) = prefs(context).edit().putBoolean("wanted", on).apply()
+}
+
 /** One [PairingManager] per process, shared by the server (verifies) and the UI (issues codes, unpairs). */
 object Pairings {
     @Volatile private var instance: PairingManager? = null

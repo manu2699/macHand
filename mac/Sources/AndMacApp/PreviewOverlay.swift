@@ -13,8 +13,9 @@ struct PreviewContext {
     let cache: PreviewCache
 }
 
-/// Quick Look-style overlay (CLAUDE.md "Preview"): Space opens, arrows move between files, Space or Esc
-/// closes. Images are decoded from the original (T3, 003), video and audio stream from the phone, and
+/// Quick Look-style popup (CLAUDE.md "Preview"): Space opens, arrows (keys or buttons) move between files,
+/// Space, Esc or the close button closes. Share, Save to Mac and Delete (⌫ or ⌘⌫, undo with ⌘Z) act on the
+/// file shown; after a delete the next one comes up. Images are decoded from the original (T3, 003), video and audio stream from the phone, and
 /// documents are rendered from a temp copy (PDFKit, Quick Look; 002).
 @MainActor
 final class PreviewOverlay: NSView {
@@ -27,17 +28,41 @@ final class PreviewOverlay: NSView {
     private var index = 0
     private var context: PreviewContext?
     private var monitor: Any?
+    private let previous = PreviewOverlay.button("chevron.left", "Previous")
+    private let following = PreviewOverlay.button("chevron.right", "Next")
+    private let closer = PreviewOverlay.button("xmark.circle.fill", "Close")
+    /// The popup: a sheet on the file window, so the files stay in view and follow along.
+    private lazy var sheet: NSPanel = {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 560),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        panel.contentMinSize = NSSize(width: 640, height: 400)
+        panel.contentView = self
+        return panel
+    }()
+    private(set) var isOpen = false
+    var current: FileEntry? { isOpen && items.indices.contains(index) ? items[index] : nil }
+    private let shareButton = PreviewOverlay.action("square.and.arrow.up", "Share")
+    private let saveButton = PreviewOverlay.action("square.and.arrow.down", "Save to Mac")
+    private let deleteButton = PreviewOverlay.action("trash", "Delete")
+    private let note = NSTextField(labelWithString: "")
+    private let undoButton = NSButton(title: "Undo", target: nil, action: nil)
+    private var sharing: Task<Void, Never>?
+    private var deleting = Set<String>()
+    private var deleted: (trashId: String, entry: FileEntry, position: Int)?
+    /// Moves the file to Trash; returns the id that restores it, or nil if it could not.
+    var onDelete: ((FileEntry) async -> String?)?
+    var onRestore: ((String) async -> Bool)?
+    /// Asks where and saves; returns the folder's name, or nil if nothing is being saved.
+    var onSave: ((FileEntry) -> String?)?
     private var prefetch: [String: Task<Void, Never>] = [:]
     /// The grid keeps its selection in step with what is shown.
     var onShow: ((FileEntry) -> Void)?
     var onClose: (() -> Void)?
     var placeholder: ((String) -> IOSurface?)?
 
-    var isOpen: Bool { !isHidden }
-
     override init(frame: NSRect) {
         super.init(frame: frame)
-        isHidden = true
         wantsLayer = true
         layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.97).cgColor
         appearance = NSAppearance(named: .darkAqua)
@@ -49,45 +74,186 @@ final class PreviewOverlay: NSView {
         message.textColor = .secondaryLabelColor
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
-        for v in [title, detail, message, spinner] as [NSView] { addSubview(v) }
+        note.alignment = .right
+        note.textColor = .secondaryLabelColor
+        note.lineBreakMode = .byTruncatingMiddle
+        undoButton.bezelStyle = .rounded
+        undoButton.isHidden = true
+        for v in [title, detail, message, spinner, previous, following, closer,
+                  shareButton, saveButton, deleteButton, note, undoButton] as [NSView] { addSubview(v) }
+        for (button, action) in [(shareButton, #selector(shareClicked)), (saveButton, #selector(saveClicked)),
+                                 (deleteButton, #selector(deleteClicked)), (undoButton, #selector(undoClicked))] {
+            button.target = self
+            button.action = action
+        }
+        for (button, action) in [(previous, #selector(previousClicked)), (following, #selector(nextClicked)),
+                                 (closer, #selector(closeClicked))] {
+            button.target = self
+            button.action = action
+        }
     }
+
+    private static func button(_ symbol: String, _ name: String) -> NSButton {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)!
+            .withSymbolConfiguration(.init(pointSize: 22, weight: .medium))!
+        let button = NSButton(image: image, target: nil, action: nil)
+        button.isBordered = false
+        button.contentTintColor = .secondaryLabelColor
+        button.toolTip = name
+        return button
+    }
+
+    private static func action(_ symbol: String, _ title: String) -> NSButton {
+        let button = NSButton(title: title, image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!,
+                              target: nil, action: nil)
+        button.bezelStyle = .rounded
+        button.imagePosition = .imageLeading
+        button.sizeToFit()
+        return button
+    }
+
+    @objc private func previousClicked() { move(-1) }
+    @objc private func deleteClicked() { deleteCurrent() }
+    @objc private func undoClicked() { undoDelete() }
+
+    @objc private func saveClicked() {
+        guard items.indices.contains(index), let folder = onSave?(items[index]) else { return }
+        say("Saving to \(folder)…")
+    }
+
+    /// macOS shares files, so the whole file is brought over first.
+    @objc private func shareClicked() {
+        guard let context, items.indices.contains(index) else { return }
+        let e = items[index]
+        sharing?.cancel()
+        say("Getting the file ready to share…")
+        sharing = Task { [weak self] in
+            do {
+                let url = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
+                guard let self, !Task.isCancelled, self.isOpen else { return }
+                self.say("")
+                NSSharingServicePicker(items: [url]).show(relativeTo: self.shareButton.bounds, of: self.shareButton,
+                                                          preferredEdge: .maxY)
+            } catch {
+                if !Task.isCancelled { self?.say("Couldn’t get the file from the phone.") }
+            }
+        }
+    }
+
+    private func say(_ text: String, undo: Bool = false) {
+        note.stringValue = text
+        undoButton.isHidden = !undo
+    }
+
+    func deleteCurrent() {
+        guard isOpen, items.indices.contains(index) else { return }
+        let e = items[index]
+        guard deleting.insert(e.id).inserted else { return }
+        Task {
+            let trashId = await onDelete?(e)
+            deleting.remove(e.id)
+            guard isOpen else { return }
+            guard let trashId, let i = items.firstIndex(where: { $0.id == e.id }) else { return say("Couldn’t delete that file.") }
+            let current = items[index].id
+            items.remove(at: i)
+            guard !items.isEmpty else { return close() }      // the window behind offers Undo
+            deleted = (trashId, e, i)
+            if current == e.id {
+                index = min(i, items.count - 1)
+                show()
+            } else {
+                index = items.firstIndex { $0.id == current } ?? 0
+                updatePosition()
+            }
+            say("Moved “\(e.name)” to Trash", undo: true)
+        }
+    }
+
+    private func undoDelete() {
+        guard let last = deleted else { return }
+        deleted = nil
+        say("Putting it back…")
+        Task {
+            let ok = await onRestore?(last.trashId) ?? false
+            guard isOpen else { return }
+            guard ok else { return say("Couldn’t put it back. Look in Trash.") }
+            index = min(last.position, items.count)
+            items.insert(last.entry, at: index)
+            show()
+            say("Put back")
+        }
+    }
+
+    private func updatePosition() {
+        title.stringValue = "\(items[index].name)  —  \(index + 1) of \(items.count)"
+        previous.isEnabled = index > 0
+        following.isEnabled = index < items.count - 1
+    }
+    @objc private func nextClicked() { move(1) }
+    @objc private func closeClicked() { close() }
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
-    private var contentFrame: NSRect { NSRect(x: 12, y: 48, width: bounds.width - 24, height: max(0, bounds.height - 60)) }
+    private var contentFrame: NSRect { NSRect(x: 52, y: 52, width: bounds.width - 104, height: max(0, bounds.height - 96)) }
 
     override func layout() {
         super.layout()
-        title.frame = NSRect(x: 12, y: 8, width: bounds.width - 24, height: 18)
-        detail.frame = NSRect(x: 12, y: 27, width: bounds.width - 24, height: 15)
+        closer.frame = NSRect(x: bounds.width - 44, y: 10, width: 32, height: 32)
+        var right = closer.frame.minX - 12
+        for button in [deleteButton, saveButton, shareButton] {
+            right -= button.frame.width
+            button.setFrameOrigin(NSPoint(x: right, y: 11))
+            right -= 4
+        }
+        title.frame = NSRect(x: 16, y: 10, width: max(0, right - 24), height: 18)
+        detail.frame = NSRect(x: 16, y: 29, width: max(0, right - 24), height: 15)
+        note.frame = NSRect(x: 52, y: bounds.height - 30, width: max(0, bounds.width - 200), height: 17)
+        undoButton.frame = NSRect(x: bounds.width - 136, y: bounds.height - 36, width: 84, height: 28)
+        previous.frame = NSRect(x: 8, y: bounds.midY - 22, width: 36, height: 44)
+        following.frame = NSRect(x: bounds.width - 44, y: bounds.midY - 22, width: 36, height: 44)
         content?.view.frame = contentFrame
         message.frame = NSRect(x: 40, y: contentFrame.maxY - 60, width: bounds.width - 80, height: 40)
         spinner.frame = NSRect(x: bounds.midX - 16, y: bounds.midY - 16, width: 32, height: 32)
     }
 
-    // Clicks stay in the overlay instead of reaching the grid underneath.
-    override func mouseDown(with event: NSEvent) {}
-
-    func open(_ list: [FileEntry], at entry: FileEntry, context: PreviewContext) {
+    func open(_ list: [FileEntry], at entry: FileEntry, context: PreviewContext, over window: NSWindow) {
         items = list.filter { $0.kind != .directory }
         guard let i = items.firstIndex(where: { $0.id == entry.id }) else { return }
         self.context = context
         index = i
-        isHidden = false
+        deleted = nil
+        say("")
+        if !isOpen {
+            isOpen = true
+            sheet.setContentSize(NSSize(width: max(640, window.frame.width * 0.82),
+                                        height: max(440, window.frame.height * 0.85)))
+            window.beginSheet(sheet)
+        }
         if monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
                 guard let self, self.isOpen, e.window === self.window else { return e }
                 return self.handle(e) ? nil : e
             }
         }
-        window?.makeFirstResponder(self)
+        sheet.makeFirstResponder(self)
         show()
     }
 
     override var acceptsFirstResponder: Bool { true }
 
     private func handle(_ e: NSEvent) -> Bool {
-        if e.modifierFlags.contains(.command) { return false }
+        if e.keyCode == 51 || e.keyCode == 117 {      // ⌫, ⌘⌫, ⌦
+            if !e.isARepeat { deleteCurrent() }       // holding the key must not sweep through the folder
+            return true
+        }
+        if e.modifierFlags.contains(.command) {
+            switch e.charactersIgnoringModifiers {
+            case "z" where deleted != nil: undoDelete()
+            case "s": saveClicked()
+            default: return false
+            }
+            return true
+        }
         switch e.keyCode {
         case 49, 53: close()                    // space, esc
         case 123, 126: move(-1)                 // left, up
@@ -101,17 +267,22 @@ final class PreviewOverlay: NSView {
         let next = min(max(index + delta, 0), items.count - 1)
         guard next != index else { return }
         index = next
+        if deleted == nil { say("") }
         show()
     }
 
     func close() {
         guard isOpen else { return }
         clear()
+        sharing?.cancel()
+        deleted = nil
         prefetch.values.forEach { $0.cancel() }
         prefetch = [:]
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        isHidden = true
+        isOpen = false
+        sheet.sheetParent?.endSheet(sheet)
+        sheet.orderOut(nil)
         onClose?()
     }
 
@@ -126,8 +297,9 @@ final class PreviewOverlay: NSView {
     private func show() {
         guard let context else { return }
         clear()
+        sharing?.cancel()
         let e = items[index]
-        title.stringValue = "\(e.name)  —  \(index + 1) of \(items.count)"
+        updatePosition()
         detail.stringValue = Self.describe(e)
         onShow?(e)
 
