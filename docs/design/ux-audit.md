@@ -10,7 +10,7 @@ files). Screenshots: `screenshots/before/`. Status column: result of the redesig
 | B1 | Window title "and-mac" on every pre-connection screen. | Fixed |
 | B2 | "Open **and-mac** on your phone" in pairing steps and the "Looking for…" screen. | Fixed |
 | B3 | "and-mac" in error messages (unreachable phone, bad code, forget fallback). | Fixed |
-| B4 | "and-mac" in the camera and local-network permission prompts, the app menu and the .app name. | Fixed (name "Phone Files", needs approval) |
+| B4 | "and-mac" in the camera and local-network permission prompts, the app menu and the .app name. | Fixed (name "macHand", approved) |
 
 ## Window shell
 

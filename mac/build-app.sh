@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds "Phone Files.app" (double-click to run) into mac/dist/. Signed ad hoc: for this Mac, not for distribution.
+# Builds "macHand.app" (double-click to run) into mac/dist/. Signed ad hoc: for this Mac, not for distribution.
 set -e
 cd "$(dirname "$0")"
 swift build -c release --product AndMacApp
-app='dist/Phone Files.app'
+app='dist/macHand.app'
 rm -rf "$app" dist/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/AndMacApp "$app/Contents/MacOS/"

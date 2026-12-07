@@ -4,14 +4,14 @@ Date: 2026-12-07. Starting point `52c337a`; issues found there are in [ux-audit.
 Tested against the desktop JVM dev server (device "Pixel 8", internal storage and SD card, about 2,500 files).
 No real phone was connected.
 
-## Needs your approval: the product name
+## Product name
 
-macOS needs a name for the app menu, About box and the `.app` bundle. I used **Phone Files**: neutral, says
-what it does, no brand. It appears nowhere inside the window. To change it: `CFBundleName` and
-`CFBundleDisplayName` in `mac/Info.plist`, and the bundle name in `mac/build-app.sh`.
+**macHand** (this exact casing), chosen by the user. It is used for the app menu, About box and the `.app`
+bundle, and appears nowhere inside the window. It is set in `CFBundleName` and `CFBundleDisplayName` in
+`mac/Sources/AndMacApp/Info.plist`, and in `mac/build-app.sh`.
 
 The bundle id (`app.andmac.mac`) and the support folder (`and-mac`) are unchanged, so an existing pairing
-survives. `mac/build-app.sh` now builds `mac/dist/Phone Files.app`; an old `mac/dist/and-mac.app` may still be
+survives. `mac/build-app.sh` now builds `mac/dist/macHand.app`; an old `mac/dist/and-mac.app` may still be
 there and can be deleted.
 
 ## What changed

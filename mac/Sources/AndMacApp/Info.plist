@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Phone Files</string>
+    <string>macHand</string>
     <key>CFBundleDisplayName</key>
-    <string>Phone Files</string>
+    <string>macHand</string>
     <key>CFBundleIdentifier</key>
     <string>app.andmac.mac</string>
     <key>CFBundleExecutable</key>
