@@ -15,11 +15,13 @@ enum InfoPanel {
             rows.append(("Capacity", Format.bytes(volume.totalBytes)))
             rows.append(("Available", Format.bytes(volume.freeBytes)))
         }
+        // A search result is somewhere else than the folder on screen.
+        let place = e.parent.isEmpty ? model.crumbs.map(\.name).joined(separator: " ▸ ") : model.place(of: e)
         if e.kind != .directory {
             rows.append(("Size", "\(Format.bytes(e.size)) (\(e.size.formatted()) bytes)"))
         }
         if volume == nil {
-            rows.append(("Where", model.crumbs.map(\.name).joined(separator: " ▸ ")))
+            rows.append(("Where", place))
         }
         if e.modifiedMs > 0 { rows.append(("Modified", Format.date(ms: e.modifiedMs))) }
         if let size = PreviewOverlay.dimensions(e) { rows.append(("Dimensions", size)) }
@@ -27,7 +29,8 @@ enum InfoPanel {
         if e.kind != .directory { rows.append(("On this Mac", model.isOnMac(e) ? "Yes" : "Not copied")) }
         let thumb = model.image(for: e.id)
 
-        let view = InfoView(name: e.name, icon: FileIcon.image(for: e), thumbnail: thumb, rows: rows)
+        let details = InfoRows(rows)
+        let view = InfoView(name: e.name, icon: FileIcon.image(for: e), thumbnail: thumb, details: details)
         let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
         panel.title = "\(e.name) Info"
         panel.contentViewController = NSHostingController(rootView: view)
@@ -39,14 +42,36 @@ enum InfoPanel {
         panel.setFrameOrigin(NSPoint(x: panel.frame.minX + offset, y: panel.frame.minY - offset))
         open[e.id] = panel
         panel.makeKeyAndOrderFront(nil)
+
+        // The phone reads the file (or adds up the folder) while the window is already there.
+        guard volume == nil, e.kind == .directory || [.image, .video, .audio].contains(e.kind) else { return }
+        Task { [weak panel] in
+            await model.fetchInfo([e])
+            guard let info = model.knownInfo(e), let panel else { return }
+            var rows = details.rows
+            for row in AppModel.infoRows(info, for: e) {
+                if let i = rows.firstIndex(where: { $0.0 == row.0 }) { rows[i] = row } else { rows.append(row) }
+            }
+            details.rows = rows
+            // Grow downwards, so the title stays where it is.
+            panel.layoutIfNeeded()
+            let top = panel.frame.maxY
+            panel.setContentSize(panel.contentViewController!.view.fittingSize)
+            panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
+        }
     }
+}
+
+private final class InfoRows: ObservableObject {
+    @Published var rows: [(String, String)]
+    init(_ rows: [(String, String)]) { self.rows = rows }
 }
 
 private struct InfoView: View {
     let name: String
     let icon: NSImage
     let thumbnail: IOSurface?
-    let rows: [(String, String)]
+    @ObservedObject var details: InfoRows
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
@@ -61,7 +86,7 @@ private struct InfoView: View {
             }
             Divider()
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.s, verticalSpacing: Space.xs) {
-                ForEach(rows, id: \.0) { row in
+                ForEach(details.rows, id: \.0) { row in
                     GridRow {
                         Text("\(row.0):").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                         Text(row.1).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

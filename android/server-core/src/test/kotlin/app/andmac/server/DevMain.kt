@@ -28,6 +28,7 @@ fun main(args: Array<String>) {
             }
         },
         trash,
+        details = JvmInfoProvider(),
     )
     server.start()
     val code = pairing.startPairing(ttlMs = 600_000)

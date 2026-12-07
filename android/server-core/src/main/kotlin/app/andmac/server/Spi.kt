@@ -2,6 +2,7 @@ package app.andmac.server
 
 import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
+import app.andmac.proto.FileInfo
 import app.andmac.proto.FileKind
 import app.andmac.proto.Volume
 import java.io.File
@@ -51,6 +52,11 @@ interface ThumbGenerator {
 
     /** T1: embedded EXIF/HEIF thumbnail bytes as stored (no decode), or null if the file has none. */
     fun embedded(file: File): ByteArray? = null
+}
+
+/** What one file says about itself (camera, dimensions, tags). `id` is filled in by the server. */
+fun interface InfoProvider {
+    fun info(file: File): FileInfo
 }
 
 interface DeviceProvider {

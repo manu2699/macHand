@@ -1,6 +1,8 @@
 package app.andmac.server
 
 import app.andmac.proto.SearchRequest
+import app.andmac.proto.FileInfo
+import app.andmac.proto.InfoRequest
 import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
 import app.andmac.proto.FileKind
@@ -85,6 +87,7 @@ class ServerIntegrationTest {
                 override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
             },
             trash,
+            details = JvmInfoProvider(),
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -772,5 +775,24 @@ class ServerIntegrationTest {
         assertEquals(listOf("photo hidden from index.jpg"), batches.drop(1).flatten().map { it.name })
         // The whole library is what the index says it is.
         assertEquals(listOf("photo known.jpg"), source.search("", "", emptySet())!!.toList().flatten().map { it.name })
+    }
+
+    @Test
+    fun infoStreamsDimensionsFolderTotalsAndPerItemErrors() {
+        val album = album()
+        val ids = listOf(File(root, "img0.jpg").path, album.path, File(root, "gone").path)
+        val framed = post("/info", InfoRequest.ADAPTER.encode(InfoRequest(ids)))
+        val infos = ArrayList<FileInfo>()
+        var at = 0
+        while (at < framed.size) {
+            val length = java.nio.ByteBuffer.wrap(framed, at, 4).int
+            infos += FileInfo.ADAPTER.decode(framed.copyOfRange(at + 4, at + 4 + length))
+            at += 4 + length
+        }
+        assertEquals(ids, infos.map { it.id })
+        assertEquals(1200 to 800, infos[0].width to infos[0].height)
+        assertEquals(2, infos[1].file_count)
+        assertEquals(album.walkTopDown().filter { it.isFile }.sumOf { it.length() }, infos[1].total_bytes)
+        assertNotEquals("", infos[2].error)
     }
 }

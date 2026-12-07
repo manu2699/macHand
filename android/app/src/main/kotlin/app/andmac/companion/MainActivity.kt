@@ -115,7 +115,11 @@ private fun Screen() {
     var hasNotif by remember { mutableStateOf(notificationsAllowed(ctx)) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasNotif = it }
 
+    var hasPlaces by remember { mutableStateOf(allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)) }
+    val placesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasPlaces = it }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasPlaces = allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)
         hasFiles = Environment.isExternalStorageManager()
         hasNotif = notificationsAllowed(ctx)
         // Opening the app is asking for the connection (001), unless it was switched off on purpose.
@@ -146,13 +150,20 @@ private fun Screen() {
                 Note("Allow a notification that shows while your Mac can connect.")
                 TextButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
             }
+            if (hasFiles && !hasPlaces) Card {
+                Title("Show where photos were taken")
+                Note("Allow this to see a photo’s location in Get Info on your Mac.")
+                TextButton(onClick = { placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }) { Text("Allow photo locations") }
+            }
             Note("Only Macs you add can connect. Your files stay on your own Wi-Fi or USB cable.", center = true)
         }
     }
 }
 
-private fun notificationsAllowed(ctx: Context) =
-    ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+private fun allowed(ctx: Context, permission: String) =
+    ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
+
+private fun notificationsAllowed(ctx: Context) = allowed(ctx, Manifest.permission.POST_NOTIFICATIONS)
 
 @Composable
 private fun StatusCard(status: ServerStatus, hasFiles: Boolean, onToggle: (Boolean) -> Unit) = Card {

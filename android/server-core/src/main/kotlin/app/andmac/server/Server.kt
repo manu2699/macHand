@@ -1,6 +1,8 @@
 package app.andmac.server
 
 import app.andmac.proto.FileKind
+import app.andmac.proto.FileInfo
+import app.andmac.proto.InfoRequest
 import app.andmac.proto.HashRequest
 import app.andmac.proto.HashResponse
 import app.andmac.proto.HelloResponse
@@ -88,6 +90,7 @@ class AndMacServer(
     private val trash: Trash,
     private val uploads: Uploads = Uploads(trash),
     private val ops: FileOps = FileOps({ device.volumes().map { File(it.root_path) } }, trash),
+    private val details: InfoProvider = InfoProvider { FileInfo() },
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -157,7 +160,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "file.info"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -223,6 +226,15 @@ class AndMacServer(
                         page(ListDirPage(entries = send, next_cursor = "more"))
                     }
                     page(ListDirPage(truncated = truncated))
+                }
+            }
+            post("/info") {
+                val req = InfoRequest.ADAPTER.decode(call.receive<ByteArray>())
+                call.respondBytesWriter(PROTO_STREAM) {
+                    for (id in req.ids) {
+                        val info = withContext(Dispatchers.IO) { infoOf(id) }
+                        writeFrame(this, FileInfo.ADAPTER.encode(info))
+                    }
                 }
             }
             post("/trash/list") {
@@ -378,6 +390,24 @@ class AndMacServer(
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)
             }
         }
+    }
+
+    private fun infoOf(id: String): FileInfo = try {
+        val folder = files.resolveDirectory(id)
+        if (folder != null) {
+            var bytes = 0L
+            var count = 0
+            folder.walkTopDown()
+                .onEnter { !FsFileSource.isHidden(it.name) && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                .filter { it.isFile && !FsFileSource.isHidden(it.name) }
+                .forEach { bytes += it.length(); count++ }
+            FileInfo(id = id, total_bytes = bytes, file_count = count)
+        } else {
+            val file = files.resolveFile(id)
+            if (file == null) FileInfo(id = id, error = "not found") else details.info(file).copy(id = id)
+        }
+    } catch (e: Exception) {
+        FileInfo(id = id, error = e.message ?: e.javaClass.simpleName)
     }
 
     private fun toTrash(item: TrashTarget): ItemResult {

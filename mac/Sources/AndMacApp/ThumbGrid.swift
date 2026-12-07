@@ -111,6 +111,12 @@ struct ThumbGrid: NSViewRepresentable {
             table.onDragEnd = grid.onDragEnd
             table.isOnMac = { [weak self] e in self?.model.isOnMac(e) ?? false }
             table.place = { [weak self] e in self?.model.place(of: e) ?? "" }
+            table.info = { [weak self] e in self?.model.knownInfo(e) }
+            table.onColumns = { [weak self] in self?.scheduleViewport() }
+            model.onInfo = { [weak table] in table?.refreshDetails() }
+            model.showDetail = { [weak table] name, on in
+                if let detail = FileTable.Detail(rawValue: name) { table?.show(detail, on) }
+            }
             model.share = { [weak self] in self?.share() }
             model.onMarks = { [weak self] in self?.refreshMarks() }
             NotificationCenter.default.addObserver(self, selector: #selector(boundsChanged),
@@ -401,6 +407,7 @@ struct ThumbGrid: NSViewRepresentable {
             }
             let visible = showing.filter { $0 < items.count }.sorted()
             guard let first = visible.first, let last = visible.last else { return }
+            if mode == .list, table?.showsDetails == true { model.wantInfo(visible.map { items[$0] }) }
             // One screen ahead in the scroll direction (003), plus whatever AppKit asked to prefetch.
             let screen = visible.count
             let ahead = forward ? Array((last + 1) ..< min(items.count, last + 1 + screen))

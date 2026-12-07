@@ -325,6 +325,14 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try ListDirPage(serializedBytes: $0) }
     }
 
+    /// Metadata read from the files themselves, one answer per id as the phone gets to it.
+    public func info(ids: [String]) -> AsyncThrowingStream<FileInfo, Error> {
+        var r = Andmac_V1_InfoRequest(); r.ids = ids
+        var req = request("/info", method: "POST", body: try! r.serializedData())
+        req.timeoutInterval = 300
+        return frameStream(req) { try FileInfo(serializedBytes: $0) }
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

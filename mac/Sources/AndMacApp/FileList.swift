@@ -69,6 +69,13 @@ final class FileTable: NSTableView {
     /// "Phone ▸ DCIM ▸ Camera", for the column that search results have.
     var place: (FileEntry) -> String = { _ in "" }
     static let whereColumn = NSUserInterfaceItemIdentifier("Where")
+    var info: (FileEntry) -> FileInfo? = { _ in nil }
+    /// Columns about the file's contents, off until chosen from the header, as in Finder.
+    enum Detail: String, CaseIterable { case dimensions = "Dimensions", duration = "Duration", camera = "Camera" }
+    var showsDetails: Bool { Detail.allCases.contains { !isHidden($0) } }
+    private func column(_ d: Detail) -> NSTableColumn? { tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(d.rawValue)) }
+    private func isHidden(_ d: Detail) -> Bool { column(d)?.isHidden ?? true }
+    var onColumns: (() -> Void)?
     var onCopy: (() -> Void)?
     var onNameClick: ((Int) -> Void)?
     private let slowClick = ClickToRename()
@@ -121,6 +128,60 @@ final class FileTable: NSTableView {
         place.minWidth = 120
         place.isHidden = true
         addTableColumn(place)
+        let chosen = UserDefaults.standard.stringArray(forKey: "listColumns") ?? []
+        let menu = NSMenu()
+        for detail in Detail.allCases {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(detail.rawValue))
+            column.title = detail.rawValue
+            column.width = detail == .camera ? 160 : 96
+            column.minWidth = 64
+            column.isHidden = !chosen.contains(detail.rawValue)
+            addTableColumn(column)
+            let item = NSMenuItem(title: detail.rawValue, action: #selector(toggleDetail(_:)), keyEquivalent: "")
+            item.target = self
+            item.state = column.isHidden ? .off : .on
+            item.representedObject = detail
+            menu.addItem(item)
+        }
+        headerView?.menu = menu
+    }
+
+    @objc private func toggleDetail(_ item: NSMenuItem) {
+        if let detail = item.representedObject as? Detail { show(detail, isHidden(detail)) }
+    }
+
+    func show(_ detail: Detail, _ on: Bool) {
+        column(detail)?.isHidden = !on
+        headerView?.menu?.items.first { $0.representedObject as? Detail == detail }?.state = on ? .on : .off
+        UserDefaults.standard.set(Detail.allCases.filter { !isHidden($0) }.map(\.rawValue), forKey: "listColumns")
+        sizeToFit()
+        onColumns?()
+    }
+
+    private func text(_ detail: Detail, _ e: FileEntry) -> String {
+        let known = info(e)
+        switch detail {
+        case .dimensions:
+            if let size = PreviewOverlay.dimensions(e) { return size }
+            guard let known, known.width > 0 else { return "--" }
+            return "\(known.width) × \(known.height)"
+        case .duration:
+            let ms = e.durationMs > 0 ? e.durationMs : known?.durationMs ?? 0
+            return ms > 0 ? Format.clock(ms: ms) : "--"
+        case .camera:
+            let camera = known.map { PhotoText.camera(make: $0.cameraMake, model: $0.cameraModel) } ?? ""
+            return camera.isEmpty ? "--" : camera
+        }
+    }
+
+    func refreshDetails() {
+        let columns = IndexSet(Detail.allCases.compactMap { d in
+            let i = column(withIdentifier: NSUserInterfaceItemIdentifier(d.rawValue))
+            return i >= 0 && !isHidden(d) ? i : nil
+        })
+        let rows = rows(in: visibleRect)
+        guard !columns.isEmpty, rows.length > 0 else { return }
+        reloadData(forRowIndexes: IndexSet(integersIn: rows.location ..< rows.location + rows.length), columnIndexes: columns)
     }
 
     func showsPlace(_ on: Bool) {
@@ -150,6 +211,13 @@ final class FileTable: NSTableView {
             text.label.lineBreakMode = .byTruncatingMiddle
             text.label.alignment = .natural
             text.toolTip = text.label.stringValue
+            return text
+        }
+        text.label.lineBreakMode = .byTruncatingTail
+        text.toolTip = nil
+        if let detail = Detail(rawValue: id.rawValue) {
+            text.label.stringValue = self.text(detail, e)
+            text.label.alignment = .natural
             return text
         }
         switch AppModel.Sort(rawValue: id.rawValue) {

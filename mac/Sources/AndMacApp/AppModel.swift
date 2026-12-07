@@ -135,6 +135,12 @@ final class AppModel: ObservableObject {
     private var store: CredentialStore?
     var conn: Connector.Result?
     private var loader: ThumbLoader?
+    var infos: [String: FileInfo] = [:]
+    var infoAsked = Set<String>()
+    var infoCache: InfoCache?
+    /// Content view hook: metadata arrived.
+    var onInfo: (() -> Void)?
+    var showDetail: (String, Bool) -> Void = { _, _ in }      // for the dev driver
     private var cache: ThumbCache?
     private var rootPath = ""
     /// Decoded thumbnails (003: memory cache bounded by cost).
@@ -235,6 +241,7 @@ final class AppModel: ObservableObject {
         case "forget": if let d = pairedDevices.first { forget(d) }
         case "filter": if let f = Filter(rawValue: argument) { filter = f }
         case "info": getInfo()
+        case "column": showDetail(argument, true)
         case "share": share()
         case "find": focusSearch()
         case "notice": notice = argument; undoable = ["x"]
@@ -365,6 +372,7 @@ final class AppModel: ObservableObject {
                 error = nil
                 conn = c
                 cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
+                infoCache = try InfoCache(directory: ThumbCache.defaultDirectory())
                 let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
                 let metadata = self.metadata
                 await l.setHandler { [weak self] id, data, isPreview in
@@ -1035,7 +1043,8 @@ final class AppModel: ObservableObject {
         } catch { return }
         guard folder == path else { return }
         // A file changed in place keeps its id: its old picture must not stay.
-        for e in fresh where byId[e.id].map({ $0.thumbVersion != e.thumbVersion }) ?? false {
+        for e in fresh where byId[e.id].map({ $0.thumbVersion != e.thumbVersion || $0.modifiedMs != e.modifiedMs }) ?? false {
+            infos[e.id] = nil
             images.remove(e.id)
             failed.remove(e.id)
         }
@@ -1161,6 +1170,7 @@ final class AppModel: ObservableObject {
         images.removeAll()
         failed = []
         visible = []; byId = [:]; metadata.clear()
+        infos = [:]; infoAsked = []
         listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil; entriesSeconds = nil
         peakImageBytes = 0
         listingRevision += 1

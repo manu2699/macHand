@@ -61,6 +61,8 @@ enum DevDriver {
                 }
             }
             fflush(stdout)
+        case "panelid":
+            if let panel = NSApp.windows.last(where: { $0.isVisible && $0 is NSPanel }) { print("WINDOW \(panel.windowNumber)"); fflush(stdout) }
         case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
         case "sidebar": clickSidebar(argument)
         case "key": press(argument)

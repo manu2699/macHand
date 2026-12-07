@@ -8,6 +8,22 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 
+/** Desktop-JVM metadata: picture dimensions only. Android reads EXIF and container tags. */
+class JvmInfoProvider : InfoProvider {
+    override fun info(file: File): app.andmac.proto.FileInfo {
+        ImageIO.createImageInputStream(file)?.use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return app.andmac.proto.FileInfo()
+            try {
+                reader.input = input
+                return app.andmac.proto.FileInfo(width = reader.getWidth(0), height = reader.getHeight(0))
+            } finally {
+                reader.dispose()
+            }
+        }
+        return app.andmac.proto.FileInfo()
+    }
+}
+
 /** Desktop-JVM thumbnail generator (ImageIO). Used by tests and the dev server; Android uses its own. */
 class JvmThumbGenerator : ThumbGenerator {
     override fun generate(file: File, entry: app.andmac.proto.FileEntry, maxEdge: Int): ByteArray? {
