@@ -63,6 +63,9 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeFully
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -76,6 +79,7 @@ val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
 const val EVENT_DEBOUNCE_MS = 200L
+const val INFO_AT_ONCE = 4
 const val FREE_SPACE_STEP = 10_000_000L
 const val DEFAULT_SEARCH_LIMIT = 5_000
 const val MAX_SEARCH_LIMIT = 100_000
@@ -240,9 +244,10 @@ class AndMacServer(
             post("/info") {
                 val req = InfoRequest.ADAPTER.decode(call.receive<ByteArray>())
                 call.respondBytesWriter(PROTO_STREAM) {
-                    for (id in req.ids) {
-                        val info = withContext(Dispatchers.IO) { infoOf(id) }
-                        writeFrame(this, FileInfo.ADAPTER.encode(info))
+                    // Reading a photo takes the phone a good part of a second, so a few are read at once.
+                    for (batch in req.ids.chunked(INFO_AT_ONCE)) {
+                        val infos = coroutineScope { batch.map { async(Dispatchers.IO) { infoOf(it) } }.awaitAll() }
+                        for (info in infos) writeFrame(this, FileInfo.ADAPTER.encode(info))
                     }
                 }
             }
