@@ -44,24 +44,39 @@ public enum Duplicates {
     /// A flat picture (a black frame, a blank page) hashes to almost nothing and would match any other.
     static func isTelling(_ hash: UInt64) -> Bool { (6...58).contains(hash.nonzeroBitCount) }
 
-    public static func similar(_ files: [FileEntry], hashes: [String: UInt64]) -> [Group] {
-        let items = files.compactMap { f in hashes[f.id].map { (file: f, hash: $0, at: f.takenMs > 0 ? f.takenMs : f.modifiedMs) } }
-            .filter { isTelling($0.hash) }
-            .sorted { $0.at < $1.at }
-        var parent = Array(items.indices)
-        func root(_ i: Int) -> Int {
-            var i = i
-            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
-            return i
-        }
-        func join(_ a: Int, _ b: Int) { parent[root(a)] = root(b) }
-        func distance(_ a: Int, _ b: Int) -> Int { (items[a].hash ^ items[b].hash).nonzeroBitCount }
+    /// Stickers are drawings on a flat background: thousands of them look alike to the hash.
+    private static func isSticker(_ f: FileEntry) -> Bool { f.parent.range(of: "stickers", options: .caseInsensitive) != nil }
 
+    /// A resized or re-saved copy keeps its shape; the hash squashes everything to one. Long side over short, so
+    /// rotation does not matter. Unknown dimensions match anything.
+    private static func sameShape(_ a: FileEntry, _ b: FileEntry) -> Bool {
+        let ratio = { (f: FileEntry) in Double(max(f.width, f.height)) / Double(max(1, min(f.width, f.height))) }
+        guard a.width > 0, a.height > 0, b.width > 0, b.height > 0 else { return true }
+        return abs(ratio(a) - ratio(b)) <= 0.03 * ratio(a)
+    }
+
+    /// Every two pictures in a group match each other. Grouping by chains (A like B, B like C) joined thousands of
+    /// unrelated pictures on a real library.
+    public static func similar(_ files: [FileEntry], hashes: [String: UInt64]) -> [Group] {
+        let items = files.compactMap { f in hashes[f.id].map { (file: f, hash: $0, at: f.takenMs) } }
+            .filter { isTelling($0.hash) && !isSticker($0.file) }
+            .sorted { ($0.at, $0.file.id) < ($1.at, $1.file.id) }
+        func distance(_ a: Int, _ b: Int) -> Int { (items[a].hash ^ items[b].hash).nonzeroBitCount }
+        // Shots of one moment may differ more. Only a camera's own time counts: a file date is when something was
+        // received or copied, and hundreds of files share it.
+        func matches(_ a: Int, _ b: Int) -> Bool {
+            guard sameShape(items[a].file, items[b].file) else { return false }
+            let d = distance(a, b)
+            if d <= samePicture { return true }
+            return d <= sameShot && items[a].at > 0 && items[b].at > 0 && abs(items[a].at - items[b].at) <= burstMs
+        }
+
+        var pairs: [(d: Int, a: Int, b: Int)] = []
         // Bursts: only neighbours in time need comparing.
-        for i in items.indices {
+        for i in items.indices where items[i].at > 0 {
             var j = i + 1
             while j < items.count, items[j].at - items[i].at <= burstMs {
-                if distance(i, j) <= sameShot { join(i, j) }
+                if matches(i, j) { pairs.append((distance(i, j), i, j)) }
                 j += 1
             }
         }
@@ -72,14 +87,22 @@ public enum Duplicates {
             for i in items.indices { buckets[(items[i].hash >> UInt64(quarter * 16)) & 0xFFFF, default: []].append(i) }
             for bucket in buckets.values where bucket.count > 1 {
                 for (n, i) in bucket.enumerated() {
-                    for j in bucket[(n + 1)...] where distance(i, j) <= samePicture { join(i, j) }
+                    for j in bucket[(n + 1)...] where distance(i, j) <= samePicture && matches(i, j) { pairs.append((distance(i, j), i, j)) }
                 }
             }
         }
-        var groups: [Int: [FileEntry]] = [:]
-        for i in items.indices { groups[root(i), default: []].append(items[i].file) }
-        return groups.values.filter { $0.count > 1 }
-            .map { Group(kind: .similar, files: $0.sorted(by: preferred)) }
+        // Closest first; two groups merge only if all of one matches all of the other.
+        var group = Array(items.indices)
+        var members = items.indices.map { [$0] }
+        for pair in pairs.sorted(by: { ($0.d, $0.a, $0.b) < ($1.d, $1.a, $1.b) }) {
+            let a = group[pair.a], b = group[pair.b]
+            guard a != b, members[a].allSatisfy({ i in members[b].allSatisfy { matches(i, $0) } }) else { continue }
+            for i in members[b] { group[i] = a }
+            members[a] += members[b]
+            members[b] = []
+        }
+        return members.filter { $0.count > 1 }
+            .map { Group(kind: .similar, files: $0.map { items[$0].file }.sorted(by: preferred)) }
             .sorted { ($0.spare, $1.keeper.name) > ($1.spare, $0.keeper.name) }
     }
 

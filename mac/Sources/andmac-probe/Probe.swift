@@ -50,6 +50,12 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
             return try await Copy.upload(conn: conn, device: device, file: file, directory: arg("--to") ?? "",
                                          conflict: ConflictPolicy(rawValue: arg("--conflict") ?? "") ?? .rename, state: stateDir)
         }
+        // --mkdir <name> --to <phone dir>
+        if let name = arg("--mkdir") {
+            let r = try await conn.client.makeFolder(in: arg("--to") ?? "", name: name, existingOk: true)
+            print("mkdir \(r.path): error=\(r.error)")
+            return
+        }
         // --trash <id> | --trash-list | --restore <trash id> | --trash-delete <trash id>
         if let id = arg("--trash") {
             let t = Date()
@@ -83,6 +89,33 @@ func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
         if let video = arg("--play") { return try await Playback.run(client: conn.client, path: video) }
 
         if let big = arg("--ranges") { return try await Playback.ranges(client: conn.client, path: big) }
+
+        // Read-only timings. --storage <folder id>; --collection <name>|all (counts by folder, no file names).
+        if let folder = arg("--storage") {
+            let t = Date(); var first: Double?; var last = Andmac_V1_StorageReport()
+            for try await report in conn.client.storage(id: folder) {
+                if first == nil { first = Date().timeIntervalSince(t) }
+                last = report
+            }
+            print("storage \(folder): \(last.fileCount) files, \(last.totalBytes / 1_000_000) MB, done \(last.done) \(last.error), first \(ms(first ?? 0)), all \(ms(Date().timeIntervalSince(t)))")
+            for k in last.kinds { print("  \(k.kind): \(k.fileCount) files, \(k.bytes / 1_000_000) MB") }
+            for i in last.items.prefix(12) where i.folder { print("  folder \(i.name): \(i.fileCount) files, \(i.bytes / 1_000_000) MB") }
+            return
+        }
+        if let name = arg("--collection") {
+            for c in SmartCollection.allCases where name == "all" || name == c.rawValue {
+                let t = Date(); var first: Double?; var found: [FileEntry] = []; var whole = false; var error = ""
+                for try await page in conn.client.search("", limit: 100_000, narrowedBy: c.query()) {
+                    if first == nil, !page.entries.isEmpty { first = Date().timeIntervalSince(t) }
+                    found += page.entries; whole = page.nextCursor.isEmpty; error += page.error
+                }
+                print("collection \(c.rawValue): \(found.count) files (\(Set(found.map(\.id)).count) ids), \(found.reduce(0) { $0 + $1.size } / 1_000_000) MB, whole \(whole) \(error), first \(ms(first ?? 0)), all \(ms(Date().timeIntervalSince(t)))")
+                let folders = Dictionary(grouping: found, by: \.parent).mapValues(\.count).sorted { $0.value > $1.value }
+                for (folder, n) in folders.prefix(8) { print("  \(n) in \(folder)") }
+                if folders.count > 8 { print("  and \(folders.count - 8) more folders") }
+            }
+            return
+        }
 
         let path = arg("--path") ?? conn.hello.volumes.first?.rootPath ?? "/"
         let t0 = Date()

@@ -58,6 +58,12 @@ final class DuplicateScan: ObservableObject {
         let client = context.client, phone = context.deviceId
         var files: [FileEntry] = []
         var whole = false
+        let start = Date()
+        // Timings for driven runs: counts only, no names.
+        func report(_ line: @autoclosure () -> String) {
+            guard ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil else { return }
+            print(String(format: "DUPSCAN %.1f s: ", Date().timeIntervalSince(start)) + line()); fflush(stdout)
+        }
         // A minimum size makes the phone look everywhere, not only in its media index.
         for try await page in client.search("", scope: scope, limit: 100_000, narrowedBy: .init(minSize: 1)) {
             if !page.error.isEmpty { throw ClientError.server(page.error) }
@@ -70,17 +76,35 @@ final class DuplicateScan: ObservableObject {
 
         // Exact: only files that share a size are read, which is the slow part.
         let candidates = Duplicates.sameSize(files)
+        report("listed \(files.count) files, \(candidates.count) share a size, \(candidates.reduce(0) { $0 + $1.size } / 1_000_000) MB to read")
         var hashes: [String: Data] = [:]
-        for (n, f) in candidates.enumerated() {
-            try Task.checkCancellation()
-            progress = "Comparing contents: \((n + 1).formatted()) of \(candidates.count.formatted())"
-            // One that vanished or cannot be read is simply not compared.
-            if let h = try? await client.hash(id: f.id), h.size == f.size { hashes[f.id] = h.sha256 }
+        // A few at a time: one by one took four minutes for 4,800 files on a phone.
+        try await withThrowingTaskGroup(of: (String, Data?).self) { group in
+            var next = 0, done = 0
+            func add() {
+                guard next < candidates.count else { return }
+                let f = candidates[next]; next += 1
+                // One that vanished or cannot be read is simply not compared.
+                group.addTask {
+                    let h = try? await client.hash(id: f.id)
+                    return (f.id, h.flatMap { $0.size == f.size ? $0.sha256 : nil })
+                }
+            }
+            for _ in 0..<6 { add() }
+            for try await (id, hash) in group {
+                try Task.checkCancellation()
+                hashes[id] = hash
+                done += 1
+                if done % 500 == 0 { report("compared \(done)") }
+                progress = "Comparing contents: \(done.formatted()) of \(candidates.count.formatted())"
+                add()
+            }
         }
         let exact = Duplicates.exact(candidates, hashes: hashes)
         groups = exact
         marked = Set(exact.flatMap { $0.files.dropFirst().map(\.id) })
 
+        report("\(exact.count) exact groups, \(exact.reduce(0) { $0 + $1.spare } / 1_000_000) MB spare, \(hashes.count) read")
         // Near: one of each exact group, and every other picture.
         let copies = Set(exact.flatMap { $0.files.dropFirst().map(\.id) })
         let pictures = files.filter { $0.kind == .image && !$0.thumbVersion.isEmpty && !copies.contains($0.id) }
@@ -103,6 +127,7 @@ final class DuplicateScan: ObservableObject {
             }
         }
         progress = "Matching pictures…"
+        report("\(data.count) thumbnails (\(ids.count) fetched)")
         let all = data
         perceptual = try await Task.detached(priority: .userInitiated) {
             var out: [String: UInt64] = [:]
@@ -117,6 +142,7 @@ final class DuplicateScan: ObservableObject {
         groups = exact + near
         let inGroups = Set(groups.flatMap(\.files).map(\.id))
         thumbs = data.filter { inGroups.contains($0.key) }
+        report("done: \(near.count) similar groups, \(near.reduce(0) { $0 + $1.files.count }) pictures in them, largest group \(near.map(\.files.count).max() ?? 0)")
         progress = ""
     }
 }

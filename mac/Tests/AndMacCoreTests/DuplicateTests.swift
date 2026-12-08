@@ -5,9 +5,10 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import AndMacCore
 
-private func file(_ name: String, size: UInt64 = 100, at: Int64 = 1_000_000, parent: String = "/s/DCIM") -> FileEntry {
+private func file(_ name: String, size: UInt64 = 100, at: Int64 = 1_000_000, taken: Int64 = 0,
+                  parent: String = "/s/DCIM") -> FileEntry {
     var e = FileEntry()
-    e.id = parent + "/" + name; e.name = name; e.size = size; e.modifiedMs = at; e.parent = parent
+    e.id = parent + "/" + name; e.name = name; e.size = size; e.modifiedMs = at; e.takenMs = taken; e.parent = parent
     return e
 }
 
@@ -54,15 +55,40 @@ private func picture(_ seed: Int, shift: Int = 0, side: Int = 384) -> Data {
         #expect(Duplicates.perceptualHash(Data([1, 2, 3])) == nil)
     }
 
-    @Test func burstsGroupByTimeAndCopiesByPicture() {
+    @Test func burstsGroupByCameraTimeAndCopiesByPicture() {
         let base: UInt64 = 0x0F0F_3355_00FF_A5A5
-        let nearly = base ^ 0b1, shot = base ^ 0xFF
-        let files = [file("1", at: 0), file("2", at: 3_000), file("3", at: 9_000_000), file("4", at: 20_000_000),
-                     file("black", at: 0), file("black2", at: 0)]
-        let hashes = ["/s/DCIM/1": base, "/s/DCIM/2": shot, "/s/DCIM/3": nearly, "/s/DCIM/4": shot ^ 0xFF00_0000,
-                      "/s/DCIM/black": 0, "/s/DCIM/black2": 0]
+        let shot = base ^ 0xFF
+        let files = [file("1", taken: 1_000), file("2", taken: 4_000), file("3"), file("4", taken: 20_000_000),
+                     file("5"), file("black", taken: 1_000), file("black2", taken: 1_000)]
+        let other: UInt64 = 0x3C3C_0FF0_5A5A_C3C3
+        let hashes = ["/s/DCIM/1": base, "/s/DCIM/2": shot, "/s/DCIM/3": other, "/s/DCIM/4": other ^ 1,
+                      "/s/DCIM/5": shot ^ 0xFF00_0000, "/s/DCIM/black": 0, "/s/DCIM/black2": 0]
         let groups = Duplicates.similar(files, hashes: hashes)
-        // 1+2 are a burst, 3 is the same picture as 1 hours later; 4 and the flat frames match nothing.
-        #expect(groups.map { Set($0.files.map(\.name)) } == [["1", "2", "3"]])
+        // 1+2 are a burst; 3+4 are one picture whenever made; 5 and the flat frames match nothing.
+        #expect(Set(groups.map { Set($0.files.map(\.name)) }) == [["1", "2"], ["3", "4"]])
+    }
+
+    @Test func aChainOfLikenessesIsNotOneGroup() {
+        let a: UInt64 = 0x0F0F_3355_00FF_A5A5
+        let b = a ^ 0b111, c = b ^ 0b111000          // a~b and b~c, but a and c are 6 bits apart
+        let files = [file("a"), file("b"), file("c")]
+        let groups = Duplicates.similar(files, hashes: ["/s/DCIM/a": a, "/s/DCIM/b": b, "/s/DCIM/c": c])
+        #expect(groups.map { $0.files.count } == [2])
+    }
+
+    @Test func fileDatesAreNotABurstAndStickersAreLeftOut() {
+        let a: UInt64 = 0x0F0F_3355_00FF_A5A5
+        let received = [file("x"), file("y")]                    // same file date, no camera time
+        #expect(Duplicates.similar(received, hashes: ["/s/DCIM/x": a, "/s/DCIM/y": a ^ 0xFF]).isEmpty)
+        let stickers = [file("s", parent: "/s/WhatsApp Stickers"), file("t", parent: "/s/WhatsApp Stickers")]
+        #expect(Duplicates.similar(stickers, hashes: ["/s/WhatsApp Stickers/s": a, "/s/WhatsApp Stickers/t": a]).isEmpty)
+    }
+
+    @Test func aDifferentShapeIsADifferentPicture() {
+        var wide = file("wide"), tall = file("tall"), square = file("square")
+        wide.width = 4000; wide.height = 3000; tall.width = 300; tall.height = 400; square.width = 500; square.height = 500
+        let h: UInt64 = 0x0F0F_3355_00FF_A5A5
+        let groups = Duplicates.similar([wide, tall, square], hashes: ["/s/DCIM/wide": h, "/s/DCIM/tall": h, "/s/DCIM/square": h])
+        #expect(groups.map { Set($0.files.map(\.name)) } == [["wide", "tall"]])
     }
 }
