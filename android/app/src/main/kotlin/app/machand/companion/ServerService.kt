@@ -1,0 +1,145 @@
+package app.machand.companion
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import app.machand.server.AndMacServer
+import app.machand.server.FsFileSource
+import app.machand.server.ServerConfig
+import app.machand.server.ThumbDiskCache
+import app.machand.server.ThumbService
+import app.machand.server.TlsIdentity
+import app.machand.server.Trash
+import app.machand.server.Uploads
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+data class ServerStatus(
+    val running: Boolean = false,
+    val port: Int = 0,
+    val fingerprint: String = "",
+    val deviceId: String = "",
+    val error: String = "",
+    val startMs: Long = 0,
+)
+
+object ServerState {
+    private val _status = MutableStateFlow(ServerStatus())
+    val status: StateFlow<ServerStatus> = _status
+    internal fun set(s: ServerStatus) { _status.value = s }
+}
+
+/** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
+class ServerService : Service() {
+    private var server: AndMacServer? = null
+    private var advertiser: Advertiser? = null
+    private var volumes: Volumes? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            Prefs.setWanted(this, false)          // stopped from the notification or the switch: stay off
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForegroundNotification()
+        if (server == null) start()
+        return START_STICKY
+    }
+
+    /** Keep CPU and Wi-Fi at full speed while a Mac is browsing; released in onDestroy. */
+    @Suppress("DEPRECATION") // HIGH_PERF still honoured with screen off; LOW_LATENCY only works screen-on + foreground
+    private fun acquireLocks() {
+        wakeLock = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "andmac:server").apply { acquire() }
+        wifiLock = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "andmac:server").apply { acquire() }
+    }
+
+    private fun start() {
+        acquireLocks()
+        val t0 = System.currentTimeMillis()
+        runCatching {
+            val identity = TlsIdentity.loadOrCreate(File(filesDir, "identity.p12"))
+            val ids = Identity(this)
+            val roots = Volumes(this).also { volumes = it }
+            PurgeWorker.schedule(this)
+            val scan: (File) -> Unit = { scanNow(this, it) }
+            val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
+            val source = FsFileSource(
+                roots = roots,
+                enricher = MediaStoreEnricher(this),
+                trashed = trash::hides,
+            ).apply { onTiming = { android.util.Log.i("andmac", it) } }
+            val thumbs = ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
+                .apply { onTiming = { android.util.Log.i("andmac", it) } }
+            val provider = AndroidDeviceProvider(this, ids.deviceId)
+            kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
+            val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
+            val ops = app.machand.server.FileOps(roots, trash, scan)
+            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
+            s.start()
+            server = s
+            advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
+            ServerState.set(
+                ServerStatus(
+                    running = true, port = s.boundPort, fingerprint = identity.fingerprintHex,
+                    deviceId = ids.deviceId,
+                    startMs = System.currentTimeMillis() - t0,
+                ),
+            )
+        }.onFailure {
+            ServerState.set(ServerStatus(error = "${it::class.java.simpleName}: ${it.message}"))
+            stopSelf()
+        }
+    }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
+        val stop = android.app.PendingIntent.getService(
+            this, 0, Intent(this, ServerService::class.java).setAction(ACTION_STOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = Notification.Builder(this, CHANNEL)
+            .setContentTitle("macHand is on")
+            .setContentText("Your Mac can see the files on this phone")
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
+            .setOngoing(true).build()
+        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+    }
+
+    override fun onDestroy() {
+        advertiser?.stop(); advertiser = null
+        server?.stop(); server = null
+        volumes?.close(); volumes = null
+        wakeLock?.takeIf { it.isHeld }?.release(); wifiLock?.takeIf { it.isHeld }?.release()
+        ServerState.set(ServerStatus())
+        super.onDestroy()
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 48484
+        var WORKERS = 4
+        private const val CHANNEL = "server"
+        private const val NOTIF_ID = 1
+        const val ACTION_STOP = "app.machand.companion.STOP"
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, ServerService::class.java))
+        }
+        fun stop(context: Context) {
+            context.startService(Intent(context, ServerService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}

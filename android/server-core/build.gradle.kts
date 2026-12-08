@@ -33,5 +33,5 @@ tasks.register<JavaExec>("runDevServer") {
     group = "application"
     description = "Desktop dev server for Mac client smoke tests"
     classpath = sourceSets["test"].runtimeClasspath
-    mainClass.set("app.andmac.server.DevMainKt")
+    mainClass.set("app.machand.server.DevMainKt")
 }

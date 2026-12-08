@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "andmac-android"
+rootProject.name = "machand-android"
 include(":server-core", ":app")

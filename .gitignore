@@ -25,3 +25,4 @@ xcuserdata/
 .vscode/
 graphify-out/
 mac/dist/
+android/dist/

@@ -15,7 +15,7 @@ python3 -m http.server -d site 8000
 | Setting | Now | What to do |
 |---|---|---|
 | `repo` | `OWNER/REPO` | Nothing: the Pages workflow puts the real repository in on deploy. Links stay switched off locally. |
-| `playUrl` / `playLive` | built from `app.andmac.companion`, `false` | When the Play listing is public, check the URL and set `playLive: true`. |
+| `playUrl` / `playLive` | built from `app.machand.companion`, `false` | When the Play listing is public, check the URL and set `playLive: true`. |
 
 The Google Play button is a plain button, not Google's badge. To use the official badge, download it under
 Google's badge guidelines and put it in place of the second button in `index.html`.
