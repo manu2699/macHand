@@ -328,6 +328,20 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         #expect(!DragOut.moves(byDefault: false, option: true, command: false))
     }
 
+    @Test func optionLetGoWithTheDropStillCopies() {
+        var keys = DragKeys()
+        keys.sample(option: true, command: false, buttonDown: true)
+        keys.sample(option: false, command: false, buttonDown: false)       // button and key up together
+        #expect(!keys.moves(byDefault: true, optionNow: false, commandNow: false))
+    }
+
+    @Test func aKeyLetGoBeforeTheDropDoesNotCount() {
+        var keys = DragKeys()
+        keys.sample(option: true, command: false, buttonDown: true)
+        keys.sample(option: false, command: false, buttonDown: true)
+        #expect(keys.moves(byDefault: true, optionNow: false, commandNow: false))
+    }
+
     @Test func optionWinsOverCommand() {
         #expect(!DragOut.moves(byDefault: true, option: true, command: true))
         #expect(!DragOut.moves(byDefault: false, option: true, command: true))

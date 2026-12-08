@@ -31,17 +31,43 @@ struct DragPromise {
 
 /// Drag from the grid to Finder (002): the file is promised and fetched through the transfer queue only if
 /// it is dropped somewhere.
-final class DragPromiser: NSObject, NSFilePromiseProviderDelegate {
+final class DragPromiser: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
     /// Copies the entry to exactly this URL; returns when it is there (or not).
     var copy: ((DragPromise, URL, @escaping (Error?) -> Void) -> Void)?
     private let queue = OperationQueue()
     @MainActor private var batch: DragBatch?
+    @MainActor private var keys = DragKeys()
+    @MainActor private var watch: Timer?
+
+    /// The keyboard and mouse as they are, not as the last event this app was given.
+    private static var held: (option: Bool, command: Bool, buttonDown: Bool) {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        return (flags.contains(.maskAlternate), flags.contains(.maskCommand),
+                CGEventSource.buttonState(.combinedSessionState, button: .left))
+    }
+
+    @MainActor private func watchKeys() {
+        keys = DragKeys()
+        watch?.invalidate()
+        let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let now = Self.held
+                self?.keys.sample(option: now.option, command: now.command, buttonDown: now.buttonDown)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)          // the drag runs in a tracking mode
+        watch = timer
+    }
 
     /// The drag is over. A drag that was dropped nowhere moves nothing.
     @MainActor func ended(_ operation: NSDragOperation) {
-        let keys = NSEvent.modifierFlags
-        batch?.decide(move: operation != [] && !operation.contains(.delete)
-            && DragOut.moves(byDefault: Prefs.movesOnDrag, option: keys.contains(.option), command: keys.contains(.command)))
+        watch?.invalidate()
+        watch = nil
+        let now = Self.held
+        let move = operation != [] && !operation.contains(.delete)
+            && keys.moves(byDefault: Prefs.movesOnDrag, optionNow: now.option, commandNow: now.command)
+        NSLog("drag out ended: operation %lu, option now %d, %@", operation.rawValue, now.option ? 1 : 0, move ? "move" : "copy")
+        batch?.decide(move: move)
         batch = nil
     }
 
@@ -49,6 +75,7 @@ final class DragPromiser: NSObject, NSFilePromiseProviderDelegate {
         let type: UTType = e.kind == .directory ? .folder
             : UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data
         let p = NSFilePromiseProvider(fileType: type.identifier, delegate: self)
+        if batch == nil { watchKeys() }          // the first file of a new drag
         let batch = batch ?? DragBatch()
         self.batch = batch
         p.userInfo = DragPromise(entry: e, batch: batch)
