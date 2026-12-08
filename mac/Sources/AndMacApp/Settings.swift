@@ -20,7 +20,7 @@ enum Prefs {
     }
 
     static func register() {
-        store.register(defaults: [showHidden: false, dragMoves: true, deleteKeyTrashes: true,
+        store.register(defaults: [showHidden: false, dragMoves: false, deleteKeyTrashes: true,
                                   askBeforeDeleting: true, askWhereToSave: true, saveFolder: downloads])
     }
 
@@ -70,7 +70,7 @@ private struct GeneralSettings: View {
 private struct TransferSettings: View {
     @AppStorage(Prefs.saveFolder) private var folder = Prefs.downloads
     @AppStorage(Prefs.askWhereToSave) private var ask = true
-    @AppStorage(Prefs.dragMoves) private var moves = true
+    @AppStorage(Prefs.dragMoves) private var moves = false
 
     var body: some View {
         Form {

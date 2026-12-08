@@ -116,7 +116,7 @@ Three panes, in `Settings.swift`. Choices are kept in user defaults and read whe
 | General | Show hidden files (same switch as ⇧⌘.) | off | `showHidden` |
 | Transfers | Save to folder, with Choose… | Downloads | `saveFolder` |
 | Transfers | Ask where to save each time (off: Save to Mac goes straight to the folder) | on | `askWhereToSave` |
-| Transfers | Dragging to Finder moves or copies; ⌥ copies, ⌘ moves | move | `dragMoves` |
+| Transfers | Dragging to Finder moves or copies; ⌥ copies, ⌘ moves | copy | `dragMoves` |
 | Delete | ⌫ alone moves to Trash (off: ⌘⌫ only, as in Finder) | on | `deleteKeyTrashes` |
 | Delete | Ask before deleting permanently (Empty Trash always asks) | on | `askBeforeDeleting` |
 
