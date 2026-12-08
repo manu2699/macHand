@@ -41,11 +41,11 @@
     <div class="window" id="look">
       <picture>
         <source srcset="img/grid-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/grid.webp" width="1100" height="720" alt="macHand showing the phone’s Camera folder as a grid of thumbnails">
+        <img src="img/grid.webp" width="2200" height="1440" alt="macHand showing the phone’s Camera folder as a grid of thumbnails">
       </picture>
       <picture class="over">
         <source srcset="img/preview-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/preview.webp" width="1100" height="720" alt="">
+        <img src="img/preview.webp" width="2200" height="1440" alt="">
       </picture>
     </div>
   </figure>
@@ -53,18 +53,21 @@
 
 <section class="wrap shots" aria-label="Screenshots">
   <figure class="wide">
-    <div class="window"><img class="light-only" src="img/gallery.webp" width="1100" height="720" loading="lazy" alt="Gallery view with one large photo, its camera settings and a filmstrip"></div>
+    <div class="window"><picture>
+      <source srcset="img/gallery-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/gallery.webp" width="2200" height="1440" loading="lazy" alt="Gallery view with one large photo, its camera settings and a filmstrip">
+    </picture></div>
     <figcaption>Gallery view, with the camera details of each shot</figcaption>
   </figure>
   <figure>
     <div class="detail"><picture>
       <source srcset="img/transfers-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="img/transfers.webp" width="476" height="408" loading="lazy" alt="A list of finished transfers">
+      <img src="img/transfers.webp" width="952" height="816" loading="lazy" alt="A list of finished transfers">
     </picture></div>
     <figcaption>Drag files both ways. A move deletes the original only after the copy is verified.</figcaption>
   </figure>
   <figure>
-    <div class="detail"><img class="light-only" src="img/pdf.webp" width="490" height="420" loading="lazy" alt="A PDF open in the preview"></div>
+    <div class="detail"><img class="light-only" src="img/pdf.webp" width="980" height="840" loading="lazy" alt="A PDF open in the preview"></div>
     <figcaption>PDFs, text and Office files open straight from the phone.</figcaption>
   </figure>
 </section>

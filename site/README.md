@@ -64,6 +64,6 @@ Output is `mac/dist/macHand.dmg` (not in git).
 ## Before publishing
 
 - Choose a licence. The repository has none, so others may read the code but not reuse it.
-- Screenshots come from `docs/design/screenshots/after/` and show sample files only. `transfers*.webp` and
-  `pdf.webp` are crops. There are none yet of review mode, duplicates or the storage view, and no dark ones of the
-  gallery or PDF views (the page dims them in dark mode).
+- Screenshots show sample files only and are captured at 2x (2200 x 1440): keep them that size, or they blur on
+  Retina screens. `transfers*.webp` and `pdf.webp` are crops. There are none yet of review mode, duplicates or the
+  storage view. The PDF crop is white paper, so it has no dark version (the page dims it in dark mode).
