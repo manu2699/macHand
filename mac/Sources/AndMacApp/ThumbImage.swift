@@ -38,7 +38,8 @@ enum ThumbImage {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return nil }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, space.copyPropertyList()!)
+        // The method, not IOSurfaceSetValue: older SDKs (Xcode 26) don't convert IOSurface to IOSurfaceRef.
+        surface.setAttachment(space.copyPropertyList()!, forKey: kIOSurfaceColorSpace as String)
         return surface
     }
 
