@@ -18,6 +18,15 @@ enum Handoff {
         type(e.name).map { NSWorkspace.shared.urlsForApplications(toOpen: $0) } ?? []
     }
 
+    /// For what this app cannot play (mkv, avi, webm…): a player known to take anything, else the default.
+    static func player(for e: FileEntry) -> URL? {
+        let known = ["org.videolan.vlc", "com.colliderli.iina", "io.mpv"]
+        if let found = known.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            return found
+        }
+        return defaultApp(for: e)
+    }
+
     static func name(_ app: URL) -> String {
         FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }

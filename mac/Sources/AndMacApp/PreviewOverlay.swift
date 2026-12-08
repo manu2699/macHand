@@ -6,6 +6,8 @@ struct PreviewContext {
     let client: AndMacClient
     let deviceId: String
     let cache: PreviewCache
+    /// Copies a file over and opens it in that app.
+    let openExternally: @MainActor (FileEntry, URL) -> Void
 }
 
 /// Quick Look-style popup (CLAUDE.md "Preview"): Space opens, arrows (keys or buttons) move between files,

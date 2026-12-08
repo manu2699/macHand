@@ -163,8 +163,12 @@ private final class MediaContent: PreviewContent {
     private let report: Report
     private var observations: [NSKeyValueObservation] = []
     private var reported = false
+    private let entry: FileEntry
+    private let context: PreviewContext
 
     init(_ e: FileEntry, context: PreviewContext, autoplay: Bool, report: @escaping Report) {
+        entry = e
+        self.context = context
         source = PhoneAsset(client: context.client, entry: e)
         player = AVPlayer(playerItem: AVPlayerItem(asset: source.asset))
         isVideo = e.kind == .video
@@ -172,7 +176,33 @@ private final class MediaContent: PreviewContent {
         self.report = report
         playerView.controlsStyle = .inline
         playerView.player = player
-        super.init(view: isVideo ? playerView : AudioView(art: iconStack(e, note: "Audio"), player: playerView))
+        let player: NSView = isVideo ? playerView : AudioView(art: iconStack(e, note: "Audio"), player: playerView)
+        let box = NSView()
+        player.frame = box.bounds
+        player.autoresizingMask = [.width, .height]
+        box.addSubview(player)
+        super.init(view: box)
+    }
+
+    /// macOS has no decoder for some containers (decision 002 names libmpv, which is not bundled): say so and
+    /// offer an app that can.
+    private func cannotPlay(_ why: String?) {
+        let type = (entry.name as NSString).pathExtension.lowercased()
+        let reason = type.isEmpty ? "macOS can’t play this file." : "macOS can’t play this .\(type) file."
+        let app = Handoff.player(for: entry)
+        let fallback = CannotPlayView(entry, note: reason, app: app.map(Handoff.name)) { [weak self] chooses in
+            guard let self, let app = chooses ? Handoff.chooseApp() : app else { return }
+            self.context.openExternally(self.entry, app)
+        }
+        player.pause()
+        view.subviews.forEach { $0.removeFromSuperview() }
+        fallback.frame = view.bounds
+        fallback.autoresizingMask = [.width, .height]
+        view.addSubview(fallback)
+        if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil {
+            print("CANNOTPLAY \(entry.name) app=\(app?.lastPathComponent ?? "-") \(why ?? "")"); fflush(stdout)
+        }
+        report(.ready(info: reason))
     }
 
     /// Sound has nothing to show: the file's icon, with the transport controls under it.
@@ -208,11 +238,11 @@ private final class MediaContent: PreviewContent {
             })
         }
         if let item = player.currentItem {
-            let video = isVideo, report = report
-            observations.append(item.observe(\.status, options: [.new]) { item, _ in
+            let video = isVideo
+            observations.append(item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 let status = item.status, why = item.error?.localizedDescription
                 Task { @MainActor in
-                    if status == .failed { report(.failed("Cannot play this file: \(why ?? "unsupported format").")) }
+                    if status == .failed { self?.cannotPlay(why) }
                     else if status == .readyToPlay && !video { done() }
                 }
             })
@@ -227,6 +257,41 @@ private final class MediaContent: PreviewContent {
         source.cancel()
         player.replaceCurrentItem(with: nil)
     }
+}
+
+/// An icon, why there is no picture, and the ways to play it elsewhere.
+private final class CannotPlayView: NSView {
+    private let chosen: (Bool) -> Void
+
+    init(_ e: FileEntry, note: String, app: String?, chosen: @escaping (Bool) -> Void) {
+        self.chosen = chosen
+        super.init(frame: .zero)
+        var buttons: [NSView] = []
+        if let app {
+            let open = NSButton(title: "Open in \(app)", target: self, action: #selector(openClicked))
+            open.keyEquivalent = "\r"
+            buttons.append(open)
+        }
+        buttons.append(NSButton(title: "Choose App…", target: self, action: #selector(chooseClicked)))
+        let row = NSStackView(views: buttons)
+        let stack = NSStackView(views: [iconStack(e, note: note), row])
+        stack.orientation = .vertical
+        stack.spacing = Space.m
+        let art = stack.views[0]
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            art.widthAnchor.constraint(equalTo: widthAnchor, constant: -Space.xl),
+            art.heightAnchor.constraint(equalToConstant: Metric.previewIcon + Space.xxl * 3),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func openClicked() { chosen(false) }
+    @objc private func chooseClicked() { chosen(true) }
 }
 
 private final class DocumentContent: PreviewContent {

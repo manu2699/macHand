@@ -442,7 +442,12 @@ final class AppModel: ObservableObject {
                 }
                 loader = l
                 previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
-                                                cache: try PreviewCache(directory: PreviewCache.defaultDirectory()))
+                                                cache: try PreviewCache(directory: PreviewCache.defaultDirectory()),
+                                                openExternally: { [weak self] e, app in
+                                                    // A full-screen review would hide the app that opens.
+                                                    self?.review?.close()
+                                                    self?.openInApps([e], with: app) { _ in }
+                                                })
                 deviceName = c.hello.device.name
                 linkName = c.transport == .adb ? "USB" : "Wi-Fi"
                 volumes = c.hello.volumes
