@@ -316,13 +316,22 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
 
     /// Names containing `query` under `scope` (empty: all storage), as they are found. The last page has an empty
     /// cursor and says whether there was more; a stream that ends without it was cut.
-    public func search(_ query: String, scope: String = "", kinds: [Andmac_V1_FileKind] = [],
-                       limit: Int = 0) -> AsyncThrowingStream<ListDirPage, Error> {
+    public func search(_ query: String, scope: String = "", kinds: [Andmac_V1_FileKind] = [], limit: Int = 0,
+                       narrowedBy filter: SmartCollection.Query = .init()) -> AsyncThrowingStream<ListDirPage, Error> {
         var r = Andmac_V1_SearchRequest()
-        r.query = query; r.scope = scope; r.kinds = kinds; r.limit = UInt32(max(0, limit))
+        r.query = query; r.scope = scope; r.kinds = kinds.isEmpty ? filter.kinds : kinds; r.limit = UInt32(max(0, limit))
+        r.minSize = UInt64(max(0, filter.minSize)); r.modifiedBeforeMs = filter.modifiedBeforeMs; r.folders = filter.folders
         var req = request("/search", method: "POST", body: try! r.serializedData())
         req.timeoutInterval = 60
         return frameStream(req) { try ListDirPage(serializedBytes: $0) }
+    }
+
+    /// What a folder's space goes on, as the phone adds it up: each report replaces the one before.
+    public func storage(id: String) -> AsyncThrowingStream<Andmac_V1_StorageReport, Error> {
+        var r = Andmac_V1_StorageRequest(); r.id = id
+        var req = request("/storage", method: "POST", body: try! r.serializedData())
+        req.timeoutInterval = 120
+        return frameStream(req) { try Andmac_V1_StorageReport(serializedBytes: $0) }
     }
 
     /// Metadata read from the files themselves, one answer per id as the phone gets to it.

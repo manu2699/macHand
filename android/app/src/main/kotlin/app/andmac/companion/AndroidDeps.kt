@@ -17,6 +17,7 @@ import app.andmac.server.DeviceProvider
 import app.andmac.server.MediaMeta
 import app.andmac.server.MetaEnricher
 import app.andmac.server.STABLE_ID_PREFIX
+import app.andmac.server.SearchFilter
 import app.andmac.server.ThumbGenerator
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -112,13 +113,27 @@ class MediaStoreEnricher(private val context: Context) : MetaEnricher {
         takenMs = c.getLong(10),
     )
 
-    override fun search(query: String, under: File, kinds: Set<FileKind>): List<Pair<String, MediaMeta>> {
+    override fun search(query: String, under: File, kinds: Set<FileKind>, filter: SearchFilter): List<Pair<String, MediaMeta>> {
         val where = StringBuilder("${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\'")
         val args = mutableListOf(escapeLike(under.path.trimEnd('/') + "/") + "%")
         if (query.isNotEmpty()) {
             where.append(" AND ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? ESCAPE '\\'")
             args += "%" + escapeLike(query) + "%"
         }
+        if (filter.minSize > 0) {
+            where.append(" AND ${MediaStore.Files.FileColumns.SIZE} >= ?")
+            args += filter.minSize.toString()
+        }
+        if (filter.modifiedBeforeMs > 0) {
+            where.append(" AND ${MediaStore.Files.FileColumns.DATE_MODIFIED} < ?")
+            args += (filter.modifiedBeforeMs / 1000).toString()
+        }
+        if (filter.folders.isNotEmpty()) {
+            val any = filter.folders.joinToString(" OR ") { "${MediaStore.Files.FileColumns.DATA} LIKE ? ESCAPE '\\'" }
+            where.append(" AND ($any)")
+            args += filter.folders.map { "%/" + escapeLike(it) + "/%" }
+        }
+        if (kinds == setOf(FileKind.FILE_KIND_APK)) where.append(" AND ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.apk'")
         // Narrow in the database when only media is wanted; the server checks the kind again.
         val types = kinds.mapNotNull {
             when (it) {

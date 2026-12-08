@@ -4,6 +4,7 @@ import app.andmac.proto.DeviceInfo
 import app.andmac.proto.FileEntry
 import app.andmac.proto.FileInfo
 import app.andmac.proto.FileKind
+import app.andmac.proto.StorageReport
 import app.andmac.proto.Volume
 import java.io.File
 
@@ -25,16 +26,37 @@ interface FileSource {
     /**
      * Items whose name contains [query] under [scope] (empty = all storage), of [kinds] (empty = any), with `parent`
      * set: first what the index knows, then what only a directory walk finds. An empty batch is a sign of life.
-     * An empty [query] asks for the whole library, and walks only if the index has nothing. Null if [scope] is not
-     * a folder.
+     * An empty [query] with an empty [filter] asks for the whole library, and walks only if the index has nothing.
+     * Null if [scope] is not a folder.
      */
-    fun search(query: String, scope: String, kinds: Set<FileKind>): Sequence<List<FileEntry>>?
+    fun search(query: String, scope: String, kinds: Set<FileKind>, filter: SearchFilter = SearchFilter()): Sequence<List<FileEntry>>?
+
+    /** What [id] and everything under it takes, as it is added up; null if it is not a folder. */
+    fun storage(id: String): Sequence<StorageReport>?
 
     /** The real file behind [id] for ranged reads; null if missing, a directory, or outside roots. */
     fun resolveFile(id: String): File?
 
     /** The directory behind [id]; null if missing, not a directory, or outside roots. */
     fun resolveDirectory(id: String): File?
+}
+
+/** What a smart collection asks beyond name and kind; the default asks nothing. */
+data class SearchFilter(
+    val minSize: Long = 0,
+    /** 0 = any age. */
+    val modifiedBeforeMs: Long = 0,
+    /** Inside a folder with one of these names, at any depth below the searched folder (case ignored). */
+    val folders: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean get() = minSize <= 0 && modifiedBeforeMs <= 0 && folders.isEmpty()
+
+    fun matches(size: Long, modifiedMs: Long): Boolean =
+        size >= minSize && (modifiedBeforeMs <= 0 || modifiedMs < modifiedBeforeMs)
+
+    /** [relative] is the path of the folder holding the file, below the searched one. */
+    fun matchesFolder(relative: String): Boolean = folders.isEmpty() ||
+        relative.split('/').any { part -> folders.any { it.equals(part, ignoreCase = true) } }
 }
 
 /** A directory listing in two steps: what the index knows (fast), then the real directory contents. */
@@ -112,5 +134,6 @@ interface MetaEnricher {
     fun pathOf(stableId: String): String? = null
 
     /** Indexed items under [under] whose name contains [query], newest first, with their absolute paths. */
-    fun search(query: String, under: File, kinds: Set<FileKind>): List<Pair<String, MediaMeta>> = emptyList()
+    fun search(query: String, under: File, kinds: Set<FileKind>, filter: SearchFilter = SearchFilter()):
+        List<Pair<String, MediaMeta>> = emptyList()
 }

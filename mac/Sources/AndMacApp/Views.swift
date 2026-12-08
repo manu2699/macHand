@@ -18,21 +18,22 @@ struct RootView: View {
 struct BrowserView: View {
     @EnvironmentObject var model: AppModel
 
-    private var inTrash: Bool { model.location == .trash }
+    private var inTrash: Bool { model.coversFiles }
 
     var body: some View {
         NavigationSplitView {
             Sidebar().navigationSplitViewColumnWidth(min: 168, ideal: 200, max: 280)
         } detail: {
             VStack(spacing: 0) {
-                if model.isSearching && !inTrash {
+                if model.isSearching && model.inFolder {
                     SearchBar()
                     Divider()
                 }
                 ZStack {
-                    // Stays alive behind Trash, so coming back is instant.
+                    // Stays alive behind Trash and Storage, so coming back is instant.
                     ThumbGrid().opacity(inTrash ? 0 : 1).accessibilityHidden(inTrash)
-                    if inTrash { TrashView() }
+                    if model.location == .trash { TrashView() }
+                    else if model.location == .storage { StorageView() }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
@@ -82,8 +83,8 @@ struct BrowserView: View {
                 Button("Get Info") { model.getInfo() }
                 Divider()
                 Button("Save to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
-                Button("New Folder") { model.newFolder() }
-                Button("Add to Phone…") { model.chooseUpload() }
+                Button("New Folder") { model.newFolder() }.disabled(!model.inFolder)
+                Button("Add to Phone…") { model.chooseUpload() }.disabled(!model.inFolder)
                 Divider()
                 Toggle("Show Hidden Files", isOn: $model.showHidden)
                 Button("Refresh") { model.refresh() }
@@ -168,6 +169,8 @@ private struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
+        case .collection, .storage:
+            return []
         }
     }
 
@@ -180,8 +183,12 @@ private struct Sidebar: View {
                            help: v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
         }
         places.append(.init(title: "Trash", symbol: "trash", location: .trash))
+        var cleanup = SmartCollection.allCases.map {
+            SourceList.Row(title: $0.title, symbol: Symbol.collection($0), location: .collection($0), help: $0.explanation)
+        }
+        cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))
         return (favorites.isEmpty ? [] : [.init(title: "Favorites", rows: favorites)])
-            + [.init(title: "Locations", rows: places)]
+            + [.init(title: "Locations", rows: places), .init(title: "Clean Up", rows: cleanup)]
     }
 }
 
@@ -189,6 +196,17 @@ enum Symbol {
     static let phone = "iphone.gen3"
     static let folder = "folder"
     static func volume(_ v: Andmac_V1_Volume) -> String { v.removable ? "sdcard" : phone }
+    static func collection(_ c: SmartCollection) -> String {
+        switch c {
+        case .largest: return "arrow.up.right.square"
+        case .largeVideos: return "film.stack"
+        case .screenshots: return "camera.viewfinder"
+        case .screenRecordings: return "record.circle"
+        case .messaging: return "bubble.left.and.bubble.right"
+        case .downloads: return "arrow.down.circle"
+        case .oldApks: return "app.dashed"
+        }
+    }
     static func link(_ name: String) -> String { name == "USB" ? "cable.connector" : "wifi" }
 }
 
@@ -201,6 +219,9 @@ private struct FolderState: View {
             EmptyView()
         } else if model.loading {
             if model.slow { StateView(symbol: Symbol.folder, title: "Loading…", busy: true) }
+        } else if let c = model.collection {
+            if model.collecting { StateView(symbol: Symbol.collection(c), title: "Looking…", busy: true) }
+            else { StateView(symbol: Symbol.collection(c), title: "Nothing Here", message: c.explanation) }
         } else if model.searching {
             StateView(symbol: "magnifyingglass", title: "Searching…", busy: true)
         } else if model.isSearching {

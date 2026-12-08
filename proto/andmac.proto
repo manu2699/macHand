@@ -28,6 +28,7 @@
 //   POST /tree             TreeRequest   -> stream of ListDirPage (everything under a folder)
 //   POST /search           SearchRequest -> stream of ListDirPage (matches, as they are found)
 //   POST /info             InfoRequest   -> stream of FileInfo (EXIF and media tags)
+//   POST /storage          StorageRequest-> stream of StorageReport (what a folder's space goes on)
 //   POST /trash/summary    (empty)       -> TrashSummary
 //   GET  /events?watch=<folder id>... -> endless stream of Event (001, layer 6)
 //
@@ -278,6 +279,39 @@ message SearchRequest {
   string scope = 2;          // folder id to search under; empty = the whole phone
   repeated FileKind kinds = 3; // empty = any
   uint32 limit = 4;          // 0 = server default
+  // Narrowing for the smart collections. Any of these makes an empty query look everywhere, not only in the index.
+  uint64 min_size = 5;            // at least this many bytes
+  int64 modified_before_ms = 6;   // 0 = any age
+  repeated string folders = 7;    // inside a folder with one of these names, at any depth (case ignored)
+}
+
+message StorageRequest {
+  string id = 1;             // folder
+}
+
+message StorageItem {
+  string id = 1;             // empty: the smaller files of the folder, added up
+  string name = 2;
+  bool folder = 3;
+  uint64 bytes = 4;
+  uint32 file_count = 5;
+  FileKind kind = 6;
+}
+
+message KindTotal {
+  FileKind kind = 1;
+  uint64 bytes = 2;
+  uint32 file_count = 3;
+}
+
+// Sent now and then while the phone adds up; each replaces the one before. Only the last has `done`.
+message StorageReport {
+  repeated StorageItem items = 1;   // what is directly in the folder, largest first
+  repeated KindTotal kinds = 2;     // everything under it
+  uint64 total_bytes = 3;
+  uint32 file_count = 4;
+  bool done = 5;
+  string error = 6;
 }
 
 message InfoRequest {

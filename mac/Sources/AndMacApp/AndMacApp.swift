@@ -31,7 +31,8 @@ private struct Menus: Commands {
 
     private var connected: Bool { model.state == .connected }
     private var inTrash: Bool { model.location == .trash }
-    private var hasSelection: Bool { model.selectionCount > 0 && !inTrash }
+    private var covered: Bool { model.coversFiles }
+    private var hasSelection: Bool { model.selectionCount > 0 && !model.coversFiles }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -40,10 +41,10 @@ private struct Menus: Commands {
             Button("Get Info") { model.getInfo() }.keyboardShortcut("i").disabled(!connected || inTrash)
             Divider()
             Button("New Folder") { model.newFolder() }.keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(!connected || inTrash)
+                .disabled(!connected || !model.inFolder)
             Button("Rename") { model.beginRename() }.disabled(model.selectionCount != 1 || inTrash)
             Button("Add to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
-                .disabled(!connected || inTrash)
+                .disabled(!connected || !model.inFolder)
             Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
             Button("Share…") { model.share() }.disabled(!hasSelection)
             Divider()
@@ -60,7 +61,7 @@ private struct Menus: Commands {
         }
         CommandGroup(after: .pasteboard) {
             Button("Move Items Here") { model.moveItemsHere() }.keyboardShortcut("v", modifiers: [.command, .option])
-                .disabled(!connected || inTrash || model.clipboard.isEmpty)
+                .disabled(!connected || !model.inFolder || model.clipboard.isEmpty)
             Divider()
             Button("Find") { model.focusSearch() }.keyboardShortcut("f").disabled(!connected || inTrash)
         }

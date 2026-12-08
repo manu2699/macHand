@@ -6,7 +6,7 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
-    enum Location: Hashable { case folder(String), trash }
+    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage }
     enum ViewMode: String { case icons, list, gallery, timeline }
     enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
@@ -135,6 +135,14 @@ final class AppModel: ObservableObject {
     /// Content view hook: the "on this Mac" marks changed.
     var onMarks: (() -> Void)?
     private var errorTask: Task<Void, Never>?
+    /// The open smart collection's files, as the phone finds them.
+    var collected: [FileEntry] = []
+    var collectionTask: Task<Void, Never>?
+    @Published var collecting = false
+    /// The storage view: the folder being added up and the latest numbers.
+    @Published var storagePath = ""
+    @Published var storageReport: Andmac_V1_StorageReport?
+    var storageTask: Task<Void, Never>?
     /// "Opening “x”…" while a file is on its way to another app.
     @Published var opening: String?
     private var openTask: Task<Void, Never>?
@@ -255,6 +263,9 @@ final class AppModel: ObservableObject {
         case "select": selectNamed(argument.split(separator: "|").map(String.init))
         case "menu": popUpMenu()
         case "trashview": openTrash()
+        case "collection": if let c = SmartCollection(rawValue: argument) { openCollection(c) }
+        case "storage": openStorage(); if !argument.isEmpty { loadStorage(argument.hasPrefix("/") ? argument : root + "/" + argument) }
+        case "list": print("LIST \(entries.map(\.name).joined(separator: "|")) STATUS \(statusText)"); fflush(stdout)
         case "emptytrash": emptyTrash()
         case "trashselect": trashSelection = Set(trashed.filter { argument.isEmpty || $0.name == argument }.map(\.trashID))
         case "trash": moveToTrash(selection())
@@ -456,6 +467,7 @@ final class AppModel: ObservableObject {
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
+        collectionTask?.cancel(); collected = []; collecting = false; storageTask?.cancel()
         search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
     }
 
@@ -470,7 +482,13 @@ final class AppModel: ObservableObject {
 
     var canGoBack: Bool { !history.isEmpty }
     var canGoForward: Bool { !future.isEmpty }
-    var canGoUp: Bool { location != .trash && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
+    var inFolder: Bool { if case .folder = location { return true }; return false }
+    var collection: SmartCollection? { if case .collection(let c) = location { return c }; return nil }
+    /// Files from all over the phone, not one folder's: they say where they are and nothing can be dropped on them.
+    var showsResults: Bool { isSearching || collection != nil }
+    /// A view of its own covers the files.
+    var coversFiles: Bool { location == .trash || location == .storage }
+    var canGoUp: Bool { inFolder && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
 
     /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
     func back() {
@@ -495,10 +513,12 @@ final class AppModel: ObservableObject {
         switch target {
         case .trash: openTrash(remember: remember)
         case .folder(let p): open(p, remember: remember)
+        case .collection(let c): openCollection(c, remember: remember)
+        case .storage: openStorage(remember: remember)
         }
     }
 
-    private func record(leavingFor target: Location, _ remember: Bool) {
+    func record(leavingFor target: Location, _ remember: Bool) {
         guard remember, location != target, location != .folder("") else { return }
         history.append(location)
         future = []
@@ -507,7 +527,7 @@ final class AppModel: ObservableObject {
     /// Like Finder, the window says where you are: the phone, then the folder.
     var title: String {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
-        let here = location == .trash ? "Trash" : name(of: path)
+        let here = location == .trash ? "Trash" : location == .storage ? "Storage" : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
 
@@ -548,6 +568,11 @@ final class AppModel: ObservableObject {
         }
         var text = selectionCount > 0 ? "\(selectionCount.formatted()) of \(Format.count(entries.count, "item")) selected"
                                       : Format.count(entries.count, "item")
+        if collection != nil {
+            text += entries.isEmpty ? "" : ", \(Format.bytes(entries.reduce(0) { $0 + $1.size }))"
+            return collecting ? text + ". Still looking…" : text
+        }
+        if location == .storage { return storageStatus }
         if isSearching { return searchTruncated ? text + ". Only the first matches are shown; type more to narrow them." : text }
         // A volume that reports no size says nothing about free space.
         if let v = volume, v.totalBytes > 0 { text += ", \(Format.bytes(v.freeBytes)) available" }
@@ -570,7 +595,8 @@ final class AppModel: ObservableObject {
 
     func present() {
         let timeline = viewMode == .timeline
-        var list = isSearching ? found.filter { $0.name.localizedStandardContains(search) } : timeline ? timelineItems : all
+        var list = collection != nil ? collected.filter { search.isEmpty || $0.name.localizedStandardContains(search) }
+            : isSearching ? found.filter { $0.name.localizedStandardContains(search) } : timeline ? timelineItems : all
         if !showHidden { list = list.filter { !$0.name.hasPrefix(".") && !$0.parent.contains("/.") } }
         if let kind = filter.kind { list = list.filter { $0.kind == kind } }
         if timeline {
@@ -827,7 +853,7 @@ final class AppModel: ObservableObject {
 
     /// Into the folder on screen, or `into`. Names already there are asked about (Android storage ignores case).
     func upload(_ urls: [URL], into target: String? = nil) {
-        guard let queue, let client = conn?.client, state == .connected, location != .trash else { return }
+        guard let queue, let client = conn?.client, state == .connected, target != nil || inFolder else { return }
         let folder = target ?? path
         Task {
             do {
@@ -902,6 +928,7 @@ final class AppModel: ObservableObject {
         // A folder that kept something stays on screen.
         let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
         found.removeAll { gone.contains($0.id) }
+        collected.removeAll { gone.contains($0.id) }
         timelineItems.removeAll { gone.contains($0.id) }
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
         if !only.isEmpty { await reload() }
@@ -1074,6 +1101,8 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         guard let conn, !loading else { return }
+        if collection != nil { return await loadCollection(quietly: true) }
+        if location == .storage { return loadStorage() }
         if isSearching { await runSearch(quietly: true) }
         if viewMode == .timeline { await loadTimeline(quietly: true) }
         let folder = path
@@ -1149,6 +1178,8 @@ final class AppModel: ObservableObject {
 
     /// Coalesced: many small changes in a row re-list the folder once, and never two listings at a time.
     func refreshSoon(after delay: Double = 0.7) {
+        // A collection or the storage view is a walk of the whole phone: only ⌘R repeats it.
+        guard inFolder || location == .trash else { return }
         guard !refreshDue else { refreshAgain = true; return }
         refreshDue = true
         Task {
@@ -1209,28 +1240,18 @@ final class AppModel: ObservableObject {
         search = ""
         record(leavingFor: .folder(newPath), remember)
         error = nil
+        if collection != nil { leaveCollection() }
+        storageTask?.cancel()
         if newPath == path && !all.isEmpty {
-            // Already listed (possibly behind Trash): keep the scroll position and selection.
-            if location == .trash { location = .folder(newPath); refresh() }
-            return
+            // Already listed (possibly behind Trash or Storage): keep the scroll position and selection.
+            if location == .trash || location == .storage { location = .folder(newPath); refresh() }
+            if location == .folder(newPath) { return }
         }
         cameFrom = path.hasPrefix(newPath + "/")
             ? newPath + "/" + path.dropFirst(newPath.count + 1).prefix { $0 != "/" } : nil
-        listTask?.cancel()
         path = newPath
         location = .folder(newPath)
-        filter = .all
-        selectionCount = 0
-        notice = ""; undoable = []
-        slow = false
-        all = []; entries = []; groups = []; timelineItems = []
-        images.removeAll()
-        failed = []
-        visible = []; byId = [:]; metadata.clear()
-        infos = [:]; infoAsked = []
-        listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil; entriesSeconds = nil
-        peakImageBytes = 0
-        listingRevision += 1
+        startOver()
         loading = true
         let revision = listingRevision
         Task {
@@ -1276,6 +1297,24 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 600_000_000)
             if !Task.isCancelled { await loader.warmUp(self.entries) }
         }
+    }
+
+    /// Empties the content view for something else.
+    func startOver() {
+        listTask?.cancel()
+        filter = .all
+        selectionCount = 0
+        notice = ""; undoable = []
+        loading = false; slow = false
+        all = []; entries = []; groups = []; timelineItems = []
+        images.removeAll()
+        failed = []
+        visible = []; byId = [:]; metadata.clear()
+        infos = [:]; infoAsked = []
+        listSeconds = nil; firstThumbSeconds = nil; firstScreenSeconds = nil; entriesSeconds = nil
+        peakImageBytes = 0
+        listingRevision += 1
+        Task { [loader] in await loader?.reset() }
     }
 
     func show(_ list: [FileEntry]) {

@@ -84,7 +84,7 @@ struct ThumbGrid: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.show(model.viewMode)
         context.coordinator.listingChanged()
-        context.coordinator.covered(model.location == .trash)
+        context.coordinator.covered(model.coversFiles)
     }
 
     /// Losing the phone takes this view away; the preview popup must go with it.
@@ -356,7 +356,7 @@ struct ThumbGrid: NSViewRepresentable {
 
         func listingChanged() {
             table?.markSort(model.sort, ascending: model.ascending)
-            table?.showsPlace(model.isSearching)
+            table?.showsPlace(model.showsResults)
             guard let grid, shownRevision != model.listingRevision || shownEntries != model.entriesRevision else { return }
             shownEntries = model.entriesRevision
             let newFolder = shownRevision != model.listingRevision
@@ -448,7 +448,7 @@ struct ThumbGrid: NSViewRepresentable {
                 tableView.setDropRow(row, dropOperation: .on)
                 return local ? .move : .copy
             }
-            if local || model.isSearching { return [] }        // results are not a folder to drop into
+            if local || model.showsResults { return [] }        // results are not a folder to drop into
             tableView.setDropRow(-1, dropOperation: .on)       // into the folder, not between rows
             container?.ring.isHidden = false
             return .copy
@@ -604,7 +604,7 @@ struct ThumbGrid: NSViewRepresentable {
                 proposedDropOperation.pointee = .on
                 return local ? .move : .copy
             }
-            let background = !local && !model.isSearching
+            let background = !local && !model.showsResults
             container?.ring.isHidden = !background
             return background ? .copy : []
         }
@@ -733,7 +733,7 @@ struct ThumbGrid: NSViewRepresentable {
             add("Open", "arrow.up.forward.square", #selector(openClicked))
             if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
             menu.addItem(.separator())
-            if model.isSearching, chosen.count == 1 {
+            if model.showsResults, chosen.count == 1 {
                 add("Show in Enclosing Folder", "folder", #selector(enclosingClicked))
             }
             add("Move to Trash", "trash", #selector(trashClicked))

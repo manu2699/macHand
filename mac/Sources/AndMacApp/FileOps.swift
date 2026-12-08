@@ -3,7 +3,7 @@ import AndMacCore
 
 /// Rename, New Folder and moving things around on the phone.
 extension AppModel {
-    private var canChangeFiles: Bool { state == .connected && location != .trash }
+    private var canChangeFiles: Bool { state == .connected && !coversFiles }
 
     /// Asks before a change of extension, then renames and selects the result.
     func rename(_ e: FileEntry, to name: String) {
@@ -39,7 +39,7 @@ extension AppModel {
     func newFolder() {
         search = ""                      // the new folder goes into, and shows in, the folder
         if viewMode == .timeline { viewMode = .icons }
-        guard let client = conn?.client, canChangeFiles else { return }
+        guard let client = conn?.client, canChangeFiles, inFolder else { return }
         let folder = path
         let name = Names.free("untitled folder", taken: all.map(\.name))
         Task {

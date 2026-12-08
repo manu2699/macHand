@@ -10,6 +10,9 @@ struct PathBar: View {
             return [(model.deviceName, Symbol.phone, .folder(model.volumes.first?.rootPath ?? "")),
                     ("Trash", "trash", .trash)]
         }
+        let phone = (model.deviceName, Symbol.phone, AppModel.Location.folder(model.volumes.first?.rootPath ?? ""))
+        if let c = model.collection { return [phone, (c.title, Symbol.collection(c), .collection(c))] }
+        if model.location == .storage { return [phone, ("Storage", "chart.pie", .storage)] }
         return model.crumbs.map { c in
             let volume = model.volumes.first { $0.rootPath == c.path }
             return (c.name, volume.map(Symbol.volume) ?? Symbol.folder, .folder(c.path))
@@ -51,7 +54,7 @@ struct StatusBar: View {
     var body: some View {
         ZStack {
             HStack(spacing: Space.xs) {
-                if model.loading { ProgressView().controlSize(.mini) }
+                if model.loading || model.collecting { ProgressView().controlSize(.mini) }
                 Text(model.statusText).lineLimit(1).truncationMode(.middle).monospacedDigit().help(model.statusText)
             }
             .padding(.horizontal, 120)

@@ -2,6 +2,9 @@ package app.andmac.server
 
 import app.andmac.proto.FileEntry
 import app.andmac.proto.FileKind
+import app.andmac.proto.KindTotal
+import app.andmac.proto.StorageItem
+import app.andmac.proto.StorageReport
 import java.io.File
 import java.net.URLConnection
 
@@ -78,18 +81,20 @@ class FsFileSource(
         }
     }
 
-    override fun search(query: String, scope: String, kinds: Set<FileKind>): Sequence<List<FileEntry>>? {
+    override fun search(query: String, scope: String, kinds: Set<FileKind>, filter: SearchFilter): Sequence<List<FileEntry>>? {
         val tops = if (scope.isEmpty()) canonicalRoots else listOf(resolveDirectory(scope) ?: return null)
         return sequence {
             var batch = ArrayList<FileEntry>()
             var sent = System.nanoTime()
             val seen = HashSet<String>()
             for (top in tops) {
-                for ((path, m) in enricher?.search(query, top, kinds).orEmpty()) {
+                for ((path, m) in enricher?.search(query, top, kinds, filter).orEmpty()) {
                     if (!path.startsWith(top.path + File.separator)) continue
                     if (path.substring(top.path.length + 1).split(File.separatorChar).any(::isHidden)) continue
                     val file = File(path)
                     if (!file.name.contains(query, ignoreCase = true)) continue
+                    val within = path.substring(top.path.length + 1).substringBeforeLast('/', "")
+                    if (!filter.matchesFolder(within)) continue
                     val entry = when {
                         // The index keeps rows for folders that are gone.
                         m.isDirectory && (trashed(file) || !file.isDirectory) -> continue
@@ -98,6 +103,7 @@ class FsFileSource(
                         else -> continue        // not scanned yet: the walk finds it
                     }
                     if (kinds.isNotEmpty() && entry.kind !in kinds) continue
+                    if (!filter.isEmpty && (m.isDirectory || !filter.matches(m.size, m.modifiedMs))) continue
                     if (!seen.add(path)) continue
                     batch.add(entry.copy(parent = file.parent ?: ""))
                     if (batch.size >= SEARCH_BATCH) {
@@ -112,7 +118,7 @@ class FsFileSource(
                 batch = ArrayList()
                 sent = System.nanoTime()
             }
-            if (query.isEmpty() && seen.isNotEmpty()) return@sequence
+            if (query.isEmpty() && filter.isEmpty && seen.isNotEmpty()) return@sequence
 
             // What the index does not have: `.nomedia` folders, files it has not scanned yet.
             val pending = ArrayDeque(tops)
@@ -129,6 +135,10 @@ class FsFileSource(
                         pending.addLast(file)
                     }
                     if (!matches) continue
+                    // Collections are made of files.
+                    if (!filter.isEmpty && (a.isDirectory || !filter.matches(a.size(), a.lastModifiedTime().toMillis()) ||
+                            !filter.matchesFolder(below(dir, tops)))
+                    ) continue
                     val entry = toEntry(file, a.isDirectory, a.size(), a.lastModifiedTime().toMillis(), null)
                     if (kinds.isEmpty() || entry.kind in kinds) batch.add(entry.copy(parent = dir.path))
                 }
@@ -140,6 +150,73 @@ class FsFileSource(
                 }
             }
             if (batch.isNotEmpty()) yield(batch)
+        }
+    }
+
+    /** The path of [dir] below whichever of [tops] holds it. */
+    private fun below(dir: File, tops: List<File>): String =
+        tops.first { dir == it || dir.path.startsWith(it.path + File.separator) }.let { dir.path.removePrefix(it.path).trimStart('/') }
+
+    override fun storage(id: String): Sequence<StorageReport>? {
+        val top = resolve(id)?.takeIf { it.isDirectory } ?: return null
+        return sequence {
+            class Sum { var bytes = 0L; var count = 0 }
+            val kinds = HashMap<FileKind, Sum>()
+            val all = Sum()
+            val folders = LinkedHashMap<File, Sum>()
+            val files = ArrayList<StorageItem>()
+            // Each pending folder with the child of `top` its files are counted under (null: `top` itself).
+            val pending = ArrayDeque<Pair<File, File?>>()
+            pending.addLast(top to null)
+            var sent = System.nanoTime()
+
+            fun report(done: Boolean): StorageReport {
+                val largest = files.sortedByDescending { it.bytes }
+                val rest = largest.drop(STORAGE_FILES)
+                var items = folders.map { (dir, sum) ->
+                    StorageItem(
+                        id = dir.path, name = dir.name, folder = true, bytes = sum.bytes, file_count = sum.count,
+                        kind = FileKind.FILE_KIND_DIRECTORY,
+                    )
+                } + largest.take(STORAGE_FILES)
+                if (rest.isNotEmpty()) {
+                    items = items + StorageItem(name = "${rest.size} smaller files", bytes = rest.sumOf { it.bytes }, file_count = rest.size)
+                }
+                return StorageReport(
+                    items = items.sortedByDescending { it.bytes },
+                    kinds = kinds.map { (k, s) -> KindTotal(kind = k, bytes = s.bytes, file_count = s.count) }
+                        .sortedByDescending { it.bytes },
+                    total_bytes = all.bytes, file_count = all.count, done = done,
+                )
+            }
+
+            while (pending.isNotEmpty()) {
+                val (dir, under) = pending.removeFirst()
+                for (name in dir.list().orEmpty()) {
+                    if (isHidden(name)) continue
+                    val file = File(dir, name)
+                    val a = readAttrs(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ?: continue
+                    if (a.isSymbolicLink) continue
+                    if (a.isDirectory) {
+                        if (trashed(file)) continue
+                        if (under == null) folders.getOrPut(file) { Sum() }
+                        pending.addLast(file to (under ?: file))
+                        continue
+                    }
+                    val kind = kindOf(name, guessMime(name))
+                    for (sum in listOfNotNull(all, kinds.getOrPut(kind) { Sum() }, under?.let { folders.getValue(it) })) {
+                        sum.bytes += a.size()
+                        sum.count++
+                    }
+                    if (under == null) files += StorageItem(id = file.path, name = name, bytes = a.size(), file_count = 1, kind = kind)
+                }
+                // A big phone takes the best part of a minute: show how far it has got.
+                if (System.nanoTime() - sent > STORAGE_EVERY_NS) {
+                    yield(report(false))
+                    sent = System.nanoTime()
+                }
+            }
+            yield(report(true))
         }
     }
 
@@ -202,6 +279,8 @@ class FsFileSource(
 
     companion object {
         private const val SEARCH_BATCH = 200
+        private const val STORAGE_FILES = 100
+        private const val STORAGE_EVERY_NS = 500_000_000L
 
         /** Trashed files and half-received uploads are not part of a folder's contents. */
         fun isHidden(name: String): Boolean =

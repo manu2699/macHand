@@ -12,7 +12,8 @@ extension AppModel {
         searchTask?.cancel()
         searchTruncated = false
         if clearing || search.isEmpty { found = [] }
-        guard !search.isEmpty else {
+        // Inside a collection the field narrows what is there; the phone is not asked again.
+        guard !search.isEmpty, collection == nil else {
             searching = false
             return present()
         }
@@ -26,7 +27,7 @@ extension AppModel {
 
     /// `quietly`: catching up after a change on the phone, so the list is only replaced when all is in.
     func runSearch(quietly: Bool = false) async {
-        guard let client = conn?.client, !search.isEmpty else { return }
+        guard let client = conn?.client, !search.isEmpty, collection == nil else { return }
         let term = search, scope = searchScope == .folder ? path : ""
         let start = Date()
         var fresh: [FileEntry] = []
@@ -76,7 +77,7 @@ extension AppModel {
         let folder = parent(of: e)
         reveal = (names: [e.name], renaming: false)
         search = ""
-        if folder == path { present() } else { open(folder) }
+        if folder == path, inFolder { present() } else { open(folder) }
     }
 }
 

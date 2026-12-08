@@ -634,7 +634,7 @@ class ServerIntegrationTest {
         val gone = File(here.parentFile, "ghost-gone")
         val index = object : MetaEnricher {
             override fun enrich(dir: File) = emptyMap<String, MediaMeta>()
-            override fun search(query: String, under: File, kinds: Set<app.andmac.proto.FileKind>) =
+            override fun search(query: String, under: File, kinds: Set<app.andmac.proto.FileKind>, filter: SearchFilter) =
                 listOf(here.path to MediaMeta(isDirectory = true), gone.path to MediaMeta(isDirectory = true))
         }
         val found = FsFileSource(listOf(root), index).search("ghost", "", emptySet())!!.flatten().map { it.name }
@@ -809,7 +809,7 @@ class ServerIntegrationTest {
         File(dir, "photo hidden from index.jpg").writeText("22")
         val index = object : MetaEnricher {
             override fun enrich(dir: File): Map<String, MediaMeta> = emptyMap()
-            override fun search(query: String, under: File, kinds: Set<FileKind>) =
+            override fun search(query: String, under: File, kinds: Set<FileKind>, filter: SearchFilter) =
                 listOf(known.path to MediaMeta(size = 1, modifiedMs = 1000, takenMs = 5000, stableId = "m:v:7"))
         }
         val source = FsFileSource(listOf(dir), index)
@@ -882,5 +882,73 @@ class ServerIntegrationTest {
         roots = listOf(root)
         assertEquals(null, source.list(card.path))
         card.deleteRecursively()
+    }
+
+    private fun found(request: SearchRequest): List<String> {
+        val r = client.send(
+            req("/search").POST(HttpRequest.BodyPublishers.ofByteArray(SearchRequest.ADAPTER.encode(request))).build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        )
+        val input = DataInputStream(r.body().inputStream())
+        val names = ArrayList<String>()
+        while (input.available() > 0) {
+            val frame = ByteArray(input.readInt()).also { input.readFully(it) }
+            names += ListDirPage.ADAPTER.decode(frame).entries.map { it.name }
+        }
+        return names.sorted()
+    }
+
+    @Test
+    fun smartCollectionFiltersNarrowBySizeAgeAndFolder() {
+        File(root, "DCIM/Screenshots").mkdirs()
+        File(root, "DCIM/Screenshots/shot.jpg").writeBytes(ByteArray(10))
+        File(root, "Android/media/com.whatsapp/WhatsApp/Media").mkdirs()
+        File(root, "Android/media/com.whatsapp/WhatsApp/Media/wa.jpg").writeBytes(ByteArray(10))
+        File(root, "big.bin").writeBytes(ByteArray(2_000_000))
+        File(root, "old.apk").apply { writeBytes(ByteArray(10)); setLastModified(1_000_000_000) }
+        File(root, "new.apk").writeBytes(ByteArray(10))
+
+        assertEquals(listOf("big.bin"), found(SearchRequest(min_size = 1_000_000)))
+        assertEquals(listOf("shot.jpg"), found(SearchRequest(folders = listOf("screenshots"))))
+        assertEquals(listOf("wa.jpg"), found(SearchRequest(folders = listOf("WhatsApp", "Telegram"))))
+        // A file's own name is not one of its folders.
+        assertEquals(emptyList(), found(SearchRequest(folders = listOf("big.bin"))))
+        assertEquals(
+            listOf("old.apk"),
+            found(SearchRequest(kinds = listOf(FileKind.FILE_KIND_APK), modified_before_ms = 1_500_000_000_000)),
+        )
+    }
+
+    @Test
+    fun storageAddsUpByFolderAndKind() {
+        File(root, "DCIM/Camera").mkdirs()
+        File(root, "DCIM/Camera/a.mp4").writeBytes(ByteArray(3_000_000))
+        File(root, "DCIM/b.zip").writeBytes(ByteArray(500_000))
+
+        fun report(id: String): app.andmac.proto.StorageReport {
+            val body = app.andmac.proto.StorageRequest.ADAPTER.encode(app.andmac.proto.StorageRequest(id = id))
+            val r = client.send(
+                req("/storage").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),
+                HttpResponse.BodyHandlers.ofByteArray(),
+            )
+            val input = DataInputStream(r.body().inputStream())
+            var last = app.andmac.proto.StorageReport()
+            while (input.available() > 0) {
+                last = app.andmac.proto.StorageReport.ADAPTER.decode(ByteArray(input.readInt()).also { input.readFully(it) })
+            }
+            return last
+        }
+
+        val top = report(root.canonicalPath)
+        assertTrue(top.done)
+        val all = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        assertEquals(all, top.total_bytes)
+        assertEquals("DCIM", top.items.first().name)
+        assertEquals(3_500_000, top.items.first().bytes)
+        assertEquals(2, top.items.first().file_count)
+        assertEquals(FileKind.FILE_KIND_VIDEO, top.kinds.first().kind)
+        assertEquals(all, top.kinds.sumOf { it.bytes })
+        assertEquals(listOf("Camera", "b.zip"), report(File(root, "DCIM").canonicalPath).items.map { it.name })
+        assertNotEquals("", report("/no/such/place").error)
     }
 }

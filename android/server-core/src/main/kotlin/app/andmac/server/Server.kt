@@ -12,6 +12,8 @@ import app.andmac.proto.ItemResult
 import app.andmac.proto.ItemResults
 import app.andmac.proto.RestoreRequest
 import app.andmac.proto.SearchRequest
+import app.andmac.proto.StorageReport
+import app.andmac.proto.StorageRequest
 import app.andmac.proto.TrashItem
 import app.andmac.proto.TrashDeleteRequest
 import app.andmac.proto.TrashList
@@ -173,7 +175,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "file.info", "events"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -222,7 +224,8 @@ class AndMacServer(
             }
             post("/search") {
                 val req = SearchRequest.ADAPTER.decode(call.receive<ByteArray>())
-                val found = withContext(Dispatchers.IO) { files.search(req.query, req.scope, req.kinds.toSet()) }
+                val filter = SearchFilter(req.min_size, req.modified_before_ms, req.folders)
+                val found = withContext(Dispatchers.IO) { files.search(req.query, req.scope, req.kinds.toSet(), filter) }
                 val limit = if (req.limit <= 0) DEFAULT_SEARCH_LIMIT else minOf(req.limit, MAX_SEARCH_LIMIT)
                 call.respondBytesWriter(PROTO_STREAM) {
                     suspend fun page(p: ListDirPage) = writeFrame(this, ListDirPage.ADAPTER.encode(p))
@@ -239,6 +242,16 @@ class AndMacServer(
                         page(ListDirPage(entries = send, next_cursor = "more"))
                     }
                     page(ListDirPage(truncated = truncated))
+                }
+            }
+            post("/storage") {
+                val req = StorageRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val reports = withContext(Dispatchers.IO) { files.storage(req.id) }
+                call.respondBytesWriter(PROTO_STREAM) {
+                    suspend fun send(r: StorageReport) = writeFrame(this, StorageReport.ADAPTER.encode(r))
+                    if (reports == null) return@respondBytesWriter send(StorageReport(error = "cannot read ${req.id}", done = true))
+                    val iterator = reports.iterator()
+                    while (withContext(Dispatchers.IO) { iterator.hasNext() }) send(iterator.next())
                 }
             }
             post("/info") {
