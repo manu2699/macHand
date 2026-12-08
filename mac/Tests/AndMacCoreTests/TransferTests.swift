@@ -278,6 +278,31 @@ private let content = Data((0 ..< 50_000).map { UInt8(truncatingIfNeeded: $0 &* 
         #expect(!lasting("/tmp/a.jpg"))
     }
 
+    @Test func onMacRecordSurvivesClearingAndARestart() async throws {
+        let phone = FakePhone(content), dir = tempDir()
+        let database = dir.appendingPathComponent("q.sqlite"), url = dir.appendingPathComponent("v.mp4")
+        let q = try await queue(phone, database: database)
+        let e = entry(content)
+        _ = await q.wait(await q.download(e, to: url))
+        await q.clearFinished()
+
+        let again = try await queue(phone, database: database)
+        let record = try #require(await again.copies(deviceId: "d")[e.id])
+        #expect(record.matches(e) && record.isPresent())
+        #expect(record.sha256 == Data(SHA256.hash(data: content)))
+        #expect(await again.copies(deviceId: "other").isEmpty)
+
+        // Touched but unchanged: still the copy. Edited or gone: not.
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        #expect(record.isPresent())
+        try Data(content.reversed()).write(to: url)
+        #expect(!record.isPresent())
+        try FileManager.default.removeItem(at: url)
+        #expect(!record.isPresent())
+        var changed = e; changed.size += 1
+        #expect(!record.matches(changed))
+    }
+
     @Test func waitsForItsOwnPhone() async throws {
         let q = try TransferQueue(database: nil)
         await q.attach(deviceId: "other", source: FakePhone(content))

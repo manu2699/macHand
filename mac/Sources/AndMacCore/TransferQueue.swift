@@ -80,6 +80,29 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// One verified phone → Mac copy ("Already on Mac"). Kept when the transfer list is cleared.
+public struct CopyRecord: Equatable, Sendable {
+    public let deviceId: String
+    public let fileId: String
+    public let size: Int64
+    public let modifiedMs: Int64
+    /// Empty for copies made before the record was kept.
+    public let sha256: Data
+    public let path: String
+
+    /// Whether the Mac still has that copy: same size, and either the date the copy was given or the same bytes.
+    public func isPresent() -> Bool {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: path), (a[.size] as? Int64) == size else { return false }
+        if let date = a[.modificationDate] as? Date, abs(date.timeIntervalSince1970 - Double(modifiedMs) / 1000) < 1.5 {
+            return true
+        }
+        return !sha256.isEmpty && (try? TransferQueue.sha256(of: URL(fileURLWithPath: path))) == sha256
+    }
+
+    /// Still a copy of the file as the phone lists it now.
+    public func matches(_ e: FileEntry) -> Bool { size == Int64(e.size) && modifiedMs == e.modifiedMs }
+}
+
 /// Copies in both directions (CLAUDE.md "File operations"): a few at a time on their own connections, resumed
 /// from the partial file after a disconnect or restart (Range / Content-Range, 001), verified by SHA-256 before
 /// they take their final name, with the original modification time. State is kept in SQLite (002).
@@ -100,6 +123,8 @@ public actor TransferQueue {
         let stamps: [FolderStamp]
     }
     private var groups: [String: Group] = [:]
+    /// By phone, then file id.
+    private var copied: [String: [String: CopyRecord]] = [:]
 
     private struct Running {
         let task: Task<Void, Never>
@@ -138,6 +163,15 @@ public actor TransferQueue {
                 t.column("id", .text).primaryKey()
                 t.column("json", .blob).notNull()
             }
+            try db.create(table: "copies", ifNotExists: true) { t in
+                t.column("deviceId", .text).notNull()
+                t.column("fileId", .text).notNull()
+                t.column("size", .integer).notNull()
+                t.column("modifiedMs", .integer).notNull()
+                t.column("sha256", .blob).notNull()
+                t.column("path", .text).notNull()
+                t.primaryKey(["deviceId", "fileId"])
+            }
         }
         self.db = db
         let stored = try db.read { try Data.fetchAll($0, sql: "SELECT json FROM transfers") }
@@ -156,6 +190,37 @@ public actor TransferQueue {
                 }
                 return t
             }
+        copied = try Self.loadCopies(db, finished: transfers)
+    }
+
+    private static func loadCopies(_ db: DatabaseQueue, finished: [Transfer]) throws -> [String: [String: CopyRecord]] {
+        var out: [String: [String: CopyRecord]] = [:]
+        for row in try db.read({ try Row.fetchAll($0, sql: "SELECT * FROM copies") }) {
+            let r = CopyRecord(deviceId: row["deviceId"], fileId: row["fileId"], size: row["size"],
+                               modifiedMs: row["modifiedMs"], sha256: row["sha256"], path: row["path"])
+            out[r.deviceId, default: [:]][r.fileId] = r
+        }
+        // Finished downloads from before the record was kept.
+        for t in finished where !t.isUpload && t.state == .done && out[t.deviceId]?[t.fileId] == nil {
+            let r = CopyRecord(deviceId: t.deviceId, fileId: t.fileId, size: t.size, modifiedMs: t.modifiedMs,
+                               sha256: Data(), path: t.destination)
+            out[r.deviceId, default: [:]][r.fileId] = r
+            try db.write { try write(r, to: $0) }
+        }
+        return out
+    }
+
+    /// Every file of this phone that has been copied to this Mac, by file id (the latest copy of each).
+    public func copies(deviceId: String) -> [String: CopyRecord] { copied[deviceId] ?? [:] }
+
+    private func remember(_ r: CopyRecord) {
+        copied[r.deviceId, default: [:]][r.fileId] = r
+        try? db?.write { try Self.write(r, to: $0) }
+    }
+
+    private static func write(_ r: CopyRecord, to db: Database) throws {
+        try db.execute(sql: "INSERT OR REPLACE INTO copies (deviceId, fileId, size, modifiedMs, sha256, path) VALUES (?, ?, ?, ?, ?, ?)",
+                       arguments: [r.deviceId, r.fileId, r.size, r.modifiedMs, r.sha256, r.path])
     }
 
     public static func defaultDatabase() -> URL {
@@ -463,7 +528,8 @@ public actor TransferQueue {
                 do {
                     let verifying = { @Sendable in await self.update(t.id) { $0.state = .verifying } }
                     let landed = t.isUpload
-                        ? try await Self.send(t, to: source, channel: .bulk(slot), progress: progress, verifying: verifying)
+                        ? (path: try await Self.send(t, to: source, channel: .bulk(slot), progress: progress, verifying: verifying),
+                           sha256: Data())
                         : try await Self.copy(t, from: source, channel: .bulk(slot), progress: progress, verifying: verifying)
                     self.finish(t.id, progress: progress, result: .success(landed))
                 } catch {
@@ -474,13 +540,18 @@ public actor TransferQueue {
         }
     }
 
-    private func finish(_ id: String, progress: Progress, result: Result<String, Error>) {
+    private func finish(_ id: String, progress: Progress, result: Result<(path: String, sha256: Data), Error>) {
         // Paused, cancelled or detached transfers have already been dealt with.
         guard let r = running[id], r.progress === progress else { return }
         running[id] = nil
         switch result {
-        case .success(let path):
+        case .success(let (path, sha256)):
             attempts[id] = nil
+            // Before the state changes: whoever hears "done" must already find the record.
+            if let t = transfer(id), !t.isUpload {
+                remember(CopyRecord(deviceId: t.deviceId, fileId: t.fileId, size: t.size, modifiedMs: t.modifiedMs,
+                                    sha256: sha256, path: path))
+            }
             update(id) { t in
                 t.state = .done; t.done = t.size; t.error = nil
                 if t.isUpload { t.landed = path } else { t.destination = path }
@@ -529,7 +600,7 @@ public actor TransferQueue {
     }
 
     private static func copy(_ t: Transfer, from source: TransferSource, channel: FileChannel, progress: Progress,
-                             verifying: @escaping @Sendable () async -> Void) async throws -> String {
+                             verifying: @escaping @Sendable () async -> Void) async throws -> (path: String, sha256: Data) {
         let part = partFile(t)
         // The phone hashes while the bytes travel.
         async let expected = source.fileHash(id: t.fileId)
@@ -548,7 +619,7 @@ public actor TransferQueue {
         try Task.checkCancellation()
         let modified = Date(timeIntervalSince1970: Double(phone.modifiedMs) / 1000)
         try FileManager.default.setAttributes([.modificationDate: modified, .creationDate: modified], ofItemAtPath: part.path)
-        return try place(part, at: URL(fileURLWithPath: t.destination), conflict: t.conflict).path
+        return (try place(part, at: URL(fileURLWithPath: t.destination), conflict: t.conflict).path, phone.sha256)
     }
 
     private static func spec(_ t: Transfer, sha256: String) -> UploadSpec {

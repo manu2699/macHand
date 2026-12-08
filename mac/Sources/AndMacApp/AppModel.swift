@@ -51,8 +51,9 @@ final class AppModel: ObservableObject {
     /// Loading has taken long enough to say so.
     @Published var slow = false
     @Published var filter = Filter.all { didSet { if filter != oldValue { present() } } }
-    /// Files of this phone with a verified copy on this Mac, by id (from the transfer list, until cleared).
-    private var copies: [String: Transfer] = [:]
+    /// Files of this phone with a verified copy on this Mac, by id (kept when transfers are cleared).
+    private var copies: [String: CopyRecord] = [:]
+    private var copiesTask: Task<Void, Never>?
     @Published var trashSelection = Set<String>()
     @Published private(set) var stayDisconnected = false
     @Published var search = "" { didSet { if search != oldValue { searchChanged() } } }
@@ -189,6 +190,10 @@ final class AppModel: ObservableObject {
             }
         } catch { self.error = Plain.message(error) }
         promiser.copy = { [weak self] promise, url, done in self?.fulfil(promise, at: url, done: done) }
+        // A copy may have been moved or deleted in Finder meanwhile.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+            [weak self] _ in Task { @MainActor in self?.updateCopies() }
+        }
         Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
         Task { [weak self] in
             while let model = self {
@@ -254,6 +259,8 @@ final class AppModel: ObservableObject {
         case "trashselect": trashSelection = Set(trashed.filter { argument.isEmpty || $0.name == argument }.map(\.trashID))
         case "trash": moveToTrash(selection())
         case "transfers": showingTransfers.toggle()
+        case "clear": clearFinishedTransfers()
+        case "onmac": print("ONMAC \(entries.filter(isOnMac).map(\.name).joined(separator: "|"))"); fflush(stdout)
         case "pauseall": pauseAllTransfers()
         case "resumeall": resumeAllTransfers()
         case "upload": upload(argument.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
@@ -1156,20 +1163,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func updateCopies() {
-        let phone = previewContext?.deviceId
-        let done = transfers.filter {
-            !$0.isUpload && $0.state == .done && $0.deviceId == phone && FileManager.default.fileExists(atPath: $0.destination)
+    func updateCopies() {
+        guard let queue, let phone = previewContext?.deviceId else { return }
+        copiesTask?.cancel()
+        copiesTask = Task {
+            let all = await queue.copies(deviceId: phone)
+            // Looking at each file on disk (and reading one whose date changed) stays off the main thread.
+            let fresh = await Task.detached(priority: .utility) { all.filter { $0.value.isPresent() } }.value
+            guard !Task.isCancelled, phone == previewContext?.deviceId, fresh != copies else { return }
+            copies = fresh
+            onMarks?()
         }
-        let fresh = Dictionary(done.map { ($0.fileId, $0) }, uniquingKeysWith: { _, later in later })
-        if fresh != copies { copies = fresh; onMarks?() }
     }
 
     /// The copy must be of the file as it is now: same size and date.
-    func isOnMac(_ e: FileEntry) -> Bool {
-        guard let t = copies[e.id] else { return false }
-        return t.size == Int64(e.size) && t.modifiedMs == e.modifiedMs
-    }
+    func isOnMac(_ e: FileEntry) -> Bool { copies[e.id]?.matches(e) ?? false }
 
     func transferAction(_ action: @escaping (TransferQueue) async -> Void) {
         guard let queue else { return }
