@@ -18,7 +18,7 @@ python3 -m http.server -d site 8000
 | `playUrl` / `playLive` | built from `app.andmac.companion`, `false` | When the Play listing is public, check the URL and set `playLive: true`. |
 
 The Google Play button is a plain button, not Google's badge. To use the official badge, download it under
-Google's badge guidelines and put it in the Android card in `index.html`.
+Google's badge guidelines and put it in place of the second button in `index.html`.
 
 ## To go live
 
@@ -50,7 +50,8 @@ Google's badge guidelines and put it in the Android card in `index.html`.
    ```
 
    For releases built on GitHub, add the secrets named at the top of `.github/workflows/release.yml`. Afterwards
-   remove the "not yet notarized" note and the "If macOS will not open the app" section from `index.html`.
+   remove the "macOS will ask you to approve it" link in step 1 and the "can’t verify the app" question (`#unsigned`)
+   from `index.html`, with its few lines of script.
 
 ## Building the .dmg locally
 
@@ -63,5 +64,6 @@ Output is `mac/dist/macHand.dmg` (not in git).
 ## Before publishing
 
 - Choose a licence. The repository has none, so others may read the code but not reuse it.
-- Screenshots come from `docs/design/screenshots/after/` and show sample files only. There are none yet of review
-  mode, duplicates or the storage view.
+- Screenshots come from `docs/design/screenshots/after/` and show sample files only. `transfers*.webp` and
+  `pdf.webp` are crops. There are none yet of review mode, duplicates or the storage view, and no dark ones of the
+  gallery or PDF views (the page dims them in dark mode).

@@ -3,160 +3,168 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>macHand: your Android phone, on your Mac</title>
-<meta name="description" content="Browse, preview, copy and clean up the files on your Android phone from your Mac, over your own Wi-Fi or a USB cable.">
+<title>macHand: your Android phone’s files on your Mac</title>
+<meta name="description" content="Browse, preview, move and clean up the files on your Android phone from your Mac, over your own Wi-Fi or a USB cable.">
 <link rel="icon" type="image/png" href="img/icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<header class="wrap">
-  <a class="brand" href="#"><img src="img/icon.png" alt="" width="32" height="32">macHand</a>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">macHand</a>
   <nav>
-    <a href="#features">Features</a>
-    <a href="#get">Get it</a>
     <a href="#setup">Setup</a>
-    <a href="#faq">FAQ</a>
+    <a href="#faq">Questions</a>
     <a data-link="repo" aria-disabled="true">GitHub</a>
   </nav>
 </header>
 
 <main>
 <div class="wrap hero">
-  <h1>Your Android phone’s files, on your Mac</h1>
-  <p class="lead">Browse, preview, copy and clean up photos, videos and documents without picking up the phone. Over your own Wi-Fi or a USB cable.</p>
-  <div class="buttons">
-    <a class="button" href="#get">Get macHand</a>
-    <a class="button secondary" href="#setup">How setup works</a>
+  <div class="intro">
+    <h1>Your Android’s files, in a Mac window</h1>
+    <div>
+      <p class="lead">Browse, preview, move and clean up, over your own Wi‑Fi or a USB cable.</p>
+      <div class="buttons">
+        <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
+        <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
+      </div>
+      <p class="small">Free, no account. Needs macOS 14 and Android 11, or later.</p>
+    </div>
   </div>
-  <p class="small">Early version. Free to download. macOS 14 or later, Android 11 or later.</p>
-  <picture class="shot" style="display:block">
-    <source srcset="img/grid-dark.webp" media="(prefers-color-scheme: dark)">
-    <img src="img/grid.webp" width="1100" height="720" alt="macHand showing the phone’s Camera folder as a grid of thumbnails, with folders in a sidebar">
-  </picture>
+
+  <figure class="look">
+    <figcaption>
+      <button type="button" id="space" class="key" aria-pressed="false" aria-controls="look">space</button>
+      <span>Press it: any file previews without being copied to your Mac.</span>
+    </figcaption>
+    <div class="window" id="look">
+      <picture>
+        <source srcset="img/grid-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/grid.webp" width="1100" height="720" alt="macHand showing the phone’s Camera folder as a grid of thumbnails">
+      </picture>
+      <picture class="over">
+        <source srcset="img/preview-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/preview.webp" width="1100" height="720" alt="">
+      </picture>
+    </div>
+  </figure>
 </div>
 
-<section id="features" class="wrap">
-  <h2>What it does today</h2>
-  <div class="grid">
-    <div class="card"><h3>Browse like Finder</h3><p>Grid, list and gallery views, a photo timeline, sorting, grouping and search by name across the phone. Folders with thousands of photos open quickly.</p></div>
-    <div class="card"><h3>Preview without copying</h3><p>Press <kbd>Space</kbd> to look at images (including HEIC and DNG), play video and audio, or read PDFs, text and Office files straight from the phone.</p></div>
-    <div class="card"><h3>Copy and move both ways</h3><p>Drag and drop between Mac and phone. Transfers can pause and resume, are checked after copying, and a move removes the original only once the copy is verified.</p></div>
-    <div class="card"><h3>Delete safely</h3><p>Deleted files go to a Trash on the phone for 30 days. Rename, move and make folders without touching the phone.</p></div>
-    <div class="card"><h3>Clean up from the keyboard</h3><p>Review mode: keep, reject or skip each photo, then move the keepers to your Mac and trash the rest in one go.</p></div>
-    <div class="card"><h3>Find what fills the phone</h3><p>Storage breakdown, exact and near duplicate finder, and ready-made lists: large files, screenshots, messaging media, downloads and old APKs.</p></div>
-  </div>
+<section class="wrap shots" aria-label="Screenshots">
+  <figure class="wide">
+    <div class="window"><img class="light-only" src="img/gallery.webp" width="1100" height="720" loading="lazy" alt="Gallery view with one large photo, its camera settings and a filmstrip"></div>
+    <figcaption>Gallery view, with the camera details of each shot</figcaption>
+  </figure>
+  <figure>
+    <div class="detail"><picture>
+      <source srcset="img/transfers-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/transfers.webp" width="476" height="408" loading="lazy" alt="A list of finished transfers">
+    </picture></div>
+    <figcaption>Drag files both ways. A move deletes the original only after the copy is verified.</figcaption>
+  </figure>
+  <figure>
+    <div class="detail"><img class="light-only" src="img/pdf.webp" width="490" height="420" loading="lazy" alt="A PDF open in the preview"></div>
+    <figcaption>PDFs, text and Office files open straight from the phone.</figcaption>
+  </figure>
 </section>
 
-<section class="wrap" aria-label="Screenshots">
-  <div class="gallery">
-    <figure>
-      <div class="shot"><picture>
-        <source srcset="img/preview-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/preview.webp" width="1100" height="720" loading="lazy" alt="A photo opened in a preview overlay">
-      </picture></div>
-      <figcaption>Space opens a preview, arrows move between files</figcaption>
-    </figure>
-    <figure>
-      <div class="shot"><img src="img/gallery.webp" width="1100" height="720" loading="lazy" alt="Gallery view with one large photo, its camera settings and a filmstrip"></div>
-      <figcaption>Gallery view with camera details</figcaption>
-    </figure>
-    <figure>
-      <div class="shot"><img src="img/transfers.webp" width="1100" height="720" loading="lazy" alt="The list of finished transfers over a folder of pictures"></div>
-      <figcaption>Transfers, in both directions</figcaption>
-    </figure>
-    <figure>
-      <div class="shot"><img src="img/pdf.webp" width="1100" height="720" loading="lazy" alt="A PDF opened in the preview overlay"></div>
-      <figcaption>Documents open without being saved to the Mac first</figcaption>
-    </figure>
-  </div>
-  <p class="small" style="text-align:center">Screenshots use made-up sample files.</p>
+<section class="wrap split">
+  <h2>Clear out the phone from your desk</h2>
+  <dl>
+    <div><dt>Review mode</dt><dd>One photo at a time, full screen. <kbd>K</kbd> keeps, <kbd>X</kbd> rejects, <kbd>space</kbd> skips.</dd></div>
+    <div><dt>Duplicates</dt><dd>Exact copies and look-alike shots.</dd></div>
+    <div><dt>Storage</dt><dd>What is using space, by folder and type.</dd></div>
+    <div><dt>Ready-made lists</dt><dd>Large files, screenshots, chat media, old APKs.</dd></div>
+    <div><dt>Trash</dt><dd>Deleted files can be put back for 30 days.</dd></div>
+  </dl>
 </section>
 
-<section id="get" class="wrap get">
-  <h2>Get it</h2>
-  <p>You need both apps: one on the Mac, one on the phone.</p>
-  <div class="grid">
-    <div class="card">
-      <h3>Mac app</h3>
-      <p>A disk image for Apple silicon and Intel Macs. macOS 14 Sonoma or later.</p>
-      <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download macHand.dmg">Download not published yet</span></a>
-      <p class="small">Not yet notarized by Apple, so macOS asks you to <a href="#unsigned">approve it once</a>. <a data-link="releases" aria-disabled="true">All releases</a></p>
-    </div>
-    <div class="card">
-      <h3>Android app</h3>
-      <p>The companion your Mac connects to. Android 11 or later. No root.</p>
-      <a class="button" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
-      <p class="small">Google Play is a trademark of Google LLC.</p>
-    </div>
-  </div>
-</section>
-
-<section id="setup" class="wrap narrow">
+<section id="setup" class="wrap split">
   <h2>Setup</h2>
-  <ol class="steps">
-    <li><h3>Install the Mac app</h3>Open <code>macHand.dmg</code> and drag macHand onto Applications. Open it, and allow it to find devices on your local network when macOS asks.</li>
-    <li><h3>Install the phone app</h3>Install macHand from Google Play and open it.</li>
-    <li><h3>Allow access to files</h3>Tap <strong>Allow access</strong> and turn on <em>All files access</em> for macHand. Without it the Mac cannot see your files.</li>
-    <li><h3>Pair them</h3>With both on the same Wi-Fi, the Mac shows a QR code. On the phone tap <strong>Scan code on your Mac</strong>, point it at the screen, then tap <strong>Allow</strong>.</li>
-    <li><h3>Done</h3>Next time, switch macHand on in the phone app and the Mac reconnects by itself.</li>
-  </ol>
-  <p>If scanning does not work, tap <strong>Show a code instead</strong> on the phone, copy the code to your Mac, and use <strong>Paste a code instead</strong> there.</p>
-
-  <h3 style="margin-top:32px">Using a USB cable (optional, often faster)</h3>
-  <p>The cable path uses Android’s <code>adb</code> tool, which is not included. Wi-Fi needs none of this.</p>
-  <ol>
-    <li>On the phone, open Settings → About phone and tap <em>Build number</em> seven times. Then turn on <em>USB debugging</em> under Developer options.</li>
-    <li>On the Mac, install the tool with <a href="https://brew.sh">Homebrew</a>:
-      <pre><code>brew install android-platform-tools</code></pre></li>
-    <li>Plug the phone in and accept the debugging prompt on it. macHand uses the cable when it can.</li>
-  </ol>
-  <p class="small">USB debugging gives a trusted computer wide control of the phone. Turn it off if you do not need it.</p>
+  <div>
+    <ol class="steps">
+      <li>Drag macHand to Applications and open it. <a href="#unsigned">macOS will ask you to approve it.</a></li>
+      <li>Install macHand on the phone and turn on <em>All files access</em>.</li>
+      <li>On the same Wi-Fi, tap <strong>Scan code on your Mac</strong>, then <strong>Allow</strong>.</li>
+    </ol>
+    <p class="small">After that, switch macHand on in the phone app and the Mac reconnects by itself.</p>
+  </div>
 </section>
 
-<section id="unsigned" class="wrap narrow">
-  <h2>If macOS will not open the app</h2>
-  <p>macHand is not yet signed with an Apple Developer ID, so the first launch is blocked with a message that Apple could not verify it. Only continue if you downloaded it from this page.</p>
-  <p><strong>macOS 15 Sequoia and later</strong></p>
-  <ol>
-    <li>Open macHand once, and close the warning without moving the app to the Bin.</li>
-    <li>Go to System Settings → Privacy &amp; Security, scroll down and click <strong>Open Anyway</strong> next to macHand.</li>
-    <li>Confirm with <strong>Open Anyway</strong> and your password.</li>
-  </ol>
-  <p><strong>macOS 14 Sonoma</strong></p>
-  <ol>
-    <li>In Applications, right-click (or Control-click) macHand and choose <strong>Open</strong>.</li>
-    <li>Click <strong>Open</strong> in the dialog.</li>
-  </ol>
-</section>
-
-<section id="privacy" class="wrap narrow">
-  <h2>Privacy</h2>
-  <p>Your files travel directly between your phone and your Mac, over your local network or a cable. There is no account, no cloud service, no analytics and no ads. Pairing is encrypted, and only Macs you add can connect. <a href="privacy.html">Privacy policy</a></p>
-</section>
-
-<section id="faq" class="wrap narrow">
+<section id="faq" class="wrap split">
   <h2>Questions</h2>
-  <details><summary>Does it work away from home, over the internet?</summary><p>No. The phone and Mac must be on the same network or joined by a cable.</p></details>
-  <details><summary>My Mac does not find the phone</summary><p>Check that macHand is switched on in the phone app, both are on the same Wi-Fi, and macHand is allowed under System Settings → Privacy &amp; Security → Local Network. Guest and office networks often stop devices seeing each other; use a cable there.</p></details>
-  <details><summary>Why does it need All files access?</summary><p>So the Mac can show, copy, rename and delete files in every folder, not only photos. Nothing is sent anywhere but your paired Mac.</p></details>
-  <details><summary>Which videos play in the preview?</summary><p>The ones macOS can play itself, such as MP4 and MOV. For others, including many MKV, WebM and AVI files, macHand offers to open the file in VLC or another app, which copies it first.</p></details>
-  <details><summary>Which phones has it been tested on?</summary><p>So far mainly a Samsung Galaxy S23 on Android 17. SD cards are supported but have not been tried on a real card. Other phones with Android 11 or later should work; reports are welcome.</p></details>
-  <details><summary>Does it replace backup or sync?</summary><p>No. It marks files you have already saved to your Mac, but it does not copy anything on its own.</p></details>
-  <details><summary>Can I mirror the screen, share the clipboard or read messages?</summary><p>Not today. macHand is about files.</p></details>
-  <details><summary>Is there a Windows or Linux version?</summary><p>No, macOS only.</p></details>
-  <details><summary>Where do I report a problem?</summary><p><a data-link="issues" aria-disabled="true">Open an issue on GitHub</a>.</p></details>
+  <div>
+    <details id="unsigned"><summary>macOS says it can’t verify the app</summary>
+      <p>macHand isn’t notarized by Apple yet. If you downloaded it from this page:</p>
+      <p><strong>macOS 15 or later:</strong> open it once and close the warning. Then in System Settings → Privacy &amp; Security, click <strong>Open Anyway</strong>.</p>
+      <p><strong>macOS 14:</strong> Control-click the app, choose <strong>Open</strong>, then <strong>Open</strong> again.</p>
+    </details>
+    <details><summary>The code won’t scan, or the Mac can’t find the phone</summary>
+      <p>Tap <strong>Show a code instead</strong> on the phone and use <strong>Paste a code instead</strong> on the Mac. Check that macHand is allowed under Privacy &amp; Security → Local Network. Guest and office Wi-Fi often block this; use a cable there.</p>
+    </details>
+    <details><summary>How do I use a USB cable?</summary>
+      <p>Turn on <em>USB debugging</em> (tap <em>Build number</em> seven times to reveal Developer options), then install Android’s tool with <a href="https://brew.sh">Homebrew</a>:</p>
+      <pre><code>brew install android-platform-tools</code></pre>
+      <p>Plug in and accept the prompt. USB debugging gives a computer wide control of the phone, so turn it off when not needed.</p>
+    </details>
+    <details><summary>Why All files access?</summary>
+      <p>To show and manage every folder, not only photos.</p>
+    </details>
+    <details><summary>Where do my files go?</summary>
+      <p>Only between your phone and your paired Mac, encrypted. No cloud, analytics or ads. It doesn’t work over the internet.</p>
+    </details>
+    <details><summary>Which videos play?</summary>
+      <p>What macOS can play, such as MP4 and MOV. Others, including many MKV and AVI files, open in VLC or another app after copying.</p>
+    </details>
+    <details><summary>Which phones work?</summary>
+      <p>It’s an early version, tested mainly on a Galaxy S23. SD cards are untried on a real card.</p>
+    </details>
+  </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <a href="privacy.html">Privacy policy</a> · <a data-link="repo" aria-disabled="true">Source on GitHub</a>
-    <p>macHand is an independent project, not affiliated with or endorsed by Apple or Google. Android and Google Play are trademarks of Google LLC; Mac and macOS are trademarks of Apple Inc.</p>
+    <p class="links">
+      <a href="privacy.html">Privacy</a>
+      <a data-link="repo" aria-disabled="true">Source</a>
+      <a data-link="releases" aria-disabled="true">All releases</a>
+      <a data-link="issues" aria-disabled="true">Report a problem</a>
+    </p>
+    <p>Screenshots show sample files. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
   </div>
 </footer>
 
 <script src="config.js"></script>
 <script src="links.js"></script>
+<script>
+(function () {
+  var key = document.getElementById("space");
+  var look = document.getElementById("look");
+  function toggle(open) {
+    look.classList.toggle("open", open);
+    key.setAttribute("aria-pressed", look.classList.contains("open"));
+  }
+  key.addEventListener("click", function () { toggle(); });
+  look.addEventListener("click", function () { toggle(); });
+  addEventListener("keydown", function (e) {
+    if (e.key === "Escape") toggle(false);
+    // Only at the top of the page, so Space still scrolls everywhere else.
+    if (e.code === "Space" && !e.repeat && e.target === document.body && scrollY < 80) {
+      e.preventDefault();
+      toggle();
+    }
+  });
+  function reveal() {
+    if (location.hash === "#unsigned") document.getElementById("unsigned").open = true;
+  }
+  addEventListener("hashchange", reveal);
+  document.querySelector('a[href="#unsigned"]').addEventListener("click", function () {
+    document.getElementById("unsigned").open = true;
+  });
+  reveal();
+})();
+</script>
 </body>
 </html>

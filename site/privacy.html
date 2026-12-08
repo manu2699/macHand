@@ -8,38 +8,44 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="wrap narrow">
-  <a class="brand" href="./"><img src="img/icon.png" alt="" width="32" height="32">macHand</a>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">macHand</a>
 </header>
-<main class="wrap narrow">
-  <h1 style="font-size:34px">Privacy policy</h1>
-  <p class="small">Covers the macHand apps for Android (<code>app.andmac.companion</code>) and macOS. Last updated 8 December 2026.</p>
 
-  <h3>What we collect</h3>
-  <p>Nothing. The developer receives no data from either app. There are no accounts, servers, analytics, crash reporting or advertising.</p>
+<main class="wrap policy">
+  <h1>The developer collects nothing</h1>
+  <p class="small">Privacy policy for the macHand apps for Android (<code>app.andmac.companion</code>) and macOS. Last updated 8 December 2026.</p>
+  <p>No accounts, servers, analytics, crash reporting or ads.</p>
 
-  <h3>What the apps access</h3>
-  <ul>
-    <li><strong>Files on the phone</strong> (All files access): to list, preview, copy, rename, move and delete them when your paired Mac asks.</li>
-    <li><strong>Photo location</strong> (optional): to show where a photo was taken on your Mac.</li>
-    <li><strong>Camera</strong>: only to scan the pairing code on your Mac’s screen.</li>
-    <li><strong>Network</strong>: to talk to your Mac over your local network or a USB cable.</li>
-    <li><strong>Notifications</strong> (optional): to show that your Mac can connect.</li>
-  </ul>
+  <section class="split">
+    <h2>What the apps use</h2>
+    <dl>
+      <div><dt>All files access</dt><dd>List, preview, copy, rename, move and delete files when your paired Mac asks.</dd></div>
+      <div><dt>Photo location</dt><dd>Optional. Shows on your Mac where a photo was taken.</dd></div>
+      <div><dt>Camera</dt><dd>Only to scan the pairing code.</dd></div>
+      <div><dt>Network</dt><dd>Talk to your Mac over your local network or a cable.</dd></div>
+      <div><dt>Notifications</dt><dd>Optional. Shows that your Mac can connect.</dd></div>
+    </dl>
+  </section>
 
-  <h3>Where data goes</h3>
-  <p>Only between your phone and the Mac you paired, over an encrypted connection. Your Mac keeps thumbnails, previews, a record of transfers and the pairing keys on its own disk. The phone keeps a list of paired Macs.</p>
+  <section class="split">
+    <h2>Where data goes</h2>
+    <div>
+      <p>Only between your phone and the Mac you paired, encrypted. The Mac keeps thumbnails, previews, a transfer record and pairing keys. The phone keeps a list of paired Macs.</p>
+      <p>To remove them, delete the Mac in the phone app or choose <strong>Forget This Phone</strong> on the Mac. Uninstalling the phone app deletes its data.</p>
+    </div>
+  </section>
 
-  <h3>Removing it</h3>
-  <p>Remove a Mac in the phone app, or use “Forget This Phone” on the Mac. Uninstalling the phone app deletes its data.</p>
-
-  <h3>This website</h3>
-  <p>No cookies and no tracking. It is hosted on GitHub Pages, and GitHub may log visitors’ IP addresses.</p>
-
-  <h3>Contact</h3>
-  <p><a data-link="issues" aria-disabled="true">Open an issue on GitHub</a>.</p>
+  <section class="split">
+    <h2>This website</h2>
+    <div>
+      <p>No cookies or tracking. GitHub Pages hosts it, and GitHub may log IP addresses.</p>
+      <p>Questions: <a data-link="issues" aria-disabled="true">open an issue on GitHub</a>.</p>
+    </div>
+  </section>
 </main>
-<footer><div class="wrap narrow"><a href="./">Back to macHand</a></div></footer>
+
+<footer><div class="wrap"><p class="links"><a href="./">Back to macHand</a></p></div></footer>
 <script src="config.js"></script>
 <script src="links.js"></script>
 </body>
