@@ -34,6 +34,7 @@ struct BrowserView: View {
                     ThumbGrid().opacity(inTrash ? 0 : 1).accessibilityHidden(inTrash)
                     if model.location == .trash { TrashView() }
                     else if model.location == .storage { StorageView() }
+                    else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
@@ -170,7 +171,7 @@ private struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
-        case .collection, .storage:
+        case .collection, .storage, .duplicates:
             return []
         }
     }
@@ -187,6 +188,8 @@ private struct Sidebar: View {
         var cleanup = SmartCollection.allCases.map {
             SourceList.Row(title: $0.title, symbol: Symbol.collection($0), location: .collection($0), help: $0.explanation)
         }
+        cleanup.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
+                             help: "Exact copies, burst shots and similar photos"))
         cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))
         return (favorites.isEmpty ? [] : [.init(title: "Favorites", rows: favorites)])
             + [.init(title: "Locations", rows: places), .init(title: "Clean Up", rows: cleanup)]

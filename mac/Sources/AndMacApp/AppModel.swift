@@ -6,7 +6,7 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
-    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage }
+    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates }
     enum ViewMode: String { case icons, list, gallery, timeline }
     enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
@@ -170,6 +170,8 @@ final class AppModel: ObservableObject {
     var lastTrash: Andmac_V1_TrashSummary?
     var showDetail: (String, Bool) -> Void = { _, _ in }      // for the dev driver
     private var cache: ThumbCache?
+    var thumbCache: ThumbCache? { cache }
+    let duplicates = DuplicateScan()
     private var rootPath = ""
     /// Decoded thumbnails (003: memory cache bounded by cost).
     private var images = CostLRU<String, IOSurface>(limit: 256 * 1024 * 1024)
@@ -268,6 +270,13 @@ final class AppModel: ObservableObject {
         case "trashview": openTrash()
         case "collection": if let c = SmartCollection(rawValue: argument) { openCollection(c) }
         case "review": startReview()
+        case "duplicates": openDuplicates(); duplicates.scan(scope: argument.isEmpty ? "" : root + "/" + argument, model: self)
+        case "dupgroups":
+            for g in duplicates.groups {
+                print("DUP \(g.kind) " + g.files.map { "\(duplicates.marked.contains($0.id) ? "x" : "-") \(place(of: $0))/\($0.name)" }.joined(separator: " | "))
+            }
+            print("DUPS \(duplicates.groups.count) running=\(duplicates.running)"); fflush(stdout)
+        case "duptrash": trashDuplicates()
         case "reviewdo": if argument == "move" { review?.moveKept() } else if argument == "trash" { review?.trashRejected() }
         case "reviewstate":
             if let s = review?.state.session {
@@ -479,6 +488,7 @@ final class AppModel: ObservableObject {
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
         collectionTask?.cancel(); collected = []; collecting = false; storageTask?.cancel()
         review?.close()
+        duplicates.reset()
         search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
     }
 
@@ -498,7 +508,7 @@ final class AppModel: ObservableObject {
     /// Files from all over the phone, not one folder's: they say where they are and nothing can be dropped on them.
     var showsResults: Bool { isSearching || collection != nil }
     /// A view of its own covers the files.
-    var coversFiles: Bool { location == .trash || location == .storage }
+    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates }
     var canGoUp: Bool { inFolder && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
 
     /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
@@ -526,6 +536,7 @@ final class AppModel: ObservableObject {
         case .folder(let p): open(p, remember: remember)
         case .collection(let c): openCollection(c, remember: remember)
         case .storage: openStorage(remember: remember)
+        case .duplicates: openDuplicates(remember: remember)
         }
     }
 
@@ -538,7 +549,8 @@ final class AppModel: ObservableObject {
     /// Like Finder, the window says where you are: the phone, then the folder.
     var title: String {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
-        let here = location == .trash ? "Trash" : location == .storage ? "Storage" : collection?.title ?? name(of: path)
+        let here = location == .trash ? "Trash" : location == .storage ? "Storage"
+            : location == .duplicates ? "Duplicates" : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
 
@@ -584,6 +596,7 @@ final class AppModel: ObservableObject {
             return collecting ? text + ". Still looking…" : text
         }
         if location == .storage { return storageStatus }
+        if location == .duplicates { return "" }
         if isSearching { return searchTruncated ? text + ". Only the first matches are shown; type more to narrow them." : text }
         // A volume that reports no size says nothing about free space.
         if let v = volume, v.totalBytes > 0 { text += ", \(Format.bytes(v.freeBytes)) available" }
@@ -939,6 +952,7 @@ final class AppModel: ObservableObject {
         // A folder that kept something stays on screen.
         let gone = Set(results.filter { $0.error.isEmpty && $0.warning.isEmpty && only[$0.id] == nil }.map(\.id))
         found.removeAll { gone.contains($0.id) }
+        duplicates.remove(gone)
         collected.removeAll { gone.contains($0.id) }
         timelineItems.removeAll { gone.contains($0.id) }
         if folder == path { show(all.filter { !gone.contains($0.id) }) }
@@ -1114,6 +1128,7 @@ final class AppModel: ObservableObject {
         guard let conn, !loading else { return }
         if collection != nil { return await loadCollection(quietly: true) }
         if location == .storage { return loadStorage() }
+        if location == .duplicates { return }
         if isSearching { await runSearch(quietly: true) }
         if viewMode == .timeline { await loadTimeline(quietly: true) }
         let folder = path
@@ -1255,7 +1270,7 @@ final class AppModel: ObservableObject {
         storageTask?.cancel()
         if newPath == path && !all.isEmpty {
             // Already listed (possibly behind Trash or Storage): keep the scroll position and selection.
-            if location == .trash || location == .storage { location = .folder(newPath); refresh() }
+            if coversFiles { location = .folder(newPath); refresh() }
             if location == .folder(newPath) { return }
         }
         cameFrom = path.hasPrefix(newPath + "/")
