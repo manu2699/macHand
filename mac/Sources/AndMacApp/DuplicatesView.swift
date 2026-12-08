@@ -37,7 +37,7 @@ final class DuplicateScan: ObservableObject {
     }
 
     func scan(scope: String, model: AppModel) {
-        guard let context = model.previewContext, let cache = model.thumbCache else { return }
+        guard let context = model.previewContext, let cache = model.thumbCache, model.phoneCan("search.filters") else { return }
         reset()
         self.scope = scope
         running = true

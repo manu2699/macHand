@@ -4,7 +4,7 @@ import AndMacCore
 /// The sidebar's cleanup collections: files from all over the phone, shown like search results.
 extension AppModel {
     func openCollection(_ c: SmartCollection, remember: Bool = true) {
-        guard conn != nil, location != .collection(c) else { return }
+        guard conn != nil, location != .collection(c), phoneCan("search.filters") else { return }
         _ = closePreview()
         record(leavingFor: .collection(c), remember)
         search = ""

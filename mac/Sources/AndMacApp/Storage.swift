@@ -5,7 +5,7 @@ import AndMacCore
 /// directly in a folder, largest first, to step into.
 extension AppModel {
     func openStorage(remember: Bool = true) {
-        guard conn != nil, location != .storage else { return }
+        guard conn != nil, location != .storage, phoneCan("storage") else { return }
         _ = closePreview()
         record(leavingFor: .storage, remember)
         if collection != nil { leaveCollection() }

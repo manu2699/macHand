@@ -140,6 +140,15 @@ final class AppModel: ObservableObject {
     private var errorTask: Task<Void, Never>?
     /// The open smart collection's files, as the phone finds them.
     var collected: [FileEntry] = []
+    private var capabilities: Set<String> = []
+
+    /// False, saying why, when the phone's app is too old. An old one ignores what narrows a search, so
+    /// "Screenshots" would list every picture on the phone as one.
+    func phoneCan(_ capability: String) -> Bool {
+        if capabilities.contains(capability) { return true }
+        error = "Update macHand on your phone to use this."
+        return false
+    }
     var collectionTask: Task<Void, Never>?
     @Published var collecting = false
     /// The storage view: the folder being added up and the latest numbers.
@@ -451,6 +460,7 @@ final class AppModel: ObservableObject {
                 deviceName = c.hello.device.name
                 linkName = c.transport == .adb ? "USB" : "Wi-Fi"
                 volumes = c.hello.volumes
+                capabilities = Set(c.hello.capabilities)
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 favorites = await Favorite.present(root: rootPath, client: c.client)
