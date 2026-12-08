@@ -33,13 +33,16 @@ enum DevDriver {
     }
 
     private static var front: NSWindow? {
-        NSApp.modalWindow ?? window?.attachedSheet ?? window
+        NSApp.modalWindow ?? review ?? window?.attachedSheet ?? window
     }
+
+    private static var review: NSWindow?
 
     private static func run(_ line: String, _ model: AppModel) {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         guard let command = parts.first else { return }
         let argument = parts.count > 1 ? parts[1] : ""
+        review = model.review?.window
         switch command {
         case "appearance": NSApp.appearance = NSAppearance(named: argument == "dark" ? .darkAqua : argument == "light" ? .aqua
             : argument == "contrast" ? .accessibilityHighContrastAqua : .accessibilityHighContrastDarkAqua)

@@ -83,6 +83,7 @@ struct BrowserView: View {
                 Button("Get Info") { model.getInfo() }
                 Divider()
                 Button("Save to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
+                Button("Review Photos and Videos") { model.startReview() }
                 Button("New Folder") { model.newFolder() }.disabled(!model.inFolder)
                 Button("Add to Phone…") { model.chooseUpload() }.disabled(!model.inFolder)
                 Divider()

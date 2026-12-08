@@ -445,9 +445,10 @@ public actor TransferQueue {
     /// A copy, then — only once that copy is verified and in place — `trash` for the original. Anything else
     /// (failed, cancelled, a changed file) leaves the phone as it was. `copied` hears how the copy ended.
     @discardableResult
-    public func move(_ e: FileEntry, to destination: URL, copied: @Sendable (Transfer?) -> Void = { _ in },
+    public func move(_ e: FileEntry, to destination: URL, conflict: ConflictPolicy = .rename,
+                     copied: @Sendable (Transfer?) -> Void = { _ in },
                      trash: @Sendable (FileEntry) async -> Bool) async -> Bool {
-        let t = await wait(download(e, to: destination))
+        let t = await wait(download(e, to: destination, conflict: conflict))
         copied(t)
         // `done` means the SHA-256 matched the phone's; the file must also still be where it was put.
         guard let t, t.state == .done, t.size == Int64(e.size),

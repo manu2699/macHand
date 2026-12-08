@@ -121,6 +121,9 @@ final class AppModel: ObservableObject {
     private var seenUploads = Set<String>()
     private var savedCount = 0
     private var queue: TransferQueue?
+    var transferQueue: TransferQueue? { queue }
+    /// The full-screen cull, while one is open.
+    var review: ReviewController?
     private var transferTimer: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
@@ -264,6 +267,13 @@ final class AppModel: ObservableObject {
         case "menu": popUpMenu()
         case "trashview": openTrash()
         case "collection": if let c = SmartCollection(rawValue: argument) { openCollection(c) }
+        case "review": startReview()
+        case "reviewdo": if argument == "move" { review?.moveKept() } else if argument == "trash" { review?.trashRejected() }
+        case "reviewstate":
+            if let s = review?.state.session {
+                print("REVIEW at=\(s.current?.name ?? "-") kept=\(s.chosen(.keep).map(\.name).joined(separator: "|")) rejected=\(s.chosen(.reject).map(\.name).joined(separator: "|")) summing=\(review?.state.summing == true)")
+            } else { print("REVIEW closed") }
+            fflush(stdout)
         case "storage": openStorage(); if !argument.isEmpty { loadStorage(argument.hasPrefix("/") ? argument : root + "/" + argument) }
         case "list": print("LIST \(entries.map(\.name).joined(separator: "|")) STATUS \(statusText)"); fflush(stdout)
         case "emptytrash": emptyTrash()
@@ -468,6 +478,7 @@ final class AppModel: ObservableObject {
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
         collectionTask?.cancel(); collected = []; collecting = false; storageTask?.cancel()
+        review?.close()
         search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
     }
 

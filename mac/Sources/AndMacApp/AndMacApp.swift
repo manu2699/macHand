@@ -47,6 +47,8 @@ private struct Menus: Commands {
                 .disabled(!connected || !model.inFolder)
             Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
             Button("Share…") { model.share() }.disabled(!hasSelection)
+            Button("Review Photos and Videos") { model.startReview() }
+                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(!connected || covered)
             Divider()
             // One shortcut, as in Finder: ⌘⌫ deletes, and in Trash puts back.
             Button(inTrash ? "Put Back" : "Move to Trash") { commandDelete() }
