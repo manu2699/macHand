@@ -5,7 +5,7 @@ import AppKit
 /// closed, minimised, or hidden with the app does not count.
 @MainActor
 final class WindowWatch {
-    private weak var window: NSWindow?
+    private(set) weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
     var onChange: (Bool) -> Void = { _ in }
     private(set) var visible = false
@@ -34,7 +34,7 @@ final class WindowWatch {
         refresh()
     }
 
-    private func refresh() {
+    func refresh() {
         guard let window else { return set(false) }
         set(window.isVisible && !window.isMiniaturized && !NSApp.isHidden)
     }

@@ -5,6 +5,8 @@ import AndMacCore
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// One model for the whole app: the window, the menu bar and the call panel all look at it.
+    static let shared = AppModel()
     enum State { case disconnected, connecting, connected }
     enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications, clipboard, collections }
     enum ViewMode: String { case icons, list, gallery, timeline }
@@ -503,6 +505,7 @@ final class AppModel: ObservableObject {
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
+                LoginItem.offerOnce()
                 notifications.attach(c.client, capabilities: capabilities)
                 phoneClip.attach(c.client, capabilities: capabilities)
                 history = []; future = []
@@ -626,7 +629,7 @@ final class AppModel: ObservableObject {
         if mode == .active { go(target) } else { wanted = target }
     }
 
-    var openMainWindow: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+    var openMainWindow: () -> Void = { Lifecycle.openMain() }
 
     // MARK: Opened copies
 
