@@ -12,11 +12,14 @@ public enum ClientError: Error, CustomStringConvertible {
     case http(Int)
     case server(String)
     case pinMismatch
+    /// The phone answered, but disconnected this Mac for a few minutes.
+    case turnedAway
     public var description: String {
         switch self {
         case .http(let c): return "HTTP \(c)"
         case .server(let m): return "server error: \(m)"
         case .pinMismatch: return "certificate pin mismatch"
+        case .turnedAway: return "disconnected by the phone"
         }
     }
 }

@@ -342,11 +342,16 @@ final class AppModel: ObservableObject {
 
     private static func overBestLink<T>(_ work: (Transport) async throws -> T) async throws -> T {
         var last: Error = ClientError.server("no connection to try")
+        var turnedAway: Error?
         // The Wi-Fi error is the one worth reporting, so it comes last.
         for transport in transports {
-            do { return try await work(transport) } catch { last = error }
+            do { return try await work(transport) } catch {
+                // A phone that answered "no" is the story, not a link that did not answer at all.
+                if case ClientError.turnedAway = error { turnedAway = error }
+                last = error
+            }
         }
-        throw last
+        throw turnedAway ?? last
     }
 
     /// Show a code and wait for the phone that scans it; a new code when the old one runs out.

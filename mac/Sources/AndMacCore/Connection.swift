@@ -35,6 +35,7 @@ public enum Connector {
             do { found = try await Discovery.find(deviceId: d.deviceId) } catch { lastError = error }
         }
         let addresses = candidates(discovered: found, saved: d.addresses)
+        var turnedAway = false
         for (host, port) in try endpoints(addresses, transport) {
             let client = AndMacClient(host: host, port: port, fingerprint: d.fingerprint, identity: identity)
             do {
@@ -46,7 +47,16 @@ public enum Connector {
                 return Result(client: client, hello: hello, transport: transport, endpoint: "\(host):\(port)",
                               connectSeconds: Date().timeIntervalSince(t0),
                               discovered: found == PairingPayload.Address(host: host, port: port))
+            } catch ClientError.http(403) {
+                turnedAway = true
+            } catch let e as URLError where e.code == .clientCertificateRequired {
+                // How a phone that has disconnected this Mac looks from here: it answers, then asks for a certificate again.
+                turnedAway = true
             } catch { lastError = readable(error, refused: "the phone does not recognise this Mac: pair again") }
+        }
+        // The phone answered, so a later address that did not is not the story.
+        if turnedAway {
+            throw ClientError.turnedAway
         }
         throw lastError
     }

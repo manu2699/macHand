@@ -37,6 +37,9 @@ struct Favorite: Identifiable, Hashable {
 /// Errors in words a person can act on.
 enum Plain {
     static func message(_ error: Error) -> String {
+        if case ClientError.turnedAway = error {
+            return "The phone disconnected this Mac. Wait a few minutes, or switch macHand off and on again on the phone."
+        }
         if error is URLError {
             return "Can’t reach your phone. Check that it is on the same Wi-Fi and macHand is turned on."
         }
