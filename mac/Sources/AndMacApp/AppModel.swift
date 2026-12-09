@@ -537,7 +537,23 @@ final class AppModel: ObservableObject {
 
     // MARK: Idle and Active (008)
 
-    private var wantsActive: Bool { windowVisible || review != nil || transfersBusy }
+    /// The driver's say-so, for tests without a window to open and close.
+    private var devMode: PowerMode?
+
+    private var wantsActive: Bool {
+        if let devMode { return devMode == .active }
+        return windowVisible || review != nil || transfersBusy
+    }
+
+    func drivePower(_ what: String) {
+        switch what {
+        case "active": devMode = .active; evaluateMode()
+        case "idle":
+            devMode = .idle
+            if governor.mode == .active { governor.reset(); modeTask?.cancel(); deactivate() }
+        default: devMode = nil; evaluateMode()
+        }
+    }
 
     private var transfersBusy: Bool {
         transfers.contains { $0.state == .queued || $0.state == .running || $0.state == .verifying }

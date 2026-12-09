@@ -123,6 +123,33 @@
   (permission `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). On Samsung the card also says to set the app to
   "Unrestricted" in Battery settings. This is the owner's step; the app cannot do it.
 
+## Mac implementation notes
+
+Where building it showed something the text above did not say:
+
+- **Mode inputs.** Window visible = the main window is on screen (not closed, minimised, or hidden with the app);
+  Settings does not count. Transfers count while any is queued, running or verifying. Review counts while it is open.
+  `ModeGovernor` (AndMacCore) holds the 30 s grace; `AppModel.evaluateMode()` is called from each input.
+- **Old phones.** Without the `background` capability the stream is asked as before (no `mode`, read timeout 25 s,
+  `watch=` always present); the rest of Idle still applies (no explorer caches, no edit loop, slow pasteboard poll).
+- **Opened copies.** `lookForEdits` runs while Active and, in Idle, for an hour after a file was handed to another app.
+  An edit found in Idle waits for the window: there is no panel for it outside the window.
+- **Bonjour browse only while the phone is missing.** 008 says long-lived; running it while connected finds nothing,
+  so `PhoneWatch` starts when the connection is lost (or never made) and stops when it is up. `LinkWatch`
+  (`NWPathMonitor`) and the sleep/wake observers are always on and cost nothing between events.
+- **Login launch.** The `Window` scene is created by SwiftUI before the app delegate sees the launch event, so for the
+  first 4 s of a login launch any main window that appears is ordered out again (a brief flash is possible). Menu
+  "Open macHand" uses `openWindow`, captured by the always-present menu-bar label.
+- **"Open at login" is registered once** (`login.decided`) the first time a phone connects, from the bundled app only.
+  `ANDMAC_DRIVE` or `ANDMAC_NO_LOGIN_ITEM` skip it, so development runs never register anything.
+- **Calls.** `CallLog` is never saved. A call already ringing when the Mac connects is shown. Answer / Decline wait for
+  the phone's news (the buttons disable meanwhile); a refusal (`ItemResult.error`) shows in the panel.
+- **Dev driver.** `power active|idle|auto` forces the mode; `call ring [name]|answer|end` makes up a call (the buttons
+  then act on the log, no phone needed); `snap call|status|main <png> [light|dark]` writes a window's own drawing
+  (the screen cannot be captured by the session that builds this; the menu-bar menu cannot be drawn this way, so
+  `menubar-open` + `menubar-dump` list its entries as text); `login item`: `--login-item` or `ANDMAC_LOGIN_ITEM=1`
+  starts as a login launch.
+
 ## Budgets (how "minimal" is checked)
 
 | | Budget | How |
@@ -138,4 +165,7 @@
 - Silencing the ringer needs the default-dialer role; not done.
 - OEM battery managers (Samsung) can still stop the service if the owner does not lift battery optimization.
 - The login item needs the bundled app (`mac/build-app.sh`); a bare `swift run` does not register.
+- The menu's "On a call · 2:13" is read when the menu opens; a menu cannot tick.
+- Banners need a code-signed build (006); an ad-hoc build falls back to `osascript` banners without buttons. The call
+  panel does not depend on that.
 - On a ringing call, Wi-Fi power save on the phone can delay the Mac's panel by a few hundred milliseconds.
