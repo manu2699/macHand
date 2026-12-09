@@ -390,6 +390,15 @@ class AndMacServer(
                 withContext(Dispatchers.IO) { notifications.requestAccess() }
                 call.respond(HttpStatusCode.OK)
             }
+            post("/calls/action") {
+                val req = app.andmac.proto.CallActionRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val result = if (req.action == app.andmac.proto.CallAction.CALL_ACTION_UNKNOWN) {
+                    ItemResult(id = req.key, error = "no action named")
+                } else {
+                    withContext(Dispatchers.IO) { notifications.callAction(req) }
+                }
+                call.respondBytes(ItemResult.ADAPTER.encode(result), PROTO)
+            }
             post("/clipboard/state") {
                 call.respondBytes(app.andmac.proto.ClipboardState.ADAPTER.encode(clipboard.state()), PROTO)
             }
@@ -629,7 +638,8 @@ class AndMacServer(
             while (true) {
                 if (ended()) return
                 val waitMs = if (active) 1_000L else maxOf(1L, config.idleHeartbeatMs - (System.nanoTime() - sent) / 1_000_000)
-                if (withTimeoutOrNull(waitMs) { woken.receive() } != null) delay(EVENT_DEBOUNCE_MS)
+                // A ringing phone is not made to wait for the debounce that batches notification bursts.
+                if (withTimeoutOrNull(waitMs) { woken.receive() } != null && news.none { it.calls.isNotEmpty() }) delay(EVENT_DEBOUNCE_MS)
                 if (ended()) return
                 var event = Event(
                     changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),

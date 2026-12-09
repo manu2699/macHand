@@ -1,5 +1,6 @@
 package app.machand.server
 
+import app.andmac.proto.CallActionRequest
 import app.andmac.proto.Event
 import app.andmac.proto.ItemResult
 import app.andmac.proto.NotificationActionRequest
@@ -22,6 +23,9 @@ interface NotificationBridge {
 
     /** Asks the owner, on the phone, to turn Notification Access back on. */
     fun requestAccess()
+
+    /** Answers, declines or hangs up a call on the phone (008). `error` non-empty = nothing happened. */
+    fun callAction(request: CallActionRequest): ItemResult = ItemResult(id = request.key, error = "calls are not available")
 }
 
 object NoNotifications : NotificationBridge {
@@ -38,6 +42,8 @@ fun Event.mergedWith(other: Event): Event = copy(
     notifications_posted = notifications_posted + other.notifications_posted,
     notifications_removed = notifications_removed + other.notifications_removed,
     clipboard = clipboard + other.clipboard,
+    calls = calls + other.calls,
+    battery_percent = if (other.battery_percent != 0) other.battery_percent else battery_percent,
     notification_access = if (other.notification_access != app.andmac.proto.NotificationAccess.NOTIFICATION_ACCESS_UNKNOWN)
         other.notification_access else notification_access,
 )

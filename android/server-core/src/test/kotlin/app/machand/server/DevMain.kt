@@ -16,10 +16,14 @@ fun main(args: Array<String>) {
     val trash = Trash(roots)
     val source = FsFileSource(roots, trashed = trash::hides)
     val cache = ThumbDiskCache(File(tmp, "andmac-dev-thumbs"))
-    val server = AndMacServer(
+    val battery = java.util.concurrent.atomic.AtomicInteger(82)
+    lateinit var server: AndMacServer
+    val bridge = DevBridge(battery) { server.power.value }
+    server = AndMacServer(
         ServerConfig(identity, port, pairing), source, lazyOf(ThumbService(source, JvmThumbGenerator(), cache)),
         object : DeviceProvider {
-            override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm", battery_percent = 82)
+            override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm", battery_percent = battery.get())
+            override fun batteryPercent() = battery.get()
             override fun volumes() = roots.map {
                 Volume(
                     id = if (it == root) "external_primary" else "sdcard", label = if (it == root) "Internal storage" else "SD card",
@@ -29,9 +33,22 @@ fun main(args: Array<String>) {
         },
         trash,
         details = JvmInfoProvider(),
+        notifications = bridge,
     )
     server.start()
     val code = pairing.startPairing(ttlMs = 600_000)
     println("READY andmac://pair?v=2&id=dev&fp=${identity.fingerprintHex}&code=$code&addr=127.0.0.1:${server.boundPort}&name=dev")
+    println("COMMANDS on stdin or appended to ${File(tmp, "andmac-dev-commands")}: call ring [name] | call ongoing | call end | battery N | notify title | text | power")
+    val commands = File(tmp, "andmac-dev-commands").apply { writeText("") }
+    Thread {
+        var seen = 0
+        while (true) {
+            Thread.sleep(300)
+            val lines = commands.readLines()
+            lines.drop(seen).forEach { runCatching { bridge.handle(it) } }
+            seen = lines.size
+        }
+    }.apply { isDaemon = true }.start()
+    generateSequence(::readLine).forEach { runCatching { bridge.handle(it) } }
     Thread.currentThread().join()
 }

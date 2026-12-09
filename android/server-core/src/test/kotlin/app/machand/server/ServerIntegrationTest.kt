@@ -81,6 +81,11 @@ class ServerIntegrationTest {
         override fun apps() = app.andmac.proto.NotificationAppList()
         override fun setPrefs(request: app.andmac.proto.NotificationPrefsRequest) = app.andmac.proto.NotificationAppList()
         override fun requestAccess() {}
+        val calls = java.util.concurrent.CopyOnWriteArrayList<app.andmac.proto.CallActionRequest>()
+        override fun callAction(request: app.andmac.proto.CallActionRequest): ItemResult {
+            calls += request
+            return if (request.key == "gone") ItemResult(id = request.key, error = "That call is over") else ItemResult(id = request.key)
+        }
     }
     private val bridge = FakeBridge()
     /** Stands in for the phone's clipboard (007). */
@@ -1168,5 +1173,36 @@ class ServerIntegrationTest {
             try { while (true) s.next() } catch (e: java.io.IOException) { }
             assertTrue(System.currentTimeMillis() - t0 < 5_000)
         }
+    }
+
+    @Test
+    fun callsComeOnAnIdleStreamAtOnceAndActionsGoBack() {
+        val ring = app.andmac.proto.PhoneCall(
+            key = "c1", state = app.andmac.proto.CallState.CALL_STATE_RINGING, caller = "Ann Lee", package_name = "com.google.android.dialer",
+            can_answer = true, can_decline = true,
+        )
+        events("?mode=idle").use { s ->
+            s.next()
+            val t0 = System.nanoTime()
+            bridge.listeners.forEach { it(Event(calls = listOf(ring))) }
+            var event = s.next()
+            while (event.calls.isEmpty()) event = s.next()
+            assertEquals("Ann Lee", event.calls.single().caller)
+            assertTrue((System.nanoTime() - t0) / 1_000_000 < 150, "a call is not held back by the debounce")
+            bridge.listeners.forEach { it(Event(calls = listOf(ring.copy(state = app.andmac.proto.CallState.CALL_STATE_ENDED)))) }
+            while (event.calls.single().state != app.andmac.proto.CallState.CALL_STATE_ENDED) event = s.next()
+        }
+        fun act(key: String, action: app.andmac.proto.CallAction) = ItemResult.ADAPTER.decode(client.send(
+            req("/calls/action").POST(HttpRequest.BodyPublishers.ofByteArray(
+                app.andmac.proto.CallActionRequest.ADAPTER.encode(app.andmac.proto.CallActionRequest(key = key, action = action)),
+            )).build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        ).body())
+        assertEquals("", act("c1", app.andmac.proto.CallAction.CALL_ACTION_ANSWER).error)
+        assertEquals(app.andmac.proto.CallAction.CALL_ACTION_ANSWER, bridge.calls.single().action)
+        assertEquals("That call is over", act("gone", app.andmac.proto.CallAction.CALL_ACTION_DECLINE).error)
+        // A request that names no action does nothing.
+        assertNotEquals("", act("c1", app.andmac.proto.CallAction.CALL_ACTION_UNKNOWN).error)
+        assertEquals(2, bridge.calls.size)
     }
 }
