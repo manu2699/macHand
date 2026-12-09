@@ -154,7 +154,7 @@ Where building it showed something the text above did not say:
 
 | | Budget | How |
 |---|---|---|
-| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; RSS ≤ 60 MB; idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid) |
+| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; memory ≤ 60 MB (top's MEM, the physical footprint, not `ps` RSS); idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid; IDLEW is a running total, the script takes its rate). Measured 2026-12-09, release bundle, connected to a phone, window closed, 10 min: CPU 0.10 %, MEM 44.4 MB, 0.73 wakeups/s. After one trip through Active (3,987-item folder) the footprint stays about 63 MB: freed memory is not all returned to the system |
 | Mac, Idle, network | only heartbeats and real events | the phone's server log of requests |
 | Phone, Idle, screen off, 1 h | no wake lock and no Wi-Fi lock held by the app; app CPU < 5 s/h; ≤ 40 heartbeats/h | `adb shell dumpsys power`, `dumpsys wifi`, `dumpsys batterystats app.machand.companion` |
 
