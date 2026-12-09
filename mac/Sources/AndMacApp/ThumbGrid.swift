@@ -56,9 +56,9 @@ struct ThumbGrid: NSViewRepresentable {
     static func iconLayout() -> NSCollectionViewFlowLayout {
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = Metric.gridCell
-        layout.minimumInteritemSpacing = Space.m
-        layout.minimumLineSpacing = Space.m
-        layout.sectionInset = NSEdgeInsets(top: Space.l, left: Space.l, bottom: Space.l, right: Space.l)
+        layout.minimumInteritemSpacing = Space.s
+        layout.minimumLineSpacing = 0
+        layout.sectionInset = NSEdgeInsets(top: Space.m, left: Space.l, bottom: Space.l, right: Space.l)
         return layout
     }
 
@@ -294,6 +294,11 @@ struct ThumbGrid: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { heading(row: row) != nil }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let view = FileTable.PlateRow()
+            view.odd = row % 2 == 1
+            return view
+        }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { item(row: row) != nil }
 
         private var isCovered = false

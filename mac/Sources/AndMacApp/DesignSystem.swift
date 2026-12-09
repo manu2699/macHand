@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 
 // The whole look of the app is decided here: spacing, corner radius, type, and the few control styles.
-// Colours are never literals — only the system's semantic colours and the user's accent colour, so light,
-// dark, Increase Contrast and the accent setting all work by themselves.
+// Colours come from `Theme` (the design artifact's palette, light and dark); nothing else names a colour.
 
 // MARK: - Tokens
 
@@ -22,7 +21,7 @@ enum Radius {
     /// Name pills, thumbnails.
     static let small: CGFloat = 4
     /// Selection plates.
-    static let medium: CGFloat = 8
+    static let medium: CGFloat = 6
     /// Floating panels, the pairing code.
     static let large: CGFloat = 12
 }
@@ -37,7 +36,7 @@ enum Metric {
     static let listRowHeight: CGFloat = 24
     static let listIcon: CGFloat = 16
     static let gridCell = NSSize(width: 120, height: 152)
-    static let gridIcon: CGFloat = 104
+    static let gridIcon: CGFloat = 96
     static let filmCell = NSSize(width: 72, height: 72)
     /// Pictures only, packed closely.
     static let timelineCell = NSSize(width: 104, height: 104)
@@ -60,14 +59,16 @@ enum Metric {
 
 }
 
-/// AppKit side of the type scale; SwiftUI uses the matching text styles directly.
+/// AppKit side of the type scale (`Theme.NSFonts`).
 enum Fonts {
     /// 13 pt: names, list cells.
-    static var body: NSFont { .preferredFont(forTextStyle: .body) }
-    static var title: NSFont { .preferredFont(forTextStyle: .headline) }
-    /// 11 pt: grid names are 12, metadata 11.
-    static var label: NSFont { .systemFont(ofSize: NSFont.systemFontSize(for: .small) + 1) }
-    static var caption: NSFont { .preferredFont(forTextStyle: .subheadline) }
+    static var body: NSFont { Theme.NSFonts.body }
+    /// 14 pt semibold: headings of panels.
+    static var title: NSFont { .systemFont(ofSize: 14, weight: .semibold) }
+    /// 12 pt: grid names, gallery text.
+    static var label: NSFont { Theme.NSFonts.caption }
+    /// 11 pt: metadata.
+    static var caption: NSFont { Theme.NSFonts.meta }
 }
 
 /// Subtle motion only, and none for people who asked for none.
@@ -83,7 +84,7 @@ enum Contrast {
 /// Colours that carry meaning. Everything else is the accent or a semantic label colour.
 enum Tint {
     /// A failure, or a button that destroys.
-    static var error: Color { Color(nsColor: .systemRed) }
+    static var error: Color { Theme.error }
 }
 
 // MARK: - Controls
@@ -96,13 +97,13 @@ enum Tint {
 //   toolbar      plain `Button` with a `Label` inside `.toolbar`; the system draws it
 
 extension View {
-    func primaryButton() -> some View { buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction) }
-    func secondaryButton() -> some View { buttonStyle(.bordered).controlSize(.large) }
-    /// Secondary at the system's own size, beside the controls of a form.
-    func formButton() -> some View { buttonStyle(.bordered) }
+    func primaryButton() -> some View { buttonStyle(BorderedChrome(prominent: true)).keyboardShortcut(.defaultAction) }
+    func secondaryButton() -> some View { buttonStyle(BorderedChrome()) }
+    /// Secondary beside the controls of a form.
+    func formButton() -> some View { buttonStyle(BorderedChrome()) }
     /// Compact secondary, for bars and popovers.
-    func smallButton() -> some View { buttonStyle(.bordered).controlSize(.small) }
-    func destructiveButton() -> some View { buttonStyle(.bordered).controlSize(.large).foregroundStyle(Tint.error) }
+    func smallButton() -> some View { buttonStyle(BorderedChrome()) }
+    func destructiveButton() -> some View { buttonStyle(BorderedChrome(destructive: true)) }
     func inlineButton() -> some View { buttonStyle(.borderless) }
 }
 

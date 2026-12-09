@@ -32,8 +32,13 @@ struct SourceList: NSViewRepresentable {
         list.addTableColumn(column)
         list.outlineTableColumn = column
         list.headerView = nil
-        list.style = .sourceList
-        list.rowSizeStyle = .default           // = the user's sidebar icon size
+        // The design draws its own rows: 28 pt, accent symbols, a soft accent plate for the selection.
+        list.style = .plain
+        list.rowSizeStyle = .custom
+        list.rowHeight = Theme.Size.sidebarRow
+        list.intercellSpacing = .zero
+        list.backgroundColor = .clear
+        list.selectionHighlightStyle = .none
         list.floatsGroupRows = false
         list.indentationPerLevel = 0
         list.allowsEmptySelection = true
@@ -125,12 +130,23 @@ struct SourceList: NSViewRepresentable {
         func outlineView(_ view: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
 
         func outlineView(_ view: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-            (item as? Node)?.row == nil ? view.rowHeight : Metric.sidebar(view.effectiveRowSizeStyle).row
+            (item as? Node)?.row == nil ? 31 : Theme.Size.sidebarRow
         }
 
-        func outlineView(_ view: NSOutlineView, tintConfigurationForItem item: Any) -> NSTintConfiguration? {
-            // "preferred" leaves the symbols monochrome here; Finder's are accent-coloured.
-            NSTintConfiguration(fixedColor: view.window?.isMainWindow == false ? .secondaryLabelColor : .controlAccentColor)
+        func outlineView(_ view: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+            (item as? Node)?.row == nil ? nil : PlateRow()
+        }
+
+        /// The selected row: the accent at 14 % (28 % in dark), radius 6, the full width of the list.
+        private final class PlateRow: NSTableRowView {
+            override var isEmphasized: Bool { get { true } set {} }
+            override func drawSelection(in dirtyRect: NSRect) {
+                guard isSelected else { return }
+                var plate: NSColor?
+                effectiveAppearance.performAsCurrentDrawingAppearance { plate = Theme.NS.accentTint.usingColorSpace(.sRGB) }
+                (plate ?? Theme.NS.accentTint).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
+            }
         }
 
         func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
@@ -140,8 +156,8 @@ struct SourceList: NSViewRepresentable {
             (cell.textField ?? cell.subviews.first as? NSTextField)?.stringValue = node.title
             if let row = node.row {
                 cell.imageView?.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
-                cell.imageView?.symbolConfiguration = .init(pointSize: Metric.sidebar(view.effectiveRowSizeStyle).symbol,
-                                                            weight: .regular).applying(.preferringMonochrome())
+                cell.imageView?.symbolConfiguration = .init(pointSize: 14, weight: .regular)
+                cell.imageView?.contentTintColor = Theme.NS.accent
                 cell.toolTip = row.help.isEmpty ? nil : row.help
             }
             return cell
@@ -152,23 +168,33 @@ struct SourceList: NSViewRepresentable {
             cell.identifier = id
             let text = NSTextField(labelWithString: "")
             text.lineBreakMode = .byTruncatingMiddle
+            text.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(text)
             if image {
-                // With the two outlets set and no constraints, AppKit lays them out for the row size.
+                text.font = Theme.NSFonts.body
+                text.textColor = Theme.NS.text
                 cell.textField = text
                 let view = NSImageView()
                 view.imageScaling = .scaleNone
+                view.translatesAutoresizingMaskIntoConstraints = false
                 cell.addSubview(view)
                 cell.imageView = view
-            } else {
-                // A heading. Not the `textField` outlet: the system would draw it fainter than Finder's.
-                text.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .semibold)
-                text.textColor = .secondaryLabelColor
-                text.translatesAutoresizingMaskIntoConstraints = false
                 NSLayoutConstraint.activate([
-                    text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Space.xxs),
-                    text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
+                    view.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                    view.widthAnchor.constraint(equalToConstant: 18),
+                    view.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    text.leadingAnchor.constraint(equalTo: view.trailingAnchor, constant: 8),
+                    text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -8),
                     text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                ])
+            } else {
+                // A heading: 11 pt semibold, sentence case, near the bottom of its row.
+                text.font = Theme.NSFonts.section
+                text.textColor = Theme.NS.textTertiary
+                NSLayoutConstraint.activate([
+                    text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                    text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
+                    text.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
                 ])
             }
             return cell

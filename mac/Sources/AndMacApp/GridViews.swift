@@ -106,7 +106,7 @@ final class DropRing: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: Space.xxs, dy: Space.xxs), xRadius: Radius.medium, yRadius: Radius.medium)
         path.lineWidth = 3
-        NSColor.controlAccentColor.setStroke()
+        Theme.NS.accent.setStroke()
         path.stroke()
     }
 }
@@ -117,6 +117,7 @@ final class ThumbItem: NSCollectionViewItem {
     static let reuseId = NSUserInterfaceItemIdentifier("thumb")
     private(set) var entryId = ""
     private var cell: CellView { view as! CellView }
+    private var compactGlyph: Bool { view.bounds.height < Metric.gridCell.height }
 
     override func loadView() { view = CellView(frame: NSRect(origin: .zero, size: Metric.gridCell)) }
 
@@ -124,7 +125,8 @@ final class ThumbItem: NSCollectionViewItem {
         entryId = e.id
         cell.name = e.name
         cell.toolTip = e.name
-        cell.fallback = FileIcon.image(for: e)
+        cell.fallback = FileIcon.glyph(for: e, pointSize: compactGlyph ? 20 : 32)
+        cell.tintsIcon = e.kind != .directory
         cell.hasThumb = !e.thumbVersion.isEmpty
         cell.aspect = ThumbImage.aspect(of: e)
         cell.isVideo = e.kind == .video
@@ -162,6 +164,7 @@ final class ThumbItem: NSCollectionViewItem {
         var fallback: NSImage?
         var aspect: CGFloat = 1
         var hasThumb = false
+        var tintsIcon = false
         /// Small cells have no name, so a video says what it is.
         var isVideo = false { didSet { needsLayout = true } }
         private let play = NSImageView()
@@ -177,7 +180,7 @@ final class ThumbItem: NSCollectionViewItem {
         override init(frame: NSRect) {
             super.init(frame: frame)
             picture.wantsLayer = true
-            picture.layer?.contentsGravity = .resizeAspect
+            picture.layer?.contentsGravity = .resizeAspectFill
             icon.imageScaling = .scaleProportionallyUpOrDown
             label.font = Fonts.label
             label.alignment = .center
@@ -186,7 +189,7 @@ final class ThumbItem: NSCollectionViewItem {
             label.cell?.truncatesLastVisibleLine = true
             badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "On this Mac")?
                 .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
-                    .applying(.init(paletteColors: [.alternateSelectedControlTextColor, .controlAccentColor])))
+                    .applying(.init(paletteColors: [.white, Theme.NS.success])))
             badge.toolTip = "A copy of this file is on this Mac"
             badge.isHidden = true
             play.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Video")?
@@ -200,7 +203,7 @@ final class ThumbItem: NSCollectionViewItem {
 
         private var box: NSRect {
             if compact { return bounds.insetBy(dx: Space.xxs, dy: Space.xxs) }
-            return NSRect(x: (bounds.width - Metric.gridIcon) / 2, y: Space.xs, width: Metric.gridIcon, height: Metric.gridIcon)
+            return NSRect(x: (bounds.width - Metric.gridIcon) / 2, y: 6, width: Metric.gridIcon, height: Metric.gridIcon)
         }
 
         func set(image: IOSurface?, failed: Bool) {
@@ -209,24 +212,27 @@ final class ThumbItem: NSCollectionViewItem {
             let showIcon = image == nil && (!hasThumb || failed)
             icon.isHidden = !showIcon
             icon.image = showIcon ? fallback : nil
+            icon.contentTintColor = tintsIcon ? Theme.NS.iconGrey : nil
             needsDisplay = true
         }
 
         func restyle() {
-            label.textColor = selected && emphasized ? .alternateSelectedControlTextColor : .labelColor
+            label.textColor = selected && !compact ? .white : Theme.NS.text
             needsDisplay = true
         }
 
         override func layout() {
             super.layout()
-            let inner = box.insetBy(dx: Space.xs, dy: Space.xs)
+            let inner = box
             picture.frame = inner
-            icon.frame = compact ? inner.insetBy(dx: Space.xs, dy: Space.xs) : box.insetBy(dx: Space.l, dy: Space.l)
-            badge.frame = NSRect(x: box.maxX - 18, y: box.maxY - 18, width: 16, height: 16)
-            play.frame = NSRect(x: box.minX + Space.xs, y: box.maxY - 18 - Space.xxs, width: 16, height: 16)
+            picture.layer?.cornerRadius = Theme.Radius.control
+            picture.layer?.masksToBounds = true
+            icon.frame = compact ? inner.insetBy(dx: Space.xs, dy: Space.xs) : box.insetBy(dx: 28, dy: 28)
+            badge.frame = NSRect(x: box.maxX - 20, y: box.maxY - 20, width: 16, height: 16)
+            play.frame = NSRect(x: box.minX + 4, y: box.maxY - 20, width: 16, height: 16)
             play.isHidden = !(compact && isVideo)
             label.isHidden = compact
-            label.frame = NSRect(x: 0, y: box.maxY + Space.xs, width: bounds.width, height: 32)
+            label.frame = NSRect(x: 0, y: box.maxY + 6, width: bounds.width, height: 32)
             if !compact, fittedFor != label.frame.width {
                 fittedFor = label.frame.width
                 label.stringValue = Self.fit(name, width: label.frame.width - Space.xs)
@@ -259,31 +265,31 @@ final class ThumbItem: NSCollectionViewItem {
 
         override func draw(_ dirtyRect: NSRect) {
             if selected {
-                let plate = NSBezierPath(roundedRect: box, xRadius: Radius.medium, yRadius: Radius.medium)
-                NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
-                plate.fill()
-                if compact || Contrast.increased {
-                    (emphasized ? NSColor.controlAccentColor : .secondaryLabelColor).setStroke()
-                    plate.lineWidth = 2
-                    plate.stroke()
-                }
+                // 3 pt accent outline outside the picture, name in an accent pill.
+                let tone = emphasized ? Theme.NS.accent : Theme.NS.badge
+                let ring = NSBezierPath(roundedRect: box.insetBy(dx: -1.5, dy: -1.5), xRadius: Theme.Radius.control + 1.5, yRadius: Theme.Radius.control + 1.5)
+                ring.lineWidth = 3
+                tone.setStroke()
+                ring.stroke()
                 if !compact {
                     let text = label.attributedStringValue.boundingRect(
                         with: NSSize(width: label.frame.width - Space.xs, height: 32), options: [.usesLineFragmentOrigin])
                     let width = min(label.frame.width, ceil(text.width) + 12)
                     let pill = NSRect(x: bounds.midX - width / 2, y: label.frame.minY - 1,
                                       width: width, height: text.height > 20 ? 32 : 17)
-                    (emphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor).setFill()
-                    NSBezierPath(roundedRect: pill, xRadius: Radius.small, yRadius: Radius.small).fill()
+                    tone.setFill()
+                    NSBezierPath(roundedRect: pill, xRadius: Theme.Radius.pill, yRadius: Theme.Radius.pill).fill()
                 }
             }
-            guard !hasImage, icon.isHidden else { return }
-            var r = box.insetBy(dx: Space.xs, dy: Space.xs)
-            let side = r.width
-            if aspect > 1 { r.size.height = side / aspect; r.origin.y += (side - r.height) / 2 }
-            else { r.size.width = side * aspect; r.origin.x += (side - r.width) / 2 }
-            (Contrast.increased ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setFill()
-            NSBezierPath(roundedRect: r, xRadius: Radius.small, yRadius: Radius.small).fill()
+            guard !hasImage else { return }
+            var r = box
+            if icon.isHidden {
+                let side = r.width
+                if aspect > 1 { r.size.height = side / aspect; r.origin.y += (side - r.height) / 2 }
+                else { r.size.width = side * aspect; r.origin.x += (side - r.width) / 2 }
+            }
+            Theme.NS.thumbs[abs(name.hashValue) % Theme.NS.thumbs.count].setFill()
+            NSBezierPath(roundedRect: r, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
         }
     }
 }
@@ -304,9 +310,9 @@ final class GroupHeader: NSView, NSCollectionViewElement {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func show(_ title: String, count: Int) {
-        let text = NSMutableAttributedString(string: title, attributes: [.font: Fonts.title, .foregroundColor: NSColor.labelColor])
+        let text = NSMutableAttributedString(string: title, attributes: [.font: Fonts.title, .foregroundColor: Theme.NS.text])
         text.append(NSAttributedString(string: "  \(count.formatted())",
-                                       attributes: [.font: Fonts.caption, .foregroundColor: NSColor.secondaryLabelColor]))
+                                       attributes: [.font: Fonts.caption, .foregroundColor: Theme.NS.textSecondary]))
         label.attributedStringValue = text
         setAccessibilityLabel("\(title), \(Format.count(count, "item"))")
     }
@@ -317,7 +323,7 @@ final class GroupHeader: NSView, NSCollectionViewElement {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
+        Theme.NS.windowGlass.setFill()
         bounds.fill()
     }
 }

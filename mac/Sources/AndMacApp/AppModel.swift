@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     private var copiesTask: Task<Void, Never>?
     @Published var trashSelection = Set<String>()
     @Published private(set) var stayDisconnected = false
+    /// Bumped to put the cursor in the toolbar's search field.
+    @Published var searchFocusTick = 0
     @Published var search = "" { didSet { if search != oldValue { searchChanged() } } }
     @Published var searchScope = SearchScope(rawValue: UserDefaults.standard.string(forKey: "searchScope") ?? "") ?? .phone {
         didSet {
@@ -253,11 +255,7 @@ final class AppModel: ObservableObject {
         stayDisconnected = true
     }
 
-    func focusSearch() {
-        let item = NSApp.keyWindow?.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first
-            ?? NSApp.windows.lazy.compactMap({ $0.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first }).first
-        item?.beginSearchInteraction()
-    }
+    func focusSearch() { searchFocusTick += 1 }
 
     /// ⌘I: the selection, or the folder on screen.
     func getInfo() {

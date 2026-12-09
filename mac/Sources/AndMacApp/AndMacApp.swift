@@ -20,6 +20,7 @@ struct AndMacApp: App {
             RootView().environmentObject(model).environmentObject(model.notifications).frame(minWidth: 860, minHeight: 520)
                 .onAppear { DevDriver.start(model) }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 720)
         .commands { Menus(model: model) }
         Settings { SettingsView(model: model) }

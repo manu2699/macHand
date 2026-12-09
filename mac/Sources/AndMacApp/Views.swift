@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import AndMacCore
 
 struct RootView: View {
@@ -11,23 +12,46 @@ struct RootView: View {
             }
         }
         .navigationTitle(model.title)
+        .tint(Theme.accent)
+        .background(WindowChrome())
     }
 }
 
-/// A Finder window onto the phone.
+/// The window the design draws: no title bar (the traffic lights float over the sidebar), content under it,
+/// and the glass behind showing through.
+struct WindowChrome: NSViewRepresentable {
+    private final class Anchor: NSView {
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); WindowChrome.apply(window) }
+    }
+    func makeNSView(context: Context) -> NSView { Anchor() }
+    func updateNSView(_ view: NSView, context: Context) { WindowChrome.apply(view.window) }
+
+    static func apply(_ window: NSWindow?) {
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = true
+        window.toolbar = nil
+        window.isOpaque = false
+        window.backgroundColor = .clear
+    }
+}
+
+/// A Finder window onto the phone, drawn as in the design: sidebar with the phone's card, then toolbar, files,
+/// path bar and status bar.
 struct BrowserView: View {
     @EnvironmentObject var model: AppModel
 
     private var inTrash: Bool { model.coversFiles }
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 168, ideal: 200, max: 280)
-        } detail: {
+        HStack(spacing: 0) {
+            Sidebar().frame(width: Theme.Size.sidebarWidth)
             VStack(spacing: 0) {
+                ToolbarBar()
                 if model.isSearching && model.inFolder {
                     SearchBar()
-                    Divider()
                 }
                 ZStack {
                     // Stays alive behind Trash and Storage, so coming back is instant.
@@ -39,65 +63,101 @@ struct BrowserView: View {
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
-                // Finder's order: path bar, then status bar.
-                Divider()
                 PathBar()
-                Divider()
                 StatusBar()
             }
-            .navigationTitle(model.title)
-            .toolbar { toolbar }
-            .searchable(text: $model.search, placement: .toolbar, prompt: "Search")
+            .background(Glass(tint: Theme.windowGlass))
         }
+        .ignoresSafeArea()
+    }
+}
+
+/// The 52 pt toolbar: back and forward, where you are, then the view, sort, filter, share, delete and search.
+struct ToolbarBar: View {
+    @EnvironmentObject var model: AppModel
+    @FocusState private var searchFocused: Bool
+
+    private var inTrash: Bool { model.coversFiles }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 2) {
+                Button { model.back() } label: { Image(systemName: "chevron.left") }
+                    .disabled(!model.canGoBack).help("Back (⌘[)").accessibilityLabel("Back")
+                Button { model.forward() } label: { Image(systemName: "chevron.right") }
+                    .disabled(!model.canGoForward).help("Forward (⌘])").accessibilityLabel("Forward")
+            }.buttonStyle(GlyphChrome())
+            Text(model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                .layoutPriority(0)
+            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                Segmented(items: [
+                    .init(value: .icons, symbol: "square.grid.2x2", help: "Icons (⌘1)"),
+                    .init(value: .list, symbol: "list.bullet", help: "List (⌘2)"),
+                    .init(value: .timeline, symbol: "calendar", help: "Timeline (⌘3)"),
+                    .init(value: .gallery, symbol: "squares.below.rectangle", help: "Gallery (⌘4)"),
+                ], selection: $model.viewMode).disabled(inTrash)
+
+                Menu { SortMenu(model: model); Picker("Group By", selection: $model.groupBy) {
+                    ForEach(AppModel.GroupBy.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu).disabled(model.viewMode == .gallery) } label: {
+                    barLabel("Sort", "chevron.down")
+                }.barMenu().disabled(inTrash)
+
+                Menu { FilterMenu(model: model) } label: {
+                    barLabel("Filter", "line.3.horizontal.decrease", tinted: model.filter != .all)
+                }.barMenu().disabled(inTrash)
+
+                Button { model.share() } label: { Image(systemName: "square.and.arrow.up") }
+                    .buttonStyle(IconChrome()).disabled(model.selectionCount == 0 || inTrash).help("Share")
+                Button { model.moveToTrash(model.selection()) } label: { Image(systemName: "trash") }
+                    .buttonStyle(IconChrome()).disabled(model.selectionCount == 0 || inTrash)
+                    .help("Delete (⌫). Goes to the phone’s Trash, where you can get it back for 30 days. ⇧⌫ deletes permanently.")
+                if !model.transfers.isEmpty { TransfersButton() }
+                SearchField(focused: $searchFocused)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: Theme.Size.toolbarHeight)
+        .background(Theme.barGlass)
+        .edge(.bottom)
+        .onChange(of: model.searchFocusTick) { _ in searchFocused = true }
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }
-                .disabled(!model.canGoBack).help("Back (⌘[)")
-            Button { model.forward() } label: { Label("Forward", systemImage: "chevron.right") }
-                .disabled(!model.canGoForward).help("Forward (⌘])")
+    private func barLabel(_ title: String, _ symbol: String, tinted: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(tinted ? Theme.accent : Theme.textSecondary)
+            Text(title)
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Picker("View", selection: $model.viewMode) {
-                Label("Icons", systemImage: "square.grid.2x2").tag(AppModel.ViewMode.icons).help("Icons (⌘1)")
-                Label("List", systemImage: "list.bullet").tag(AppModel.ViewMode.list).help("List (⌘2)")
-                Label("Timeline", systemImage: "calendar").tag(AppModel.ViewMode.timeline).help("Timeline (⌘3)")
-                Label("Gallery", systemImage: "squares.below.rectangle").tag(AppModel.ViewMode.gallery).help("Gallery (⌘4)")
+        .font(Theme.Font.control).foregroundStyle(Theme.text)
+        .padding(.horizontal, 11).frame(height: Theme.Size.controlHeight)
+        .controlChrome()
+    }
+}
+
+extension View {
+    /// A menu drawn only by its own label, with no system arrow.
+    func barMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize() }
+}
+
+/// 140 × 26 search field: soft fill, glyph, placeholder.
+struct SearchField: View {
+    @EnvironmentObject var model: AppModel
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+            TextField("Search", text: $model.search).textFieldStyle(.plain).font(Theme.Font.control)
+                .foregroundStyle(Theme.text).focused(focused)
+            if model.isSearching {
+                Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
-            .pickerStyle(.segmented).labelStyle(.iconOnly).disabled(inTrash)
-
-            Menu {
-                ArrangeMenus(model: model)
-            } label: {
-                Label("Sort and Filter", systemImage: model.filter == .all ? "arrow.up.arrow.down" : "line.3.horizontal.decrease.circle.fill")
-            }
-            .help("Sort and filter").disabled(inTrash)
-
-            Button { model.share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                .disabled(model.selectionCount == 0 || inTrash).help("Share")
-            Button { model.moveToTrash(model.selection()) } label: { Label("Delete", systemImage: "trash") }
-                .disabled(model.selectionCount == 0 || inTrash).help("Delete (⌫). Goes to the phone’s Trash, where you can get it back for 30 days. ⇧⌫ deletes permanently.")
-
-            Menu {
-                Button("Open") { model.openSelection() }.disabled(model.selectionCount == 0)
-                Button("Quick Look") { model.quickLook() }.disabled(model.selectionCount == 0)
-                Button("Get Info") { model.getInfo() }
-                Divider()
-                Button("Transfer to Mac…") { model.transferToFolder(model.selection()) }.disabled(model.selectionCount == 0)
-                Button("Copy to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
-                Button("Review Photos and Videos") { model.startReview() }
-                Button("New Folder") { model.newFolder() }.disabled(!model.inFolder)
-                Button("Add to Phone…") { model.chooseUpload() }.disabled(!model.inFolder)
-                Divider()
-                Toggle("Show Hidden Files", isOn: $model.showHidden)
-                Button("Refresh") { model.refresh() }
-            } label: { Label("Actions", systemImage: "ellipsis.circle") }
-                .help("Actions").disabled(inTrash)
-
-            if model.notifications.capable { NotificationsButton() }
-            if !model.transfers.isEmpty { TransfersButton() }
         }
+        .padding(.horizontal, 8)
+        .frame(width: Theme.Size.searchWidth, height: Theme.Size.controlHeight)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.field))
     }
 }
 
@@ -152,12 +212,16 @@ private struct Sidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.state == .connected { DeviceCard() }
+            Color.clear.frame(height: 38)          // room for the traffic lights
+            if model.state == .connected { DeviceCard().padding(.horizontal, 10).padding(.bottom, 4) }
             SourceList(groups: groups, selection: model.location, drop: drop) { target in
                 // After the table has finished with the click: opening a folder updates this list again.
                 DispatchQueue.main.async { if target != model.location { model.go(target) } }
             }
+            .padding(.horizontal, 10)
         }
+        .background(Glass(tint: Theme.sidebarGlass, material: .sidebar))
+        .edge(.trailing)
     }
 
     /// Files dragged from the window move there (onto Trash: to Trash); files from Finder are copied there.
@@ -197,51 +261,68 @@ private struct Sidebar: View {
         cleanup.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
                              help: "Exact copies, burst shots and similar photos"))
         cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))
-        return phone
-            + (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites)])
+        return (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites)])
             + [.init(title: "Locations", rows: places), .init(title: "Cleanup", rows: cleanup)]
-    }
-
-    /// The Phone group (Notifications; Messages and Clipboard come later) sits above Files. Give each a
-    /// `Location` case and a row here.
-    private var phone: [SourceList.Group] {
-        guard model.notifications.capable else { return [] }
-        return [.init(title: "Phone", rows: [
-            .init(title: "Notifications", symbol: "bell", location: .notifications, help: "Notifications from the phone"),
-        ])]
     }
 }
 
-/// The phone at the top of the sidebar: its own name, and how it is doing.
+/// The phone at the top of the sidebar: its own name and how it is doing, then the Phone rows.
 private struct DeviceCard: View {
     @EnvironmentObject var model: AppModel
-
-    private var battery: String {
-        let level = model.batteryPercent
-        return level >= 88 ? "battery.100" : level >= 63 ? "battery.75" : level >= 38 ? "battery.50"
-            : level >= 13 ? "battery.25" : "battery.0"
-    }
+    @EnvironmentObject var notes: PhoneNotifications
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            Image(systemName: Symbol.phone).font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.deviceName).font(.headline).lineLimit(1).truncationMode(.tail)
-                HStack(spacing: Space.xs) {
-                    Text("Connected").lineLimit(1)
-                    if model.batteryPercent > 0 {
-                        Text("·")
-                        Image(systemName: battery).accessibilityHidden(true)
-                        Text("\(model.batteryPercent)%").monospacedDigit()
-                    }
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: Symbol.phone).font(.system(size: 14)).foregroundStyle(Theme.accent)
+                    .frame(width: Theme.Size.deviceChip, height: Theme.Size.deviceChip)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.chip).fill(Theme.accentChip))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.deviceName).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+                    HStack(spacing: 5) {
+                        StatusDot()
+                        Text("Connected" + (model.batteryPercent > 0 ? " · \(model.batteryPercent)%" : ""))
+                            .lineLimit(1).monospacedDigit()
+                    }.font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 4).padding(.bottom, 8)
+            if notes.capable {
+                Rectangle().fill(Theme.separatorSoft).frame(height: 1).padding(.bottom, 4)
+                CardRow(title: "Notifications", symbol: "bell", selected: model.location == .notifications,
+                        badge: notes.unread) { model.go(.notifications) }
+            }
         }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(model.deviceName), connected" + (model.batteryPercent > 0 ? ", battery \(model.batteryPercent) percent" : ""))
+        .padding(.top, 8).padding(.horizontal, 6).padding(.bottom, 6)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.controlBg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.separator, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct CardRow: View {
+    var title: String
+    var symbol: String
+    var selected: Bool
+    var badge = 0
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 18)
+                Text(title).font(Theme.Font.body).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if badge > 0 { CountBadge(count: badge) }
+            }
+            .padding(.horizontal, 8).frame(height: Theme.Size.sidebarRow)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(selected ? Theme.accentTint : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

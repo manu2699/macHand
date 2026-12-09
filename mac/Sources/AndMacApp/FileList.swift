@@ -22,6 +22,19 @@ enum FileIcon {
         return phoneTypes[ext(e)]?.type ?? UTType(filenameExtension: ext(e)) ?? .data
     }
 
+    /// The design's placeholder: a plain grey outline glyph for the kind of file (folders keep the system icon).
+    static func glyph(for e: FileEntry, pointSize: CGFloat = 32) -> NSImage {
+        if e.kind == .directory { return image(for: e) }
+        let t = type(of: e)
+        let name = e.kind == .video || t.conforms(to: .movie) ? "play"
+            : t.conforms(to: .image) ? "photo" : t.conforms(to: .audio) ? "music.note"
+            : ext(e) == "apk" ? "shippingbox" : t.conforms(to: .archive) ? "archivebox" : "doc"
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .light)
+        let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        glyph?.isTemplate = true
+        return glyph ?? image(for: e)
+    }
+
     static func image(for e: FileEntry) -> NSImage {
         let type = type(of: e), package = ext(e) == "apk" && e.kind != .directory
         let key = package ? "apk" : type.identifier
@@ -107,9 +120,11 @@ final class FileTable: NSTableView {
 
     init() {
         super.init(frame: .zero)
-        style = .inset
+        style = .plain
         rowHeight = Metric.listRowHeight
-        usesAlternatingRowBackgroundColors = true
+        intercellSpacing = NSSize(width: 17, height: 0)
+        backgroundColor = .clear
+        usesAlternatingRowBackgroundColors = false
         allowsMultipleSelection = true
         allowsColumnReordering = false
         floatsGroupRows = true
@@ -145,6 +160,7 @@ final class FileTable: NSTableView {
             menu.addItem(item)
         }
         headerView?.menu = menu
+        for c in tableColumns { c.headerCell.font = .systemFont(ofSize: 11.5, weight: .semibold); c.headerCell.textColor = Theme.NS.textSecondary }
     }
 
     @objc private func toggleDetail(_ item: NSMenuItem) {
@@ -274,21 +290,51 @@ final class FileTable: NSTableView {
         init(identifier: NSUserInterfaceItemIdentifier) {
             super.init(frame: .zero)
             self.identifier = identifier
-            label.textColor = .secondaryLabelColor
-            label.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            label.textColor = Theme.NS.textSecondary
+            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
             label.lineBreakMode = .byTruncatingTail
             textField = label            // lets the table colour it on selection
             addSubview(label)
         }
         required init?(coder: NSCoder) { fatalError("not used") }
+        /// Secondary grey; white on the accent plate of a selected row.
+        override var backgroundStyle: NSView.BackgroundStyle {
+            didSet { label.textColor = backgroundStyle == .emphasized ? .white : Theme.NS.textSecondary }
+        }
         override func layout() {
             super.layout()
             label.frame = NSRect(x: 0, y: (bounds.height - 17) / 2, width: bounds.width, height: 17)
         }
     }
 
+    /// The 16 pt rounded tile behind a file's glyph.
+    private final class Tile: NSView {
+        var fill: NSColor? { didSet { needsDisplay = true } }
+        override func draw(_ dirtyRect: NSRect) {
+            guard let fill else { return }
+            fill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: Theme.Radius.icon, yRadius: Theme.Radius.icon).fill()
+        }
+    }
+
+    /// Stripes and the accent selection of the design: 24 pt rows, solid accent with white text when chosen.
+    final class PlateRow: NSTableRowView {
+        var odd = false
+        override var isEmphasized: Bool { get { true } set {} }
+        override func drawBackground(in dirtyRect: NSRect) {
+            guard odd, !isSelected else { return }
+            Theme.NS.rowStripe.setFill()
+            bounds.fill()
+        }
+        override func drawSelection(in dirtyRect: NSRect) {
+            Theme.NS.accent.setFill()
+            bounds.fill()
+        }
+    }
+
     final class NameCell: NSTableCellView {
         private let icon = NSImageView()
+        private let tile = Tile()
         private let thumb = NSView()
         private let label = NSTextField(labelWithString: "")
         private let badge = NSImageView()
@@ -299,20 +345,26 @@ final class FileTable: NSTableView {
             super.init(frame: .zero)
             self.identifier = identifier
             thumb.wantsLayer = true
-            thumb.layer?.contentsGravity = .resizeAspect
+            thumb.layer?.contentsGravity = .resizeAspectFill
             label.lineBreakMode = .byTruncatingMiddle
+            label.font = Theme.NSFonts.body
+            label.textColor = Theme.NS.text
             textField = label            // lets the table colour it on selection
             badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "On this Mac")
             badge.contentTintColor = .secondaryLabelColor
             badge.toolTip = "A copy of this file is on this Mac"
-            for v in [icon, thumb, label, badge] as [NSView] { addSubview(v) }
+            thumb.layer?.cornerRadius = Theme.Radius.icon
+            thumb.layer?.masksToBounds = true
+            for v in [tile, icon, thumb, label, badge] as [NSView] { addSubview(v) }
         }
         required init?(coder: NSCoder) { fatalError("not used") }
 
         func show(_ e: FileEntry, image: IOSurface?, onMac: Bool) {
             entry = e
             label.stringValue = e.name
-            icon.image = FileIcon.image(for: e)
+            icon.image = e.kind == .directory ? FileIcon.image(for: e) : FileIcon.glyph(for: e, pointSize: 10)
+            icon.contentTintColor = e.kind == .directory ? nil : Theme.NS.iconGrey
+            tile.fill = e.kind == .directory ? nil : Theme.NS.thumbs[abs(e.name.hashValue) % Theme.NS.thumbs.count]
             mark(onMac)
             setThumb(image)
         }
@@ -324,10 +376,15 @@ final class FileTable: NSTableView {
             icon.isHidden = image != nil
         }
 
+        override var backgroundStyle: NSView.BackgroundStyle {
+            didSet { label.textColor = backgroundStyle == .emphasized ? .white : Theme.NS.text }
+        }
+
         override func layout() {
             super.layout()
             let box = NSRect(x: 0, y: (bounds.height - Metric.listIcon) / 2, width: Metric.listIcon, height: Metric.listIcon)
             icon.frame = box
+            tile.frame = box
             thumb.frame = box
             let x = box.maxX + Space.s
             let trailing = badge.isHidden ? 0 : Metric.listIcon + Space.xs

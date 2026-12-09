@@ -24,51 +24,50 @@ struct PathBar: View {
     var body: some View {
         let list = crumbs
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.xxs) {
+            HStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.offset) { i, crumb in
                     if i > 0 {
-                        Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary).padding(.horizontal, 4).accessibilityHidden(true)
                     }
                     Button { if i < list.count - 1 { model.go(crumb.target) } } label: {
-                        HStack(spacing: Space.xs) {
-                            Image(systemName: crumb.symbol)
+                        HStack(spacing: 4) {
+                            Image(systemName: crumb.symbol).font(.system(size: 11))
                             Text(crumb.name).lineLimit(1)
                         }
-                        .padding(.horizontal, Space.xs)
                         .contentShape(Rectangle())
                     }
-                    .inlineButton()
-                    .foregroundStyle(i == list.count - 1 ? .primary : .secondary)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(i == list.count - 1 ? Theme.text : Theme.textSecondary)
                     .accessibilityAddTraits(i == list.count - 1 ? .isSelected : [])
                 }
-            }.padding(.horizontal, Space.s)
+            }.padding(.horizontal, 14)
         }
-        .font(.subheadline)
-        .frame(height: Metric.barHeight)
-        .background(.bar)
+        .font(.system(size: 11.5))
+        .frame(height: Theme.Size.barHeight)
+        .background(Theme.barGlass)
+        .edge(.top)
     }
 }
 
-/// Item count and free space in the middle; on the right, how the phone is connected.
+/// How the phone is connected on the left, item count and free space on the right.
 struct StatusBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        ZStack {
-            HStack(spacing: Space.xs) {
+        HStack(spacing: 16) {
+            ConnectionMenu()
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
                 if model.loading || model.collecting { ProgressView().controlSize(.mini) }
                 Text(model.statusText).lineLimit(1).truncationMode(.middle).monospacedDigit().help(model.statusText)
             }
-            .padding(.horizontal, 120)
-            HStack {
-                Spacer()
-                ConnectionMenu()
-            }
-            .padding(.horizontal, Space.s)
         }
-        .font(.subheadline).foregroundStyle(.secondary)
-        .frame(height: Metric.barHeight)
-        .background(.bar)
+        .padding(.horizontal, 14)
+        .font(.system(size: 11.5)).foregroundStyle(Theme.textSecondary)
+        .frame(height: 28)
+        .background(Theme.windowGlass.opacity(0.65))
+        .edge(.top)
     }
 }
 
@@ -87,10 +86,12 @@ private struct ConnectionMenu: View {
             Button("Disconnect") { model.disconnectByChoice() }
             Button("Forget This Phone…") { model.forgetPhone() }
         } label: {
-            // `Text` with an image inside: a borderless menu drops a Label's icon.
-            Text("\(Image(systemName: Symbol.link(model.linkName)))  \(text)")
+            HStack(spacing: 6) {
+                Circle().fill(Theme.success).frame(width: 7, height: 7)
+                Text("Connected · \(text)")
+            }
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .monospacedDigit()
