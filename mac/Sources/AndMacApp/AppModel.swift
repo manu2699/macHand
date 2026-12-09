@@ -215,6 +215,8 @@ final class AppModel: ObservableObject {
     /// Content view hook: metadata arrived.
     var onInfo: (() -> Void)?
     var eventTask: Task<Void, Never>?
+    /// Idle only (008): asks the phone with `hello` when its stream has been quiet for a while.
+    var probeTask: Task<Void, Never>?
     var lastTrash: Andmac_V1_TrashSummary?
     var showDetail: (String, Bool) -> Void = { _, _ in }      // for the dev driver
     private var cache: ThumbCache?
@@ -756,7 +758,7 @@ final class AppModel: ObservableObject {
     func disconnect() {
         retryTask?.cancel()
         listTask?.cancel()
-        eventTask?.cancel(); lastTrash = nil
+        eventTask?.cancel(); probeTask?.cancel(); lastTrash = nil
         batteryPercent = 0
         modeTask?.cancel(); activateTask?.cancel(); governor.reset(); mode = .idle
         phoneClip.setMode(.idle)

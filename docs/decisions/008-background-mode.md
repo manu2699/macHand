@@ -14,7 +14,7 @@
 | Mac UI | menu-bar icon only, no Dock icon | Dock icon and the window, as today |
 | Mac work | one TLS connection, one idle event stream, pasteboard poll, banners, call panel | everything, as today |
 | Phone locks | **none** (no wake lock, no Wi-Fi lock) | `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_HIGH_PERF`, as today |
-| Phone event loop | wakes only for news; heartbeat every 90 s; no volume or trash polling; no MediaStore observer, no FileObserver | as today (1 s tick, volumes every 5 s, trash every 30 s) |
+| Phone event loop | wakes only for news; best-effort heartbeat every 90 s; no volume or trash polling; no MediaStore observer, no FileObserver | as today (1 s tick, volumes every 5 s, trash every 30 s) |
 | What moves | clipboard, allowed notifications, calls, battery level | all of it |
 
 - **Idle → Active** is immediate (window shown, transfer queued, Review opened).
@@ -29,8 +29,16 @@
   change) and closing the old one.
 - Phone power state = **active** if any open stream is active or a transfer is in flight, else **idle**.
 - Idle stream: no `watch`; the phone sends an empty `Event` every **90 s** as heartbeat and nothing else unless
-  there is news. The Mac gives the idle stream a read timeout of **200 s**; on timeout it does the usual
-  `hello` check (Events.swift) and reconnects.
+  there is news. The heartbeat is **best-effort**: Idle holds no wake lock, so while the phone's CPU sleeps
+  (screen off, Doze) its timer does not fire, and a 200 s silence timeout on the Mac killed healthy streams and
+  forced a full re-sync (seen on device: two reconnects in 35 min hands-off), which costs more wakeups than the
+  heartbeat saves. **The Mac drives liveness instead** (`IdleLiveness`, Core): the idle stream has no silence
+  timeout (7 days, the session's own limit); when no frame has arrived for **240 s** the Mac sends
+  `hello(timeout: 15)` on the same client (an incoming packet wakes the phone). Answered: keep the stream, no
+  reopen, no re-sync, and the clock restarts. Not answered: `lostConnection()` and the usual backoff reconnect.
+  Any frame, heartbeat or news, also restarts the clock. If the stream itself ends, the old `hello` check
+  (Events.swift) applies. Active keeps its 10 s heartbeats, its 25 s read timeout and the phone's locks.
+  Trace lines: `probe: hello sent after N s of silence`, `probe: answered|no answer -> keep stream|reconnect`.
 - `Event.battery_percent` (9): in the first frame and whenever the level changes. The Mac drops its 60 s `hello`
   poll for the battery. Idle phone: read the sticky `ACTION_BATTERY_CHANGED` intent at each heartbeat (no
   receiver registered). Active: at the 5 s volume check.
