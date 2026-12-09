@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AndMacCore
+import Darwin.malloc
 
 /// Dev aid for screenshots and smoke runs without a person at the keyboard: with `ANDMAC_DRIVE=1` the app
 /// reads one command per line from standard input (see `docs/design/ux-report.md`). Does nothing otherwise.
@@ -70,6 +71,27 @@ enum DevDriver {
         case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
         case "mainid": print("WINDOW \(window?.windowNumber ?? 0)"); fflush(stdout)
         case "host": host(argument, model)
+        case "relief": print("RELIEF \(malloc_zone_pressure_relief(nil, 0))"); fflush(stdout)
+        case "snap": snap(argument)
+        case "menubar-open": openStatusMenu()
+        case "menubar-close": press("esc")
+        case "menubar-dump":   // the open menu's entries, as text
+            func dump(_ v: NSView, _ depth: Int) {
+                var line = String(repeating: " ", count: depth) + String(describing: type(of: v))
+                if let t = v as? NSTextField { line += " \"\(t.stringValue)\"" }
+                print(line)
+                v.subviews.forEach { dump($0, depth + 1) }
+            }
+            for w in NSApp.windows where w.isVisible && w.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                print("MENUWINDOW \(type(of: w))"); if let c = w.contentView { dump(c, 1) }
+            }
+            fflush(stdout)
+        case "power":   // power [active|idle|auto]: forces the mode (008), then says how things stand
+            model.drivePower(argument)
+            print("MODE \(model.mode.rawValue) window=\(model.windowVisible) state=\(model.state) battery=\(model.batteryPercent) entries=\(model.entries.count) location=\(model.location)")
+            fflush(stdout)
+        case "openmain": Lifecycle.openMain()
+        case "closemain": window?.close()
         case "notiffixture": model.notifications.loadFixture(); model.go(.notifications)
         case "settab": UserDefaults.standard.set(argument, forKey: Prefs.tab)
         case "unhost": for w in NSApp.windows where w.identifier?.rawValue == "dev-host" { w.close() }
@@ -90,6 +112,49 @@ enum DevDriver {
             let cell = list.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView
             if cell?.textField?.stringValue == title { return list.selectRowIndexes([row], byExtendingSelection: false) }
         }
+    }
+
+    /// The menu-bar item, as a click on it would open it. Returns at once: the menu runs its own loop, and later
+    /// commands (`snap menu`, `menubar-close`) are still read inside it.
+    private static func openStatusMenu() {
+        func button(in view: NSView) -> NSStatusBarButton? {
+            view as? NSStatusBarButton ?? view.subviews.lazy.compactMap(button(in:)).first
+        }
+        guard let b = NSApp.windows.lazy.filter({ String(describing: type(of: $0)).contains("StatusBar") })
+            .compactMap({ $0.contentView.flatMap(button(in:)) }).first else { return print("STATUS none") }
+        DispatchQueue.main.async { b.performClick(nil) }
+    }
+
+    /// `snap call|status|main <path.png> [light|dark]`: a window's own drawing, on a plain backdrop. The
+    /// screen cannot be captured from here, and a view cannot draw what is behind a blurred window.
+    private static func snap(_ argument: String) {
+        let a = argument.split(separator: " ").map(String.init)
+        guard a.count >= 2 else { return }
+        let all = NSApp.windows.filter(\.isVisible)
+        let target: NSWindow?
+        switch a[0] {
+        case "call": target = all.first { $0.identifier?.rawValue == "call-panel" }
+        case "status": target = all.first { String(describing: type(of: $0)).contains("StatusBar") }
+        default: target = window
+        }
+        guard let view = target?.contentView else { return print("SNAP none \(a[0])") }
+        let dark = a.count > 2 ? a[2] == "dark" : false
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let pad: CGFloat = a[0] == "main" ? 0 : 24
+        let size = NSSize(width: view.bounds.width + 2 * pad, height: view.bounds.height + 2 * pad)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        rep.draw(in: NSRect(x: pad, y: pad, width: view.bounds.width, height: view.bounds.height))
+        image.unlockFocus()
+        if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: a[1]))
+            print("SNAP \(a[1]) \(Int(size.width))x\(Int(size.height))")
+        }
+        fflush(stdout)
     }
 
     /// SwiftUI fills its menus when they are about to open.

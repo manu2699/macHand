@@ -51,12 +51,32 @@ struct SettingsView: View {
     }
 }
 
+/// "Open at login": read from the system each time the pane shows, since System Settings can change it too.
+@MainActor
+private final class LoginState: ObservableObject {
+    @Published var on = LoginItem.enabled
+    @Published var problem = ""
+
+    func refresh() { on = LoginItem.enabled; problem = LoginItem.needsApproval ? "Allow macHand in System Settings ▸ General ▸ Login Items." : "" }
+
+    func set(_ wanted: Bool) {
+        do { try LoginItem.set(wanted); problem = "" } catch { problem = Plain.message(error) }
+        refresh()
+    }
+}
+
 private struct GeneralSettings: View {
     @ObservedObject var model: AppModel
     @AppStorage(Prefs.view) private var view = AppModel.ViewMode.icons.rawValue
+    @StateObject private var login = LoginState()
 
     var body: some View {
         Form {
+            Toggle("Open at login", isOn: Binding(get: { login.on }, set: { login.set($0) })).disabled(!LoginItem.available)
+            SettingsNote(!LoginItem.available ? "Only the built app (macHand.app) can open at login."
+                         : login.problem.isEmpty ? "macHand then lives in the menu bar and keeps the clipboard, notifications and calls in sync, using almost nothing while the window is closed."
+                         : login.problem)
+            Divider()
             Picker("Default view:", selection: $view) {
                 Text("Icons").tag(AppModel.ViewMode.icons.rawValue)
                 Text("List").tag(AppModel.ViewMode.list.rawValue)
@@ -69,6 +89,7 @@ private struct GeneralSettings: View {
             SettingsNote("Names that begin with a dot. Same as ⇧⌘. in the window.")
         }
         .padding(Space.xl)
+        .onAppear { login.refresh() }
     }
 }
 

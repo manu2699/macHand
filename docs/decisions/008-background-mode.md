@@ -123,11 +123,60 @@
   (permission `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). On Samsung the card also says to set the app to
   "Unrestricted" in Battery settings. This is the owner's step; the app cannot do it.
 
+## Mac implementation notes
+
+Where building it showed something the text above did not say:
+
+- **Mode inputs.** Window visible = the main window is on screen (not closed, minimised, or hidden with the app);
+  Settings does not count. Transfers count while any is queued, running or verifying. Review counts while it is open.
+  `ModeGovernor` (AndMacCore) holds the 30 s grace; `AppModel.evaluateMode()` is called from each input.
+- **Old phones.** Without the `background` capability the stream is asked as before (no `mode`, read timeout 25 s,
+  `watch=` always present); the rest of Idle still applies (no explorer caches, no edit loop, slow pasteboard poll).
+- **Opened copies.** `lookForEdits` runs while Active and, in Idle, for an hour after a file was handed to another app.
+  An edit found in Idle waits for the window: there is no panel for it outside the window.
+- **Bonjour browse only while the phone is missing.** 008 says long-lived; running it while connected finds nothing,
+  so `PhoneWatch` starts when the connection is lost (or never made) and stops when it is up. `LinkWatch`
+  (`NWPathMonitor`) and the sleep/wake observers are always on and cost nothing between events.
+- **Login launch.** The `Window` scene is created by SwiftUI before the app delegate sees the launch event, so for the
+  first 4 s of a login launch any main window that appears is ordered out again (a brief flash is possible). Menu
+  "Open macHand" uses `openWindow`, captured by the always-present menu-bar label.
+- **"Open at login" is registered once** (`login.decided`) the first time a phone connects, from the bundled app only.
+  `ANDMAC_DRIVE` or `ANDMAC_NO_LOGIN_ITEM` skip it, so development runs never register anything.
+- **Calls.** `CallLog` is never saved. A call already ringing when the Mac connects is shown. Answer / Decline wait for
+  the phone's news (the buttons disable meanwhile); a refusal (`ItemResult.error`) shows in the panel.
+- **Dev driver.** `power active|idle|auto` forces the mode; `call ring [name]|answer|end` makes up a call (the buttons
+  then act on the log, no phone needed); `snap call|status|main <png> [light|dark]` writes a window's own drawing
+  (the screen cannot be captured by the session that builds this; the menu-bar menu cannot be drawn this way, so
+  `menubar-open` + `menubar-dump` list its entries as text); `login item`: `--login-item` or `ANDMAC_LOGIN_ITEM=1`
+  starts as a login launch.
+
+## Idle memory after Active
+
+Footprint of the release bundle (`footprint <pid>`), connected to the phone, one trip through a 3,987-item folder
+(`power active`, 20 s, `power idle`, 40 s):
+
+| | Fresh Idle | Active | Idle after the trip |
+|---|---|---|---|
+| Before | 44 MB | 92 MB (peak 95) | 76–86 MB (63 MB after a long wait) |
+| IOSurface cells released | 44 MB | 92 MB | 76 MB (IOSurface 11 MB → 0) |
+| + `MallocSpaceEfficient=1` | 34 MB | 63 MB | **43 MB** (3 min Idle after it: CPU 0.00 %, 0.60 wakeups/s) |
+
+What was retained, found with `footprint`, `vmmap` and `heap -s`:
+- **IOSurfaces (≈ 11 MB), real.** The hidden window's grid and list cells kept their thumbnails as layer contents.
+  `ThumbGrid` now clears the visible cells and re-registers the cell class when the listing is emptied.
+- **Malloc pages (≈ 30 MB), fragmentation rather than a leak.** The live heap grew only 6 MB over the trip (23 → 29 MB)
+  while "Malloc Small" grew 30 → 62 MB: small survivors (SwiftUI property lists, decoded metadata) sit scattered
+  among the freed thumbnail and listing buffers, so no page is empty. `malloc_zone_pressure_relief` returns 0 bytes
+  (kept after `deactivate()` anyway, it is cheap), and GRDB pools, file sessions and the loader were not the cause.
+  `MallocSpaceEfficient=1` packs allocations tighter and fixes it; it is set through `LSEnvironment` in `Info.plist`,
+  so it applies when the system launches the app (login item, Finder, `open`) but not to a binary run from a shell.
+- Not found: retained `ThumbLoader`, caches or `URLSession`s; they are released in `deactivate()`.
+
 ## Budgets (how "minimal" is checked)
 
 | | Budget | How |
 |---|---|---|
-| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; RSS ≤ 60 MB; idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid) |
+| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; memory ≤ 60 MB (top's MEM, the physical footprint, not `ps` RSS); idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid; IDLEW is a running total, the script takes its rate). Measured 2026-12-09, release bundle, connected to a phone, window closed, 10 min: CPU 0.10 %, MEM 44.4 MB, 0.73 wakeups/s. After one trip through Active (3,987-item folder, `footprint`): see Idle memory after Active below |
 | Mac, Idle, network | only heartbeats and real events | the phone's server log of requests |
 | Phone, Idle, screen off, 1 h | no wake lock and no Wi-Fi lock held by the app; app CPU < 5 s/h; ≤ 40 heartbeats/h | `adb shell dumpsys power`, `dumpsys wifi`, `dumpsys batterystats app.machand.companion` |
 
@@ -166,6 +215,9 @@ Where reality (or testing) made the Android side differ from, or add to, the tex
 - Silencing the ringer needs the default-dialer role; not done.
 - OEM battery managers (Samsung) can still stop the service if the owner does not lift battery optimization.
 - The login item needs the bundled app (`mac/build-app.sh`); a bare `swift run` does not register.
+- The menu's "On a call · 2:13" is read when the menu opens; a menu cannot tick.
+- Banners need a code-signed build (006); an ad-hoc build falls back to `osascript` banners without buttons. The call
+  panel does not depend on that.
 - On a ringing call, Wi-Fi power save on the phone can delay the Mac's panel by a few hundred milliseconds.
 - The S23 (One UI) lists the `background` channel at importance LOW (2) although MIN was requested, so the idle
   notification may still show a small status-bar icon; the owner can lower it in the app's notification settings.

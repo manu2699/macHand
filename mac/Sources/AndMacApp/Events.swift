@@ -7,13 +7,16 @@ extension AppModel {
     func listen() {
         eventTask?.cancel()
         guard let client = conn?.client else { return }
-        let folder = path
+        // Idle (008): no folder to watch, and a phone that knows modes is told so. One that does not is asked as before.
+        let active = mode == .active
+        let folder = active ? path : ""
+        let streamMode: PowerMode? = capabilities.contains("background") ? mode : nil
         eventTask = Task {
             var again = false
             while !Task.isCancelled {
                 do {
                     var first = true
-                    for try await event in client.events(watch: folder) {
+                    for try await event in client.events(watch: folder, mode: streamMode) {
                         if Task.isCancelled { return }
                         // After a gap, whatever happened in it has to be looked up.
                         apply(event, folder: folder, catchingUp: first && again)
@@ -21,6 +24,7 @@ extension AppModel {
                     }
                 } catch {}
                 if Task.isCancelled { return }
+                Trace.note("events: stream ended (mode \(mode.rawValue))")
                 // The stream is gone. Is the phone?
                 if (try? await client.hello(timeout: 4)) == nil {
                     if !Task.isCancelled { lostConnection() }
@@ -35,11 +39,14 @@ extension AppModel {
     private func apply(_ event: Andmac_V1_Event, folder: String, catchingUp: Bool) {
         notifications.apply(event)
         phoneClip.apply(event)
+        calls.apply(event)
+        if event.batteryPercent > 0, Int(event.batteryPercent) != batteryPercent { batteryPercent = Int(event.batteryPercent) }
         if !event.volumes.isEmpty, event.volumes != volumes {
             volumes = event.volumes
             // The card being looked at was taken out.
-            if !path.isEmpty, volume == nil, let first = volumes.first { return open(first.rootPath) }
+            if mode == .active, !path.isEmpty, volume == nil, let first = volumes.first { return open(first.rootPath) }
         }
+        guard mode == .active else { return }
         var trashChanged = catchingUp
         if event.hasTrash {
             trashChanged = trashChanged || (lastTrash != nil && lastTrash != event.trash)

@@ -24,6 +24,13 @@
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Needed to find and connect to your phone on the local network.</string>
+    <!-- 008: the explorer's trip through Active leaves malloc pages scattered with small survivors; this mode packs
+         them (Idle footprint after a 4k-item trip: 78 MB without, 43 MB with). Applies to launches by the system. -->
+    <key>LSEnvironment</key>
+    <dict>
+        <key>MallocSpaceEfficient</key>
+        <string>1</string>
+    </dict>
     <key>NSBonjourServices</key>
     <array>
         <string>_andmac._tcp</string>

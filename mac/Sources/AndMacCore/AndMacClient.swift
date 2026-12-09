@@ -345,11 +345,19 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try FileInfo(serializedBytes: $0) }
     }
 
+    /// How long an idle stream may be silent: the phone's heartbeat comes every 90 s (008).
+    public static let idleStreamTimeout: TimeInterval = 200
+
     /// Changes on the phone while the stream is open; `watch` is the folder on screen. The first one says how
-    /// things stand. The phone says something at least every ten seconds, so silence means it is gone.
-    public func events(watch: String) -> AsyncThrowingStream<Andmac_V1_Event, Error> {
-        var req = request("/events?watch=" + watch.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
-        req.timeoutInterval = 25
+    /// things stand. An active stream hears something at least every ten seconds, so silence means the phone is
+    /// gone; an idle one (008: no `watch`) gets a heartbeat every 90 s. `mode` nil is how a phone without the
+    /// `background` capability is asked: it knows nothing of modes and treats every stream as active.
+    public func events(watch: String, mode: PowerMode? = nil) -> AsyncThrowingStream<Andmac_V1_Event, Error> {
+        var query: [String] = []
+        if mode != .idle || !watch.isEmpty { query.append("watch=" + watch.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) }
+        if let mode { query.append("mode=" + mode.rawValue) }
+        var req = request("/events" + (query.isEmpty ? "" : "?" + query.joined(separator: "&")))
+        req.timeoutInterval = mode == .idle ? Self.idleStreamTimeout : 25
         return frameStream(req) { try Andmac_V1_Event(serializedBytes: $0) }
     }
 
@@ -384,13 +392,25 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         try Andmac_V1_NotificationAppList(serializedBytes: try await send("/notifications/apps", Andmac_V1_NotificationPrefsRequest(), timeout: 20))
     }
 
-    /// Changes only what is named: mirroring on or off (`mirror`), and the apps in `rules`.
+    /// Changes only what is named: mirroring on or off (`mirror`), the apps in `rules`, whether apps without a rule are
+    /// mirrored (`newAppsOn`) and whether calls are shown (`callsEnabled`, 008).
     @discardableResult
-    public func notificationPrefs(mirror: Bool? = nil, rules: [(package: String, enabled: Bool)] = []) async throws -> Andmac_V1_NotificationAppList {
+    public func notificationPrefs(mirror: Bool? = nil, rules: [(package: String, enabled: Bool)] = [],
+                                  newAppsOn: Bool? = nil, callsEnabled: Bool? = nil) async throws -> Andmac_V1_NotificationAppList {
         var r = Andmac_V1_NotificationPrefsRequest()
         if let mirror { r.setMirrorEnabled = true; r.mirrorEnabled = mirror }
+        if let newAppsOn { r.setNewAppsOn = true; r.newAppsOn = newAppsOn }
+        if let callsEnabled { r.setCallsEnabled = true; r.callsEnabled = callsEnabled }
         r.rules = rules.map { var a = Andmac_V1_NotificationApp(); a.packageName = $0.package; a.enabled = $0.enabled; return a }
         return try Andmac_V1_NotificationAppList(serializedBytes: try await send("/notifications/prefs", r, timeout: 20))
+    }
+
+    // MARK: Calls (008)
+
+    /// Answers, declines or hangs up a call, on the phone. A non-empty `error` means nothing happened.
+    public func callAction(key: String, _ action: CallAction) async throws -> Andmac_V1_ItemResult {
+        var r = Andmac_V1_CallActionRequest(); r.key = key; r.action = action
+        return try Andmac_V1_ItemResult(serializedBytes: try await send("/calls/action", r, timeout: 10))
     }
 
     /// Has the phone post a notification the owner can tap to turn Notification Access back on.

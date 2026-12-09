@@ -346,6 +346,15 @@ struct ThumbGrid: NSViewRepresentable {
 
         /// Both, always: AppKit may lay out the hidden view too, and it must not remember an older listing.
         private func reload() {
+            // Nothing to show (Idle, 008): the cells must let go of their pictures, or the hidden window keeps the
+            // decoded thumbnails alive. Cells waiting for reuse are dropped by registering the class again.
+            if items.isEmpty, let grid {
+                for case let item as ThumbItem in grid.visibleItems() { item.update(image: nil, failed: false) }
+                grid.register(ThumbItem.self, forItemWithIdentifier: ThumbItem.reuseId)
+                table?.enumerateAvailableRowViews { row, _ in
+                    for i in 0..<row.numberOfColumns { (row.view(atColumn: i) as? FileTable.NameCell)?.setThumb(nil) }
+                }
+            }
             table?.reloadData()
             grid?.reloadData()
         }
