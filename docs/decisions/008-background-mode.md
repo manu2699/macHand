@@ -197,6 +197,10 @@ Where reality (or testing) made the Android side differ from, or add to, the tex
   heartbeat (10 s active, 90 s idle) after a Mac vanishes; the locks go 15 s after that.
 - **Lazy parts:** `ThumbService` and the MediaStore enricher are built on first use; the trash purge thread starts the
   first time the phone goes ACTIVE (`PurgeWorker` still runs on its own schedule).
+- **No timer on an idle connection.** `MutualTls.keepFlushing` (the Ktor 3.0.3 HTTP/2 flush workaround) used to run a
+  250 ms timer per connection even when the client was silent: on the S23 that was 3.6 wakeups/s and about 19 CPU-s/h
+  on a Netty thread with only an idle stream open. It now schedules one flush 25 ms after each write, so an idle
+  connection has no timer and a heartbeat or call event still flushes itself.
 - **Request log:** a debuggable build logs every request's method and path under tag `andmac-req` (`adb logcat -s andmac-req`),
   which is what the Idle network budget is checked against. Heartbeats are stream frames, not requests, and are not logged.
 - **Testing aids (debug build / dev server):**
