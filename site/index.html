@@ -3,28 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>macHand: your Android phone’s files on your Mac</title>
-<meta name="description" content="Browse, preview, move and clean up the files on your Android phone from your Mac, over your own Wi-Fi or a USB cable.">
+<title>macHand: your Android phone on your Mac</title>
+<meta name="description" content="Browse, preview and clean up your Android phone’s files, and see its notifications, from your Mac. Over your own Wi-Fi or a USB cable.">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="img/icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="wrap top">
-  <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">macHand</a>
-  <nav>
-    <a href="#setup">Setup</a>
-    <a href="#faq">Questions</a>
-    <a data-link="repo" aria-disabled="true">GitHub</a>
-  </nav>
+  <div class="bar">
+    <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">macHand</a>
+    <nav aria-label="Main">
+      <a class="hide-narrow" href="#notifications">Notifications</a>
+      <a class="hide-narrow" href="#phone">Phone app</a>
+      <a href="#setup">Setup</a>
+      <a href="#faq">Questions</a>
+      <a data-link="repo" aria-disabled="true">GitHub</a>
+    </nav>
+  </div>
 </header>
 
 <main>
 <div class="wrap hero">
   <div class="intro">
-    <h1>Your Android’s files, in a Mac window</h1>
+    <h1>Your Android, on your Mac</h1>
     <div>
-      <p class="lead">Browse, preview, move and clean up, over your own Wi‑Fi or a USB cable.</p>
+      <p class="lead">Files, previews and notifications from your phone, over your own Wi‑Fi or a USB cable.</p>
       <div class="buttons">
         <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
         <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
@@ -40,47 +45,140 @@
     </figcaption>
     <div class="window" id="look">
       <picture>
-        <source srcset="img/grid-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/grid.webp" width="2200" height="1440" alt="macHand showing the phone’s Camera folder as a grid of thumbnails">
+        <source srcset="img/mac-grid-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/mac-grid-light.webp" width="2200" height="1440" alt="macHand showing the phone’s folders as a grid">
       </picture>
       <picture class="over">
-        <source srcset="img/preview-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/preview.webp" width="2200" height="1440" alt="">
+        <source srcset="img/mac-preview-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/mac-preview-light.webp" width="2200" height="1440" alt="">
       </picture>
     </div>
   </figure>
 </div>
 
-<section class="wrap shots" aria-label="Screenshots">
-  <figure class="wide">
+<section id="notifications" class="wrap">
+  <div class="head">
+    <h2>Your phone’s notifications, on your Mac</h2>
+    <p>See what the phone shows and answer it without picking the phone up.</p>
+  </div>
+  <figure class="notes">
     <div class="window"><picture>
-      <source srcset="img/gallery-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="img/gallery.webp" width="2200" height="1440" loading="lazy" alt="Gallery view with one large photo, its camera settings and a filmstrip">
+      <source srcset="img/mac-notifications-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/mac-notifications-light.webp" width="1760" height="976" loading="lazy" alt="The Notifications window, grouped by app, with Reply, Dismiss and Open on phone under each message">
     </picture></div>
-    <figcaption>Gallery view, with the camera details of each shot</figcaption>
-  </figure>
-  <figure>
-    <div class="detail"><picture>
-      <source srcset="img/transfers-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="img/transfers.webp" width="952" height="816" loading="lazy" alt="A list of finished transfers">
-    </picture></div>
-    <figcaption>Drag files both ways. A move deletes the original only after the copy is verified.</figcaption>
-  </figure>
-  <figure>
-    <div class="detail"><img class="light-only" src="img/pdf.webp" width="980" height="840" loading="lazy" alt="A PDF open in the preview"></div>
-    <figcaption>PDFs, text and Office files open straight from the phone.</figcaption>
+    <dl>
+      <div><dt>Reply</dt><dd>Answer a message from the Mac. The phone sends it from the app it came from.</dd></div>
+      <div><dt>Dismiss, both ways</dt><dd>Clear one on the Mac and it clears on the phone. Clear it on the phone and it leaves the Mac.</dd></div>
+      <div><dt>Rules per app</dt><dd>Choose which apps are mirrored, on the phone or in Settings on the Mac.</dd></div>
+      <div><dt>Catch up</dt><dd>Mac asleep or away? The phone keeps up to 50 from the last 10 minutes and sends them when it reconnects.</dd></div>
+      <div><dt>Keep it private</dt><dd>Hide message text in banners, so they say only who it is from.</dd></div>
+    </dl>
   </figure>
 </section>
 
-<section class="wrap split">
-  <h2>Clear out the phone from your desk</h2>
-  <dl>
-    <div><dt>Review mode</dt><dd>One photo at a time, full screen. <kbd>K</kbd> keeps, <kbd>X</kbd> rejects, <kbd>space</kbd> skips.</dd></div>
-    <div><dt>Duplicates</dt><dd>Exact copies and look-alike shots.</dd></div>
-    <div><dt>Storage</dt><dd>What is using space, by folder and type.</dd></div>
-    <div><dt>Ready-made lists</dt><dd>Large files, screenshots, chat media, old APKs.</dd></div>
-    <div><dt>Trash</dt><dd>Deleted files can be put back for 30 days.</dd></div>
+<section class="wrap">
+  <div class="head">
+    <h2>Browse it like a folder on the Mac</h2>
+    <p>Photos, video and documents open straight from the phone, with the details of each shot beside them.</p>
+  </div>
+  <figure>
+    <div class="window"><picture>
+      <source srcset="img/mac-gallery-dark.webp" media="(prefers-color-scheme: dark)">
+      <img src="img/mac-gallery-light.webp" width="2200" height="1440" loading="lazy" alt="Gallery view with one large photo and a filmstrip of the folder below it">
+    </picture></div>
+  </figure>
+  <dl class="cols">
+    <div><dt>Preview</dt><dd>Space opens a file, the arrow keys move to the next. No copy to the Mac first.</dd></div>
+    <div><dt>Open in &lt;app&gt;</dt><dd>Send the file to Preview, VLC or any app on the Mac that can open it.</dd></div>
+    <div><dt>Four views</dt><dd>Icons, list, timeline and gallery. Sort by name, date, size or kind, and filter by type.</dd></div>
   </dl>
+</section>
+
+<section class="wrap">
+  <div class="head">
+    <h2>Transfer, copy, share, delete</h2>
+    <p>Drag files either way between the phone and the Mac.</p>
+  </div>
+  <div class="split">
+    <dl>
+      <div><dt>Transfer</dt><dd>Moves files to the Mac. The phone’s copy is deleted only after the new one is checked.</dd></div>
+      <div><dt>Copy</dt><dd>Keeps the original where it is. Original dates come along.</dd></div>
+      <div><dt>Share</dt><dd>Use the Mac’s own Share menu, straight from the phone’s files.</dd></div>
+      <div><dt>Delete</dt><dd>Goes to the macHand Trash, and can be put back for 30 days.</dd></div>
+    </dl>
+    <figure>
+      <div class="window"><picture>
+        <source srcset="img/mac-conflict-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/mac-conflict-light.webp" width="920" height="488" loading="lazy" alt="A sheet asking what to do about a photo that already exists, with the phone’s and the Mac’s version side by side">
+      </picture></div>
+      <figcaption>If a name is taken, choose Skip, Keep Both or Replace, once or for the rest.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="head">
+    <h2>Clear out the phone from your desk</h2>
+    <p>One photo at a time, full screen. <kbd>←</kbd> rejects, <kbd>→</kbd> keeps, <kbd>space</kbd> skips.</p>
+  </div>
+  <figure>
+    <div class="window">
+      <img src="img/mac-review-dark.webp" width="2200" height="1237" loading="lazy" alt="Review mode: one photo full screen with Reject on the left, Keep on the right and the key hints below">
+    </div>
+  </figure>
+  <dl class="cols">
+    <div><dt>Review mode</dt><dd>Keep or reject, then one batch action at the end.</dd></div>
+    <div><dt>Duplicates</dt><dd>Exact copies, burst shots and look-alikes. Nothing is deleted until you choose.</dd></div>
+    <div><dt>Smart collections</dt><dd>Largest files, large videos, screenshots, screen recordings, chat media, downloads and old APKs.</dd></div>
+    <div><dt>Storage</dt><dd>What is using the space, by folder and by type.</dd></div>
+  </dl>
+</section>
+
+<section id="phone" class="wrap">
+  <div class="head">
+    <h2>A small app on the phone</h2>
+    <p>Switch it on and the Mac finds it. It asks for each permission once, in plain words.</p>
+  </div>
+  <div class="phones">
+    <figure>
+      <div class="phone"><picture>
+        <source srcset="img/android-notifications-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/android-notifications.webp" width="540" height="1114" loading="lazy" alt="The phone app explaining that it reads notifications from the apps you choose and sends them only to your paired Mac">
+      </picture></div>
+      <figcaption>Notification access is asked for once, in plain words.</figcaption>
+    </figure>
+    <figure>
+      <div class="phone"><picture>
+        <source srcset="img/android-settings-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="img/android-settings.webp" width="540" height="1114" loading="lazy" alt="Phone settings: paired Macs, storage access, notifications to mirror and what is granted">
+      </picture></div>
+      <figcaption>Paired Macs, storage and notifications in one list.</figcaption>
+    </figure>
+    <div class="info">
+      <figure>
+        <div class="strip"><picture>
+          <source srcset="img/android-mirror-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/android-mirror.webp" width="540" height="238" loading="lazy" alt="The Apps tab: a switch to mirror notifications, a search field and filters">
+        </picture></div>
+        <figcaption>Switch mirroring off, or pick apps one by one.</figcaption>
+      </figure>
+      <dl>
+        <div><dt>Pair once</dt><dd>Scan the code on the Mac. After that it reconnects by itself.</dd></div>
+        <div><dt>Stays in view</dt><dd>While it runs, a notification says so and lets you disconnect.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="split">
+    <h2>Next</h2>
+    <dl class="next">
+      <div><dt>Clipboard</dt><dd>Copy on one, paste on the other.</dd><span class="chip">Coming soon</span></div>
+      <div><dt>Messages</dt><dd>Read and reply to texts from the Mac.</dd><span class="chip">Coming soon</span></div>
+      <div><dt>Finder</dt><dd>The phone as a drive in Finder’s sidebar. Not built yet.</dd><span class="chip later">Later</span></div>
+    </dl>
+  </div>
 </section>
 
 <section id="setup" class="wrap split">
@@ -91,7 +189,7 @@
       <li>Install macHand on the phone and turn on <em>All files access</em>.</li>
       <li>On the same Wi-Fi, tap <strong>Scan code on your Mac</strong>, then <strong>Allow</strong>.</li>
     </ol>
-    <p class="small">After that, switch macHand on in the phone app and the Mac reconnects by itself.</p>
+    <p class="small">After that, switch macHand on in the phone app and the Mac reconnects by itself. For notifications, also grant <em>Notification access</em> on the phone.</p>
   </div>
 </section>
 
@@ -111,11 +209,17 @@
       <pre><code>brew install android-platform-tools</code></pre>
       <p>Plug in and accept the prompt. USB debugging gives a computer wide control of the phone, so turn it off when not needed.</p>
     </details>
+    <details><summary>How do I get notifications on the Mac?</summary>
+      <p>On the phone, grant <em>Notification access</em> when the app asks, then choose apps on the Apps tab. On the Mac, the Notifications item in the sidebar lists them, and Settings → Notifications has the switches.</p>
+    </details>
+    <details><summary>Which notifications show up?</summary>
+      <p>The ones that make a sound or alert. Silent, ongoing, media and progress notifications, and macHand’s own, are left out. Dismissing on the Mac also dismisses on the phone unless you turn that off.</p>
+    </details>
     <details><summary>Why All files access?</summary>
       <p>To show and manage every folder, not only photos.</p>
     </details>
-    <details><summary>Where do my files go?</summary>
-      <p>Only between your phone and your paired Mac, encrypted. No cloud, analytics or ads. It doesn’t work over the internet.</p>
+    <details><summary>Where do my files and notifications go?</summary>
+      <p>Only between your phone and your paired Mac, encrypted. The Mac keeps a copy of the notification list. No cloud, analytics or ads. It doesn’t work over the internet.</p>
     </details>
     <details><summary>Which videos play?</summary>
       <p>What macOS can play, such as MP4 and MOV. Others, including many MKV and AVI files, open in VLC or another app after copying.</p>
@@ -135,7 +239,7 @@
       <a data-link="releases" aria-disabled="true">All releases</a>
       <a data-link="issues" aria-disabled="true">Report a problem</a>
     </p>
-    <p>Screenshots show sample files. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
+    <p>Screenshots show sample files and made-up contacts. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
   </div>
 </footer>
 

@@ -64,6 +64,10 @@ Output is `mac/dist/macHand.dmg` (not in git).
 ## Before publishing
 
 - Choose a licence. The repository has none, so others may read the code but not reuse it.
-- Screenshots show sample files only and are captured at 2x (2200 x 1440): keep them that size, or they blur on
-  Retina screens. `transfers*.webp` and `pdf.webp` are crops. There are none yet of review mode, duplicates or the
-  storage view. The PDF crop is white paper, so it has no dark version (the page dims it in dark mode).
+- Screenshots show sample files and made-up contacts only. Mac captures (`mac-*-light|dark.webp`) come from
+  `docs/design/screenshots/` at 2x (2200 px wide for the full windows); the page picks the one that matches the
+  visitor's theme. Android captures have the status bar cropped out. Never use the Android lock-screen shade,
+  Paired Macs or the full Apps list: they show a carrier, the owner's name and installed apps. `android-mirror*`
+  is only the top of the Apps tab, cropped before the first app row. Review mode is dark in both themes, so
+  there is one `mac-review-dark.webp`.
+- The page's colours, radii and type follow `docs/design/design-tokens.md` and `android-tokens.md`.
