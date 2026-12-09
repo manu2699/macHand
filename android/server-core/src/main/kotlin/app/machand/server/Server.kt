@@ -73,6 +73,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -108,6 +109,16 @@ class AndMacServer(
     private val changes: ChangeSource = PollingChangeSource(),
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
+
+    private val listening = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** Macs with an event stream open (fingerprint to count): a connected Mac keeps one open all day. */
+    val connectedMacs: kotlinx.coroutines.flow.StateFlow<Map<String, Int>> get() = listening
+
+    private fun listeningChanged(fp: String, by: Int) = listening.update { m ->
+        val n = (m[fp] ?: 0) + by
+        if (n > 0) m + (fp to n) else m - fp
+    }
 
     /** Actual bound port (useful when config.port == 0). */
     var boundPort: Int = 0
@@ -267,7 +278,13 @@ class AndMacServer(
             get("/events") {
                 val watched = call.request.queryParameters["watch"].orEmpty()
                 val dir = if (watched.isEmpty()) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
-                call.respondBytesWriter(PROTO_STREAM) { events(watched, dir) { writeFrame(this, Event.ADAPTER.encode(it)) } }
+                val fp = clientFingerprint(call)
+                if (fp != null) listeningChanged(fp, 1)
+                try {
+                    call.respondBytesWriter(PROTO_STREAM) { events(watched, dir) { writeFrame(this, Event.ADAPTER.encode(it)) } }
+                } finally {
+                    if (fp != null) listeningChanged(fp, -1)
+                }
             }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {

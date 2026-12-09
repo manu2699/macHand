@@ -132,19 +132,38 @@ private fun Screen() {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("macHand", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-            StatusCard(status, hasFiles) { on ->
-                Prefs.setWanted(ctx, on)
-                if (on) ServerService.start(ctx) else ServerService.stop(ctx)
-            }
-            if (!hasFiles) Card {
-                Title("Let macHand see your files")
-                Note("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.")
-                Primary("Allow access") {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+            val connected by ServerState.connected.collectAsState()
+            val pairing = remember { Pairings.get(ctx) }
+            var peers by remember { mutableStateOf(pairing.peers()) }
+            LaunchedEffect(Unit) { while (true) { peers = pairing.peers(); delay(1000) } }
+            val here = peers.filter { it.fingerprint in connected }
+            val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
+
+            if (hasFiles && status.running && here.isNotEmpty()) {
+                ConnectedCard(here.first().name, here.size)
+                StorageCard()
+                Outlined("Disconnect", turnOff)
+                Macs()
+            } else if (hasFiles && status.running && peers.isNotEmpty()) {
+                Waiting(peers.first().name)
+                ConnectMac(status)
+                Outlined("Stop server", turnOff)
+                Macs()
+            } else {
+                StatusCard(status, hasFiles) { on ->
+                    Prefs.setWanted(ctx, on)
+                    if (on) ServerService.start(ctx) else ServerService.stop(ctx)
                 }
+                if (!hasFiles) Card {
+                    Title("Let macHand see your files")
+                    Note("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.")
+                    Primary("Allow access") {
+                        ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                    }
+                }
+                if (hasFiles) ConnectMac(status)
+                Macs()
             }
-            if (hasFiles) ConnectMac(status)
-            Macs()
             if (!hasNotif) Card {
                 Title("Know when it is on")
                 Note("Allow a notification that shows while your Mac can connect.")
@@ -164,6 +183,75 @@ private fun allowed(ctx: Context, permission: String) =
     ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
 
 private fun notificationsAllowed(ctx: Context) = allowed(ctx, Manifest.permission.POST_NOTIFICATIONS)
+
+@Composable
+private fun Chip(text: String) = Text(
+    text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF7BE0A0),
+    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C3A2A)).padding(horizontal = 10.dp, vertical = 3.dp),
+)
+
+@Composable
+private fun Outlined(text: String, onClick: () -> Unit) = androidx.compose.material3.OutlinedButton(
+    onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
+    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
+
+@Composable
+private fun ConnectedCard(name: String, count: Int) = Card {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(66.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Title("Connected to $name")
+            Note(if (count > 1) "and ${count - 1} more" else "Your Mac can see this phone.")
+        }
+        Chip("Paired")
+    }
+}
+
+@Composable
+private fun Waiting(name: String) = Column(
+    Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+) {
+    Box(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(144.dp))
+    }
+    Text("Waiting for your Mac", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+    Note("Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.", center = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Server running"); Chip("Paired: $name") }
+}
+
+private fun volumesOf(ctx: Context): List<Triple<String, Long, Long>> =
+    ctx.getSystemService(android.os.storage.StorageManager::class.java).storageVolumes.mapNotNull { v ->
+        val dir = v.directory ?: return@mapNotNull null
+        val st = runCatching { android.os.StatFs(dir.path) }.getOrNull() ?: return@mapNotNull null
+        Triple(if (v.isPrimary) "Internal" else "SD card", st.totalBytes, st.totalBytes - st.availableBytes)
+    }
+
+@Composable
+private fun StorageCard() {
+    val ctx = LocalContext.current
+    var vols by remember { mutableStateOf(volumesOf(ctx)) }
+    LaunchedEffect(Unit) { while (true) { vols = volumesOf(ctx); delay(5000) } }
+    if (vols.isEmpty()) return
+    Card {
+        Title("Storage")
+        vols.forEachIndexed { i, (label, total, used) ->
+            Note("$label · ${gb(used)} of ${gb(total)} used")
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { if (total > 0) used.toFloat() / total else 0f },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = if (i == 0) MaterialTheme.colorScheme.primary else Green,
+                trackColor = MaterialTheme.colorScheme.outlineVariant, gapSize = 0.dp, drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+private fun gb(bytes: Long) = "%.0f GB".format(bytes / 1e9)
 
 @Composable
 private fun StatusCard(status: ServerStatus, hasFiles: Boolean, onToggle: (Boolean) -> Unit) = Card {

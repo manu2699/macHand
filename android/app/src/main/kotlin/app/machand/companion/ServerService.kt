@@ -17,6 +17,7 @@ import app.machand.server.TlsIdentity
 import app.machand.server.Trash
 import app.machand.server.Uploads
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
@@ -33,12 +34,18 @@ object ServerState {
     private val _status = MutableStateFlow(ServerStatus())
     val status: StateFlow<ServerStatus> = _status
     internal fun set(s: ServerStatus) { _status.value = s }
+
+    private val _connected = MutableStateFlow<Set<String>>(emptySet())
+    /** Fingerprints of the Macs connected right now. */
+    val connected: StateFlow<Set<String>> = _connected
+    internal fun setConnected(fps: Set<String>) { _connected.value = fps }
 }
 
 /** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
 class ServerService : Service() {
     private var server: AndMacServer? = null
     private var advertiser: Advertiser? = null
+    private var watcher: kotlinx.coroutines.Job? = null
     private var volumes: Volumes? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
@@ -89,6 +96,9 @@ class ServerService : Service() {
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
             s.start()
             server = s
+            watcher = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                s.connectedMacs.collect { ServerState.setConnected(it.keys) }
+            }
             advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
             ServerState.set(
                 ServerStatus(
@@ -121,6 +131,8 @@ class ServerService : Service() {
     }
 
     override fun onDestroy() {
+        watcher?.cancel(); watcher = null
+        ServerState.setConnected(emptySet())
         advertiser?.stop(); advertiser = null
         server?.stop(); server = null
         volumes?.close(); volumes = null
