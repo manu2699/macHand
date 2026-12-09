@@ -172,6 +172,7 @@ struct TransfersButton: View {
                 Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
             }
         }
+        .buttonStyle(IconChrome())
         .help("Transfers")
         .popover(isPresented: $model.showingTransfers, arrowEdge: .bottom) { TransferPanel().environmentObject(model) }
     }
@@ -191,7 +192,7 @@ struct TransferPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(summary).font(.headline).monospacedDigit()
+                Text(summary).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).monospacedDigit()
                 Spacer()
                 if model.transfers.contains(where: { !$0.state.finished && $0.state != .paused }) {
                     Button("Pause All") { model.pauseAllTransfers() }.smallButton()
@@ -201,9 +202,9 @@ struct TransferPanel: View {
                 Button("Clear") { model.clearFinishedTransfers() }
                     .smallButton().disabled(!model.transfers.contains { $0.state.finished })
             }.padding(Space.m)
-            Divider()
+            Rectangle().fill(Theme.separator).frame(height: 1)
             if model.transfers.isEmpty {
-                Text("No transfers.").foregroundStyle(.secondary).padding(Space.xl)
+                Text("No transfers.").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(Space.xl)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -213,7 +214,7 @@ struct TransferPanel: View {
                     }
                 }.frame(height: min(6, CGFloat(model.transfers.count)) * Self.row)
             }
-        }.frame(width: 360)
+        }.frame(width: 360).background(Glass(tint: Theme.windowGlass, material: .popover))
     }
 
     private var summary: String {
@@ -243,12 +244,18 @@ private struct TransferRow: View {
         HStack(spacing: Space.s) {
             Image(nsImage: icon).resizable().frame(width: Space.xxl, height: Space.xxl).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(t.name).lineLimit(1).truncationMode(.middle)
+                Text(t.name).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 if !t.state.finished {
-                    ProgressView(value: Double(t.done), total: Double(max(t.size, 1))).controlSize(.small)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.NS.separatorSoft.asColor)
+                        GeometryReader { g in
+                            Capsule().fill(t.state == .paused ? Theme.textTertiary : Theme.accent)
+                                .frame(width: g.size.width * CGFloat(min(1, Double(t.done) / Double(max(t.size, 1)))))
+                        }
+                    }.frame(height: 4)
                 }
-                Text(detail).font(.subheadline).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(t.state == .failed ? AnyShapeStyle(Tint.error) : AnyShapeStyle(.secondary))
+                Text(detail).font(Theme.Font.meta).monospacedDigit().lineLimit(1)
+                    .foregroundStyle(t.state == .failed ? Theme.error : Theme.textSecondary)
                     .help(detail)
             }
             Spacer(minLength: 0)
@@ -299,3 +306,5 @@ private struct TransferRow: View {
             .help(help).accessibilityLabel(help)
     }
 }
+
+private extension NSColor { var asColor: Color { Color(nsColor: self) } }

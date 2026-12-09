@@ -60,6 +60,7 @@ struct BrowserView: View {
                     else if model.location == .storage { StorageView() }
                     else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
                     else if model.location == .notifications { NotificationsView() }
+                    else if model.location == .collections { HubView() }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
@@ -92,7 +93,16 @@ struct ToolbarBar: View {
             Text(inTrash ? model.screenTitle : model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 .layoutPriority(0)
             Spacer(minLength: 8)
-            if model.location == .trash {
+            if model.location == .collections {
+                Button { model.startReviewFromHub() } label: {
+                    HStack(spacing: 6) { Image(systemName: "play").font(.system(size: 11)); Text("Start review") }
+                        .font(Theme.Font.control).foregroundStyle(.white).padding(.horizontal, 11).frame(height: Theme.Size.controlHeight)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
+                            .fill(LinearGradient(colors: [Theme.accent, Color(red: 0.416, green: 0.361, blue: 1)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(.white.opacity(0.3)))
+                }.buttonStyle(.plain)
+            } else if model.location == .trash {
                 HStack(spacing: 8) {
                     Button("Restore") { model.restore(Array(model.trashSelection)) }
                         .buttonStyle(BorderedChrome()).disabled(model.trashSelection.isEmpty)
@@ -225,7 +235,7 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 38)          // room for the traffic lights
             if model.state == .connected { DeviceCard().padding(.horizontal, 10).padding(.bottom, 4) }
-            SourceList(groups: groups, selection: model.location, drop: drop) { target in
+            SourceList(groups: groups, selection: model.collection != nil ? .collections : model.location, drop: drop) { target in
                 // After the table has finished with the click: opening a folder updates this list again.
                 DispatchQueue.main.async { if target != model.location { model.go(target) } }
             }
@@ -252,7 +262,7 @@ private struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
-        case .collection, .storage, .duplicates, .notifications:
+        case .collection, .storage, .duplicates, .notifications, .collections:
             return []
         }
     }
@@ -266,9 +276,8 @@ private struct Sidebar: View {
                            help: v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
         }
         places.append(.init(title: "Trash", symbol: "trash", location: .trash))
-        var cleanup = SmartCollection.allCases.map {
-            SourceList.Row(title: $0.title, symbol: Symbol.collection($0), location: .collection($0), help: $0.explanation)
-        }
+        var cleanup = [SourceList.Row(title: "Smart collections", symbol: "square.stack.3d.up", location: .collections,
+                                      help: "Largest files, large videos, screenshots and more")]
         cleanup.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
                              help: "Exact copies, burst shots and similar photos"))
         cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))

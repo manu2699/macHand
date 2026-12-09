@@ -54,7 +54,7 @@ struct ThumbGrid: NSViewRepresentable {
     }
 
     static func iconLayout() -> NSCollectionViewFlowLayout {
-        let layout = NSCollectionViewFlowLayout()
+        let layout = LeftAlignedFlowLayout()
         layout.itemSize = Metric.gridCell
         layout.minimumInteritemSpacing = Space.s
         layout.minimumLineSpacing = 0
@@ -890,3 +890,20 @@ struct ThumbGrid: NSViewRepresentable {
     }
 }
 
+
+
+/// Rows start at the left edge and keep the minimum gap, as in the design; the stock layout spreads them out.
+final class LeftAlignedFlowLayout: NSCollectionViewFlowLayout {
+    override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+        let found = super.layoutAttributesForElements(in: rect)
+        var rowY: CGFloat = -.greatestFiniteMagnitude
+        var x = sectionInset.left
+        return found.map { a in
+            guard a.representedElementCategory == .item, let copy = a.copy() as? NSCollectionViewLayoutAttributes else { return a }
+            if abs(copy.frame.minY - rowY) > 1 { rowY = copy.frame.minY; x = sectionInset.left }
+            copy.frame.origin.x = x
+            x += copy.frame.width + minimumInteritemSpacing
+            return copy
+        }
+    }
+}

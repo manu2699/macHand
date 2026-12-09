@@ -14,11 +14,15 @@ struct WelcomeView: View {
     @StateObject private var ui = Toggles()
 
     var body: some View {
-        if let phone = model.pairedDevices.first, !ui.adding {
-            looking(for: phone)
-        } else {
-            AddPhone(cancel: model.pairedDevices.isEmpty ? nil : { ui.adding = false })
+        Group {
+            if let phone = model.pairedDevices.first, !ui.adding {
+                looking(for: phone)
+            } else {
+                AddPhone(cancel: model.pairedDevices.isEmpty ? nil : { ui.adding = false })
+            }
         }
+        .background(Glass(tint: Theme.windowGlass))
+        .ignoresSafeArea()
     }
 
     private func looking(for phone: PairedDevice) -> some View {
@@ -27,18 +31,18 @@ struct WelcomeView: View {
         return StateView(
             symbol: Symbol.phone,
             title: away ? "Disconnected from \(phone.name)"
-                : connecting && model.error == nil ? "Connecting to \(phone.name)…" : "Looking for \(phone.name)…",
+                : connecting && model.error == nil ? "Connecting to \(phone.name)…" : "\(phone.name) is not connected",
             message: away ? "Your files stay on the phone."
-                : "Turn on macHand on your phone. Use the same Wi-Fi on both, or plug in a cable.",
+                : "Open the companion app on the phone and make sure it is on the same Wi-Fi network, or plug in a cable.",
             busy: !away
         ) {
             VStack(spacing: Space.m) {
                 if let e = model.error { ErrorLine(text: e) }
                 HStack(spacing: Space.s) {
-                    Button("Add Another Phone…") { ui.adding = true }.secondaryButton()
-                    Button(away ? "Connect" : "Try Now") { model.connect(phone) }.primaryButton().disabled(connecting)
+                    Button(away ? "Connect" : "Reconnect") { model.connect(phone) }.primaryButton().disabled(connecting)
+                    Button("Forget this phone") { model.forget(phone) }.secondaryButton()
                 }
-                Button("Forget This Phone…") { model.forget(phone) }.inlineButton()
+                Button("Add Another Phone…") { ui.adding = true }.inlineButton()
             }
         }
     }
@@ -62,27 +66,29 @@ private struct AddPhone: View {
     @StateObject private var ui = Toggles()
 
     var body: some View {
-        VStack(spacing: Space.l) {
-            Text("Add Your Android Phone").font(.title.weight(.semibold))
-            VStack(alignment: .leading, spacing: Space.s) {
-                step(1, "Open macHand on your phone.")
-                step(2, "Tap **Scan code on your Mac** and point the phone here.")
-                step(3, "Tap **Allow** on the phone.")
-            }
-            if model.state == .connecting {
-                ProgressView("Adding your phone…").controlSize(.small).frame(height: Metric.pairingCode)
-            } else if let offer = model.offer, let code = PairingCode.image(offer.url) {
-                Image(nsImage: code)
-                    .interpolation(.none).resizable()
-                    .frame(width: Metric.pairingCode, height: Metric.pairingCode)
-                    .padding(Space.m)
-                    .background(.white, in: RoundedRectangle(cornerRadius: Radius.large))   // scanners need dark on light
-                    .accessibilityLabel("Code for your phone to scan")
-            }
-            if let cancel { Button("Cancel", action: cancel).secondaryButton().keyboardShortcut(.cancelAction) }
-            if let e = model.error { ErrorLine(text: e) }
-            VStack(spacing: Space.s) {
-                Button(ui.pasting ? "Hide" : "Paste a code instead") { ui.pasting.toggle() }.inlineButton()
+        HStack(alignment: .center, spacing: 48) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Connect your Android phone").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
+                VStack(alignment: .leading, spacing: 12) {
+                    step(1, "Install the companion app", "Get the APK from the releases page and open it on your phone.")
+                    step(2, "Allow access to files", "The app asks once for All files access.")
+                    step(3, "Tap Scan and point it at this code", "The phone asks you to allow this Mac.")
+                }.padding(.top, 20)
+                HStack(spacing: 8) {
+                    if model.state == .connecting {
+                        ProgressView().controlSize(.small)
+                        Text("Adding your phone…")
+                    } else {
+                        Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                        Text("Waiting for your phone…")
+                    }
+                }.font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 16)
+                HStack(spacing: 14) {
+                    if let cancel { Button("Cancel", action: cancel).buttonStyle(BorderedChrome()).keyboardShortcut(.cancelAction) }
+                    Button(ui.pasting ? "Hide" : "Enter code manually") { ui.pasting.toggle() }
+                        .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
+                }.padding(.top, 14)
+                if let e = model.error { ErrorLine(text: e).padding(.top, 10) }
                 if ui.pasting {
                     HStack(spacing: Space.s) {
                         TextField("On the phone: Show a code instead, then Copy code", text: $model.payloadText)
@@ -91,24 +97,39 @@ private struct AddPhone: View {
                             .smallButton()
                         Button("Add") { model.pair() }.smallButton()
                             .disabled(model.payloadText.isEmpty || model.state == .connecting)
-                    }
+                    }.padding(.top, 10)
+                }
+            }
+            .frame(maxWidth: 360, alignment: .leading)
+            VStack(spacing: 8) {
+                if let offer = model.offer, let code = PairingCode.image(offer.url) {
+                    Image(nsImage: code)
+                        .interpolation(.none).resizable()
+                        .frame(width: Metric.pairingCode, height: Metric.pairingCode)
+                        .padding(Space.m)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))   // scanners need dark on light
+                        .accessibilityLabel("Code for your phone to scan")
+                } else {
+                    RoundedRectangle(cornerRadius: 12).fill(.white).frame(width: Metric.pairingCode + 32, height: Metric.pairingCode + 32)
                 }
             }
         }
-        .frame(maxWidth: Metric.textColumn + Space.xxl)
         .padding(Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Glass(tint: Theme.windowGlass))
         .animation(Motion.standard, value: ui.pasting)
         // A fresh one-time code for as long as this screen is up, and none after.
         .onAppear { model.offerCode() }
         .onDisappear { model.withdrawCode() }
     }
 
-    private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "\(n).circle.fill").imageScale(.large).foregroundStyle(.tint)
-                .accessibilityLabel("Step \(n)")
-            Text(text).fixedSize(horizontal: false, vertical: true)
+    private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)").font(Theme.Font.meta).foregroundStyle(Theme.accent).frame(width: 16, alignment: .center).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text)
+                Text(detail).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .accessibilityElement(children: .combine)
     }

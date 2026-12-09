@@ -271,77 +271,129 @@ private struct ReviewView: View {
 
     private var session: ReviewSession { state.session }
 
+    private static let bg = Color(red: 0.067, green: 0.067, blue: 0.075)
+    private static let keep = Color(red: 0.42, green: 0.82, blue: 0.45)
+    private static let reject = Color(red: 0.95, green: 0.5, blue: 0.42)
+
     var body: some View {
         VStack(spacing: 0) {
             header
             ZStack {
                 Stage(view: stage).opacity(state.summing ? 0 : 1)
+                if !state.summing { sides }
                 if state.summing { summary }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !state.summing { footer }
         }
-        .background(Color.black)
+        .background(Self.bg)
+        .environment(\.colorScheme, .dark)
     }
 
     private var header: some View {
-        HStack(spacing: Space.l) {
-            Button { controller.leave() } label: { Image(systemName: "xmark") }
-                .inlineButton().help("Leave (Esc)").accessibilityLabel("Leave review")
-            VStack(alignment: .leading, spacing: 2) {
-                if let e = session.current, !state.summing {
-                    Text(e.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                    Text(([Format.bytes(e.size), Format.date(ms: e.takenMs > 0 ? e.takenMs : e.modifiedMs), state.info])
+        HStack(spacing: 14) {
+            Button { controller.leave() } label: {
+                HStack(spacing: 4) { Image(systemName: "xmark").font(.system(size: 10)); Text("Exit") }
+                    .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
+            }.buttonStyle(.plain).help("Leave (Esc)").accessibilityLabel("Leave review")
+            if let e = session.current, !state.summing {
+                Text(e.name).font(Theme.Font.bodyStrong).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                    .help(([Format.bytes(e.size), Format.date(ms: e.takenMs > 0 ? e.takenMs : e.modifiedMs), state.info])
                         .filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                } else {
-                    Text("Review").font(.headline)
-                }
+            } else {
+                Text("Review").font(Theme.Font.bodyStrong).foregroundStyle(.white)
             }
+            Text("\(min(session.index + 1, session.items.count)) of \(session.items.count)")
+                .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.12))
+                GeometryReader { g in
+                    Capsule().fill(Theme.accent)
+                        .frame(width: g.size.width * CGFloat(session.items.isEmpty ? 0 : Double(min(session.index + 1, session.items.count)) / Double(session.items.count)))
+                }
+            }.frame(width: 180, height: 4)
             Spacer()
             if !state.summing, let e = session.current, let d = session.decisions[e.id], d != .skip {
                 Label(d == .keep ? "Kept" : "Rejected", systemImage: d == .keep ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .foregroundStyle(d == .keep ? Color.green : Color.red)
+                    .font(Theme.Font.caption).foregroundStyle(d == .keep ? Self.keep : Self.reject)
             }
-            Text("\(min(session.index + 1, session.items.count)) of \(session.items.count)").monospacedDigit()
-            Text("\(session.chosen(.keep).count) kept, \(session.chosen(.reject).count) rejected")
-                .foregroundStyle(.secondary).monospacedDigit()
+            Text("Kept \(session.chosen(.keep).count) · Rejected \(session.chosen(.reject).count)")
+                .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
         }
-        .padding(Space.l)
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+    }
+
+    /// Reject on the left, Keep on the right, as the arrow keys are.
+    private var sides: some View {
+        HStack {
+            side("xmark", "Reject", Self.reject) { controller.decide(.reject) }
+            Spacer()
+            side("checkmark", "Keep", Self.keep) { controller.decide(.keep) }
+        }.padding(.horizontal, 24)
+    }
+
+    private func side(_ symbol: String, _ label: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 26, weight: .light))
+                Text(label).font(Theme.Font.caption.weight(.semibold))
+            }.foregroundStyle(color).frame(width: 72, height: 90).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func key(_ k: String, _ label: String) -> some View {
+        HStack(spacing: 6) {
+            Text(k).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)))
+            Text(label).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
+        }
     }
 
     private var footer: some View {
-        HStack(spacing: Space.l) {
-            Button("Reject  (X)") { controller.decide(.reject) }
-            Button("Skip  (Space)") { controller.decide(.skip) }
-            Button("Keep  (K)") { controller.decide(.keep) }
+        HStack(spacing: 18) {
             Spacer()
-            Text("← → look   U undo   Return finish").foregroundStyle(.secondary).font(.subheadline)
-            Button("Undo") { controller.undo() }.disabled(!session.canUndo)
-            Button("Finish") { controller.sum() }
+            key("←", "Reject"); key("→", "Keep"); key("Space", "Skip"); key("U", "Undo"); key("↩", "Finish")
+            Spacer()
+            Button("Undo") { controller.undo() }.buttonStyle(BorderedChrome()).disabled(!session.canUndo)
+            Button("Finish") { controller.sum() }.buttonStyle(BorderedChrome(prominent: true))
         }
-        .padding(Space.l)
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+    }
+
+    private func count(_ n: Int, _ label: String, _ color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(n)").font(.system(size: 22, weight: .semibold)).foregroundStyle(color).monospacedDigit()
+            Text(label).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+        }.frame(maxWidth: .infinity)
     }
 
     private var summary: some View {
         let kept = session.chosen(.keep), rejected = session.chosen(.reject)
         let size: ([FileEntry]) -> String = { Format.bytes($0.reduce(0) { $0 + $1.size }) }
         let rest = session.items.count - kept.count - rejected.count
-        return VStack(spacing: Space.l) {
-            Text("\(kept.count) kept, \(rejected.count) rejected, \(rest) left as they are")
-                .font(.title2.weight(.semibold)).monospacedDigit()
-            Button("Transfer \(Format.count(kept.count, "Kept File")) to Mac…  (\(size(kept)))") { controller.moveKept() }
-                .controlSize(.large).disabled(kept.isEmpty)
-            Text("Each original goes to the phone’s Trash only after its copy has been checked.")
-                .foregroundStyle(.secondary).font(.subheadline)
-            Button("Delete \(Format.count(rejected.count, "Rejected File"))  (\(size(rejected)))") { controller.trashRejected() }
-                .controlSize(.large).disabled(rejected.isEmpty)
-            Text("You can put them back for 30 days.").foregroundStyle(.secondary).font(.subheadline)
-            HStack {
-                Button("Back to Review") { controller.back() }.disabled(session.items.isEmpty)
-                Button(kept.isEmpty && rejected.isEmpty ? "Close" : "Discard Choices") { controller.close() }
-            }
-            .padding(.top, Space.l)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Review finished").font(Theme.Font.titleSmall).foregroundStyle(.white)
+            Text("\(session.items.count) items reviewed. Each original goes to the phone’s Trash only after its copy has been checked, and you can put them back for 30 days.")
+                .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 10)
+            HStack { count(kept.count, "Keep", Self.keep); count(rejected.count, "Reject", Self.reject); count(rest, "Skipped", Theme.textSecondary) }
+                .padding(.vertical, 16)
+            Button { controller.moveKept() } label: {
+                Text("Transfer \(kept.count) kept to Mac… (\(kept.isEmpty ? "0 KB" : size(kept)))").frame(maxWidth: .infinity)
+            }.buttonStyle(BorderedChrome(prominent: true)).disabled(kept.isEmpty)
+            Button { controller.trashRejected() } label: {
+                Text("Delete \(rejected.count) rejected (\(rejected.isEmpty ? "0 KB" : size(rejected)))").frame(maxWidth: .infinity)
+            }.buttonStyle(BorderedChrome()).disabled(rejected.isEmpty).padding(.top, 8)
+            HStack(spacing: 18) {
+                Button("Keep reviewing") { controller.back() }.buttonStyle(.plain).foregroundStyle(Theme.accent).disabled(session.items.isEmpty)
+                Button(kept.isEmpty && rejected.isEmpty ? "Close" : "Discard choices") { controller.close() }
+                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
+            }.font(Theme.Font.caption).frame(maxWidth: .infinity).padding(.top, 14)
         }
+        .padding(20).frame(width: 400)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.1)))
     }
 }

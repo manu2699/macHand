@@ -44,6 +44,9 @@ struct SettingsView: View {
             NotificationSettings(notes: model.notifications).tabItem { Label("Notifications", systemImage: "bell") }.tag("notifications")
         }
         .frame(width: Metric.settingsWidth)
+        .font(Theme.Font.body)
+        .tint(Theme.accent)
+        .background(Glass(tint: Theme.windowGlass))
     }
 }
 
@@ -128,7 +131,7 @@ struct SettingsNote: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.subheadline).foregroundStyle(.secondary)
+        Text(text).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: Metric.settingsNote, alignment: .leading)
     }

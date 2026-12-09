@@ -130,6 +130,7 @@ final class ThumbItem: NSCollectionViewItem {
         cell.hasThumb = !e.thumbVersion.isEmpty
         cell.aspect = ThumbImage.aspect(of: e)
         cell.isVideo = e.kind == .video
+        cell.durationText = e.kind == .video && e.durationMs > 0 ? Format.clock(ms: e.durationMs) : ""
         cell.setAccessibilityLabel("\(e.name), \(FileIcon.kind(of: e))")
         mark(onMac)
         update(image: image, failed: failed)
@@ -168,6 +169,9 @@ final class ThumbItem: NSCollectionViewItem {
         /// Small cells have no name, so a video says what it is.
         var isVideo = false { didSet { needsLayout = true } }
         private let play = NSImageView()
+        /// Videos say how long they are, bottom left on the picture.
+        private let duration = NSTextField(labelWithString: "")
+        var durationText = "" { didSet { if durationText != oldValue { duration.stringValue = durationText; needsLayout = true } } }
         var name = "" { didSet { if name != oldValue { fittedFor = 0; needsLayout = true } } }
         private var fittedFor: CGFloat = 0
         var selected = false { didSet { restyle() } }
@@ -195,7 +199,13 @@ final class ThumbItem: NSCollectionViewItem {
             play.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Video")?
                 .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
                     .applying(.init(paletteColors: [.white, NSColor.black.withAlphaComponent(0.5)])))
-            for v in [picture, icon, label, badge, play] as [NSView] { addSubview(v) }
+            duration.font = Theme.NSFonts.duration
+            duration.textColor = .white
+            duration.alignment = .center
+            duration.wantsLayer = true
+            duration.layer?.backgroundColor = Theme.NS.scrim.cgColor
+            duration.layer?.cornerRadius = Theme.Radius.pill
+            for v in [picture, icon, label, badge, play, duration] as [NSView] { addSubview(v) }
             setAccessibilityElement(true)
             setAccessibilityRole(.image)
         }
@@ -231,6 +241,10 @@ final class ThumbItem: NSCollectionViewItem {
             badge.frame = NSRect(x: box.maxX - 20, y: box.maxY - 20, width: 16, height: 16)
             play.frame = NSRect(x: box.minX + 4, y: box.maxY - 20, width: 16, height: 16)
             play.isHidden = !(compact && isVideo)
+            duration.sizeToFit()
+            let dw = duration.frame.width + 8
+            duration.frame = NSRect(x: box.minX + 4, y: box.maxY - 20, width: dw, height: 16)
+            duration.isHidden = compact || durationText.isEmpty
             label.isHidden = compact
             label.frame = NSRect(x: 0, y: box.maxY + 6, width: bounds.width, height: 32)
             if !compact, fittedFor != label.frame.width {

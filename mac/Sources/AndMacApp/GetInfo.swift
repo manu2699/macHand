@@ -73,30 +73,54 @@ private struct InfoView: View {
     let thumbnail: IOSurface?
     @ObservedObject var details: InfoRows
 
+    private static let main: Set<String> = ["Where", "Created", "Modified", "On this Mac", "Capacity", "Available", "Size"]
+    private var subtitle: String {
+        let kind = details.rows.first { $0.0 == "Kind" }?.1 ?? ""
+        let size = details.rows.first { $0.0 == "Size" }?.1.components(separatedBy: " (").first ?? ""
+        return [kind, size].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    private var primary: [(String, String)] { details.rows.filter { Self.main.contains($0.0) && $0.0 != "Size" || ($0.0 == "Size" && subtitle.isEmpty) } }
+    private var more: [(String, String)] { details.rows.filter { !Self.main.contains($0.0) && $0.0 != "Kind" } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            HStack(spacing: Space.m) {
-                Group {
-                    if let thumbnail { SurfaceView(surface: thumbnail) }
-                    else { Image(nsImage: icon).resizable() }
-                }
-                .frame(width: 48, height: 48)
-                .accessibilityHidden(true)
-                Text(name).font(.headline).textSelection(.enabled).lineLimit(3)
+        VStack(spacing: 0) {
+            Group {
+                if let thumbnail { SurfaceView(surface: thumbnail) }
+                else { Image(nsImage: icon).resizable().scaledToFit().padding(30) }
             }
-            Divider()
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.s, verticalSpacing: Space.xs) {
-                ForEach(details.rows, id: \.0) { row in
-                    GridRow {
-                        Text("\(row.0):").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                        Text(row.1).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            .frame(width: 118, height: 118)
+            .background(Color(nsColor: Theme.NS.thumbs[name.count % Theme.NS.thumbs.count]))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
+            .padding(.top, 20)
+            Text(name).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).textSelection(.enabled).lineLimit(3)
+                .multilineTextAlignment(.center).padding(.top, 10)
+            Text(subtitle).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 2)
+            Rectangle().fill(Theme.separator).frame(height: 1).padding(.top, 12)
+            grid(primary).padding(.top, 8)
+            if !more.isEmpty {
+                Rectangle().fill(Theme.separatorSoft).frame(height: 1).padding(.top, 8)
+                Text("MORE INFO").font(Theme.Font.section).foregroundStyle(Theme.textSecondary).padding(.top, 8)
+                grid(more).padding(.top, 4)
             }
-            .font(.subheadline)
+            Spacer(minLength: 16)
         }
-        .padding(Space.l)
-        .frame(width: 320, alignment: .leading)
+        .padding(.horizontal, 16)
+        .frame(width: 380, alignment: .top)
+        .frame(minHeight: 420)
+        .background(Glass(tint: Theme.windowGlass))
+    }
+
+    private func grid(_ rows: [(String, String)]) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 5) {
+            ForEach(rows, id: \.0) { row in
+                GridRow {
+                    Text(row.0).foregroundStyle(Theme.textSecondary).gridColumnAlignment(.trailing)
+                    Text(row.1).foregroundStyle(Theme.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(Theme.Font.caption)
     }
 
     private struct SurfaceView: NSViewRepresentable {
@@ -104,7 +128,7 @@ private struct InfoView: View {
         func makeNSView(context: Context) -> NSView {
             let view = NSView()
             view.wantsLayer = true
-            view.layer?.contentsGravity = .resizeAspect
+            view.layer?.contentsGravity = .resizeAspectFill
             view.layer?.contents = surface
             return view
         }

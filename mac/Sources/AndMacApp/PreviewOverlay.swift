@@ -76,10 +76,11 @@ final class PreviewOverlay: NSVisualEffectView {
         super.init(frame: frame)
         material = .windowBackground       // follows light/dark, and turns opaque with Reduce Transparency
         state = .active
-        title.font = Fonts.title
+        title.font = Theme.NSFonts.bodyStrong
+        title.textColor = Theme.NS.text
         title.lineBreakMode = .byTruncatingMiddle
-        detail.font = Fonts.caption
-        detail.textColor = .secondaryLabelColor
+        detail.font = Theme.NSFonts.meta
+        detail.textColor = Theme.NS.textSecondary
         detail.lineBreakMode = .byTruncatingTail
         message.alignment = .center
         message.textColor = .secondaryLabelColor
@@ -91,8 +92,8 @@ final class PreviewOverlay: NSVisualEffectView {
         note.lineBreakMode = .byTruncatingMiddle
         undoButton.controlSize = .small
         undoButton.isHidden = true
-        position.font = Fonts.caption
-        position.textColor = .secondaryLabelColor
+        position.font = Theme.NSFonts.meta
+        position.textColor = Theme.NS.textSecondary
         for v in [title, detail, position, message, spinner, previous, following, closer,
                   shareButton, saveButton, transferButton, deleteButton, previewAppButton, defaultAppButton, note, undoButton] as [NSView] { addSubview(v) }
         for (button, action) in [(shareButton, #selector(shareClicked)), (saveButton, #selector(saveClicked)),
@@ -232,7 +233,7 @@ final class PreviewOverlay: NSVisualEffectView {
     private func updatePosition() {
         updateApps()
         title.stringValue = items[index].name
-        position.stringValue = "\((index + 1).formatted()) of \(items.count.formatted())"
+        position.stringValue = "\((index + 1).formatted()) of \(items.count.formatted())   ·   ← → to move · Space to close"
         previous.isEnabled = index > 0
         following.isEnabled = index < items.count - 1
     }

@@ -116,6 +116,7 @@ enum Controls {
         let button = NSButton(image: image, target: nil, action: nil)
         button.bezelStyle = .accessoryBarAction
         button.showsBorderOnlyWhileMouseInside = true
+        button.contentTintColor = Theme.NS.textSecondary
         button.toolTip = name
         button.setAccessibilityLabel(name)
         return button
@@ -143,13 +144,13 @@ struct StateView<Actions: View>: View {
             Image(systemName: symbol)
                 .font(.system(size: Metric.stateSymbol, weight: .light))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.iconGrey)
                 .frame(height: Metric.stateSymbol + Space.s)
                 .accessibilityHidden(true)
-            Text(title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+            Text(title).font(Theme.Font.titleSmall).foregroundStyle(Theme.text).multilineTextAlignment(.center)
             if !message.isEmpty {
                 // No `fixedSize`: measured at zero width it asks for a very tall view and pushes the bars out.
-                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(4)
+                Text(message).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center).lineLimit(4)
             }
             // A fixed slot, so switching between "busy" and "waiting" does not move anything.
             ProgressView().controlSize(.small).opacity(busy ? 1 : 0).accessibilityHidden(!busy)

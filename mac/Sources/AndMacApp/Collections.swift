@@ -58,6 +58,7 @@ extension AppModel {
         }
         if Task.isCancelled || collection != c { return }
         collecting = false
+        if reviewWhenLoaded { reviewWhenLoaded = false; startReview() }
         if quietly, !whole || Set(fresh) == Set(collected) { return }
         collected = fresh
         present()

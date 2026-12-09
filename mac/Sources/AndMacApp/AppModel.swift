@@ -6,7 +6,7 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
-    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications }
+    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications, collections }
     enum ViewMode: String { case icons, list, gallery, timeline }
     enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
@@ -145,6 +145,9 @@ final class AppModel: ObservableObject {
     private var errorTask: Task<Void, Never>?
     /// The open smart collection's files, as the phone finds them.
     var collected: [FileEntry] = []
+    @Published var hubStats: [SmartCollection: HubStat] = [:]
+    var hubTask: Task<Void, Never>?
+    var reviewWhenLoaded = false
     private(set) var capabilities: Set<String> = []
     /// The phone's notifications (006).
     let notifications = PhoneNotifications()
@@ -540,7 +543,7 @@ final class AppModel: ObservableObject {
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
         conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
-        collectionTask?.cancel(); collected = []; collecting = false; storageTask?.cancel()
+        collectionTask?.cancel(); hubTask?.cancel(); hubStats = [:]; collected = []; collecting = false; storageTask?.cancel()
         review?.close()
         duplicates.reset()
         search = ""; filter = .all; location = .folder(""); path = ""; notice = ""; undoable = []; clipboard = []; reveal = nil; trashSize = 0
@@ -562,7 +565,7 @@ final class AppModel: ObservableObject {
     /// Files from all over the phone, not one folder's: they say where they are and nothing can be dropped on them.
     var showsResults: Bool { isSearching || collection != nil }
     /// A view of its own covers the files.
-    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates || location == .notifications }
+    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates || location == .notifications || location == .collections }
     var canGoUp: Bool { inFolder && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
 
     /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
@@ -592,6 +595,7 @@ final class AppModel: ObservableObject {
         case .storage: openStorage(remember: remember)
         case .duplicates: openDuplicates(remember: remember)
         case .notifications: openNotifications(remember: remember)
+        case .collections: openCollections(remember: remember)
         }
     }
 
@@ -606,6 +610,7 @@ final class AppModel: ObservableObject {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
         let here = location == .trash ? "Trash" : location == .storage ? "Storage"
             : location == .duplicates ? "Duplicates" : location == .notifications ? "Notifications"
+            : location == .collections ? "Smart collections"
             : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
@@ -613,7 +618,7 @@ final class AppModel: ObservableObject {
     /// The toolbar's title on screens that are not a folder of files: just the screen's name.
     var screenTitle: String {
         location == .trash ? "Trash" : location == .storage ? "Storage" : location == .duplicates ? "Duplicates"
-            : location == .notifications ? "Notifications" : title
+            : location == .notifications ? "Notifications" : location == .collections ? "Smart collections" : title
     }
 
     func name(of folder: String) -> String {
