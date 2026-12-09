@@ -39,6 +39,9 @@ object ServerState {
     private val _connected = MutableStateFlow<Set<String>>(emptySet())
     /** Fingerprints of the Macs connected right now. */
     val connected: StateFlow<Set<String>> = _connected
+    /** Turns every connected Mac away for a few minutes; they stay paired. Set while the server runs. */
+    @Volatile var disconnectAll: (() -> Unit)? = null
+
     internal fun setConnected(fps: Set<String>) { _connected.value = fps }
 
     private val _transfers = MutableStateFlow<List<app.machand.server.ActiveTransfer>>(emptyList())
@@ -112,6 +115,7 @@ class ServerService : Service() {
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
             s.start()
             server = s
+            ServerState.disconnectAll = { s.disconnectAll() }
             val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
             scope.launch { s.activity.active.collect { ServerState.setTransfers(it) } }
             scope.launch { s.macViews.collect { ServerState.setViews(it) } }
@@ -159,6 +163,7 @@ class ServerService : Service() {
     }
 
     override fun onDestroy() {
+        ServerState.disconnectAll = null
         watcher?.cancel(); watcher = null
         ServerState.setTransfers(emptyList()); ServerState.setViews(emptyMap()); ServerState.setSpeed(0)
         ServerState.setConnected(emptySet())

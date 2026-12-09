@@ -143,7 +143,7 @@ private fun Screen() {
                 ConnectedCard(here.first().name, here.size, here.first().fingerprint)
                 TransfersCard()
                 StorageCard()
-                Outlined("Disconnect", turnOff)
+                Outlined("Disconnect") { ServerState.disconnectAll?.invoke() }
                 Macs()
             } else if (hasFiles && status.running && peers.isNotEmpty()) {
                 Waiting(peers.first().name)

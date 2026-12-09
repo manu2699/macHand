@@ -85,6 +85,9 @@ val PROTO_STREAM: ContentType = ContentType("application", "x-andmac-frames")
 val PROTO: ContentType = ContentType("application", "x-protobuf")
 const val DEFAULT_PAGE = 500
 const val EVENT_DEBOUNCE_MS = 200L
+
+/** How long a Mac that was disconnected from the phone is turned away. */
+const val DISCONNECT_MS = 5 * 60_000L
 const val INFO_AT_ONCE = 4
 const val FREE_SPACE_STEP = 10_000_000L
 const val DEFAULT_SEARCH_LIMIT = 5_000
@@ -131,6 +134,23 @@ class AndMacServer(
         if (n > 0) m + (fp to n) else m - fp
     }
 
+    private val dropped = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Turns [fp] away for [forMs]: its open streams and downloads end, and new requests are refused. It stays paired. */
+    fun disconnect(fp: String, forMs: Long = DISCONNECT_MS) {
+        dropped[fp] = System.currentTimeMillis() + forMs
+    }
+
+    /** Ends every connected Mac's session at once. */
+    fun disconnectAll(forMs: Long = DISCONNECT_MS) = listening.value.keys.forEach { disconnect(it, forMs) }
+
+    private fun isDropped(fp: String?): Boolean {
+        val until = dropped[fp ?: return false] ?: return false
+        if (System.currentTimeMillis() < until) return true
+        dropped.remove(fp)
+        return false
+    }
+
     /** Actual bound port (useful when config.port == 0). */
     var boundPort: Int = 0
         private set
@@ -168,6 +188,7 @@ class AndMacServer(
                 val fp = clientFingerprint(call)
                 val allowed = fp != null && (call.request.path() in UNPAIRED_PATHS || config.pairing.isPaired(fp))
                 if (!allowed) call.respond(HttpStatusCode.Unauthorized)
+                else if (isDropped(fp) && call.request.path() !in UNPAIRED_PATHS) call.respond(HttpStatusCode.Forbidden)
             }
         })
         routing {
@@ -296,7 +317,7 @@ class AndMacServer(
                     views.update { it + (fp to MacView(dir, usb = addr == "127.0.0.1" || addr == "::1" || addr == "localhost")) }
                 }
                 try {
-                    call.respondBytesWriter(PROTO_STREAM) { events(watched, dir) { writeFrame(this, Event.ADAPTER.encode(it)) } }
+                    call.respondBytesWriter(PROTO_STREAM) { events(watched, dir, { isDropped(fp) }) { writeFrame(this, Event.ADAPTER.encode(it)) } }
                 } finally {
                     if (fp != null) {
                         listeningChanged(fp, -1)
@@ -458,6 +479,7 @@ class AndMacServer(
                 val range = call.request.headers["Range"]
                 val from = if (range == null) 0L else Regex("^bytes=(\\d+)-$").find(range)?.groupValues?.get(1)?.toLongOrNull()
                 val total = f.length()
+                val fp = clientFingerprint(call)
                 if (from == null || from >= total) return@get call.respondFile(f)
                 val tracked = activity.begin(f.name, toPhone = false, total = total, done = from)
                 try {
@@ -475,6 +497,7 @@ class AndMacServer(
                                 while (true) {
                                     val n = raf.read(buffer)
                                     if (n < 0) break
+                                    if (isDropped(fp)) throw java.io.IOException("disconnected from the phone")
                                     writeFully(buffer, 0, n)
                                     at += n
                                     tracked.progress(at)
@@ -496,7 +519,7 @@ class AndMacServer(
      * What changed, until the Mac stops listening. The first event is the state now, so a Mac that reconnects
      * misses nothing; an empty one now and then keeps the stream open and notices that nobody is there.
      */
-    private suspend fun events(watched: String, dir: File?, send: suspend (Event) -> Unit) {
+    private suspend fun events(watched: String, dir: File?, ended: () -> Boolean, send: suspend (Event) -> Unit) {
         val folder = AtomicBoolean()
         val library = AtomicBoolean()
         val woken = Channel<Unit>(Channel.CONFLATED)
@@ -515,6 +538,7 @@ class AndMacServer(
             var trashLooked = looked
             var sent = looked
             while (true) {
+                if (ended()) return
                 if (withTimeoutOrNull(1_000) { woken.receive() } != null) delay(EVENT_DEBOUNCE_MS)
                 var event = Event(
                     changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),
