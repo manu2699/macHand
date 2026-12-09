@@ -1,0 +1,141 @@
+# 008 — Background mode (always on, low power)
+
+- **Status:** Accepted (Phase 3)
+- **Date:** 2026-12-09
+- **Scope:** Both apps run all the time. While the owner is not using macHand on the Mac they only keep three
+  things in sync, as cheaply as possible: the clipboard (007), notifications from the apps the owner chose (006),
+  and phone calls. The file explorer and everything else wakes up only when the Mac window is open.
+
+## Two modes
+
+| | **Idle** (default) | **Active** |
+|---|---|---|
+| When (Mac decides) | no macHand window visible and no transfer running | a macHand window is visible, or the transfer queue has work, or Review / preview is open |
+| Mac UI | menu-bar icon only, no Dock icon | Dock icon and the window, as today |
+| Mac work | one TLS connection, one idle event stream, pasteboard poll, banners, call panel | everything, as today |
+| Phone locks | **none** (no wake lock, no Wi-Fi lock) | `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_HIGH_PERF`, as today |
+| Phone event loop | wakes only for news; heartbeat every 90 s; no volume or trash polling; no MediaStore observer, no FileObserver | as today (1 s tick, volumes every 5 s, trash every 30 s) |
+| What moves | clipboard, allowed notifications, calls, battery level | all of it |
+
+- **Idle → Active** is immediate (window shown, transfer queued, Review opened).
+- **Active → Idle** waits **30 s** after the last of those ends, so closing and reopening the window does not churn.
+- The phone does not decide the mode, but it holds its locks while any transfer is moving bytes
+  (`Activity.active` not empty), whatever the Mac said.
+
+## Protocol (`proto/andmac.proto`, capabilities `background` and `calls`)
+
+- `GET /events?watch=<dir>&mode=idle|active`. **A missing `mode` means active**, which is how older Macs ask. The
+  mode belongs to the stream: the Mac changes mode by opening a new stream (it already does so for every folder
+  change) and closing the old one.
+- Phone power state = **active** if any open stream is active or a transfer is in flight, else **idle**.
+- Idle stream: no `watch`; the phone sends an empty `Event` every **90 s** as heartbeat and nothing else unless
+  there is news. The Mac gives the idle stream a read timeout of **200 s**; on timeout it does the usual
+  `hello` check (Events.swift) and reconnects.
+- `Event.battery_percent` (9): in the first frame and whenever the level changes. The Mac drops its 60 s `hello`
+  poll for the battery. Idle phone: read the sticky `ACTION_BATTERY_CHANGED` intent at each heartbeat (no
+  receiver registered). Active: at the 5 s volume check.
+- `Event.calls` (10) and `NotificationState.calls` (4): see Calls. `POST /calls/action` `CallActionRequest` →
+  `ItemResult` (`error` non-empty = nothing happened).
+- Notification rules gain `new_apps_on` and `calls_enabled` (`NotificationAppList` 3–4, `NotificationPrefsRequest`
+  4–7) and `NotificationApp.suggested` (4).
+
+## Notifications: only the apps that matter
+
+006 mirrored every app unless switched off. Now **only chosen apps are mirrored** (`new_apps_on = false`).
+
+- A built-in **suggested** list is switched on when the app is installed: messaging (`com.whatsapp`,
+  `com.whatsapp.w4b`, `org.telegram.messenger`, `org.thoughtcrime.securesms`, `com.google.android.apps.messaging`,
+  `com.samsung.android.messaging`), mail (`com.google.android.gm`, `com.microsoft.office.outlook`), work chat
+  (`com.slack`, `com.microsoft.teams`), and the dialers for missed calls (`com.google.android.dialer`,
+  `com.samsung.android.dialer`). The owner adds or removes others, on the phone or in the Mac's Settings.
+- **Migration** of a phone that already has 006 rules: the first start of this version sets `new_apps_on = false`,
+  keeps every explicit **off**, and turns **on** the suggested apps that are installed plus the apps that were
+  explicitly on. Apps that were on only by default become off. Done once (a `rulesVersion` pref).
+- The 006 filters (ongoing, silent, system categories, ...) still apply on top.
+
+## Calls
+
+- **Source: the call notification**, through the listener 006 already has. No new permission. A posted
+  notification is a call when `category == CATEGORY_CALL` or its template is `Notification$CallStyle`; this
+  catches the dialer (Pixel `com.google.android.dialer`, Samsung `com.samsung.android.incallui`) and VoIP apps.
+- **State:** `EXTRA_CALL_TYPE` (API 31: 1 incoming → RINGING, 2 ongoing → ONGOING, 3 screening → RINGING); without
+  it, a notification with a `fullScreenIntent` is RINGING, otherwise ONGOING. Removal of that key → ENDED.
+- **Caller:** `EXTRA_CALL_PERSON` name, else the title. `number` only when the notification shows one apart from
+  the name.
+- **Actions:** `EXTRA_ANSWER_INTENT`, `EXTRA_DECLINE_INTENT`, `EXTRA_HANG_UP_INTENT` when present (CallStyle);
+  otherwise the notification's actions matched by semantic action (`SEMANTIC_ACTION_CALL` for answer) and then by
+  title ("Answer", "Decline", "Hang up", "End call", case-insensitive) as last resort. `can_answer` / `can_decline`
+  say what was found. Answering answers **on the phone**; audio stays there.
+- Calls skip the 006 exclusions (they are ongoing and foreground-service notifications), skip the per-app rules,
+  and are **never queued**: a ring that waited 10 minutes is no use. `calls_enabled` (default on) turns them off.
+- **Mac:** a `CallPanel`: borderless, non-activating `NSPanel` at the top-right under the menu bar, floating
+  level, visible on all Spaces, about 340×84 pt: app icon/name, caller, **Decline** and **Answer on phone**. It
+  shows in Idle with no window and no Dock icon. ONGOING collapses it to the menu-bar icon (a call dot and
+  "On a call · 2:13" in the menu); ENDED removes it. No ringtone on the Mac; one system notification sound when
+  it starts ringing. Missed calls arrive as the dialer's own missed-call notification (suggested list).
+
+## Mac app
+
+- **Agent lifecycle.** Runs from login (`SMAppService.mainApp`; Settings ▸ General "Open at login", on by default
+  once a phone is paired). A launch as a login item (`keyAELaunchedAsLogInItem` in the open-application Apple
+  event) starts in Idle with no window; any other launch opens the window. Closing the window does not quit
+  (`applicationShouldTerminateAfterLastWindowClosed` = false); the activation policy goes `.regular` while a
+  window is visible and `.accessory` otherwise. ⌘Q and the menu's Quit really quit.
+- **Menu-bar extra** (`MenuBarExtra`, menu style), monochrome phone glyph; a dot when unread notifications or a
+  call. Items: phone name · battery · link (or "Not connected" / "Looking for your phone…"); Open macHand;
+  Notifications (n) → opens the window on the panel; Clipboard sharing ✓; while on a call, "On a call · 2:13";
+  Settings…; Quit macHand. This replaces 006's "no menu-bar item".
+- **Lean idle connection.** Split today's `AppModel.connect` in two:
+  - `connectIdle`: `hello`, idle event stream, `notifications.attach`, clipboard attach, calls. Nothing else.
+  - `activate()` (on Idle → Active): `ThumbCache`, `InfoCache`, `ThumbLoader`, `PreviewContext`, favorites,
+    open the last location (or the first favorite), trash size, copies, transfer-queue attach, event stream in
+    active mode with `watch`.
+  - `deactivate()` (on Active → Idle): cancel the listing, reset the loader, empty the image LRU, release the
+    caches and `PreviewContext`, drop `entries`/`all`/`byId`/metadata, reset duplicates and collections; keep the
+    location and history to restore on the next activate; reopen the event stream in idle mode.
+- **Loops that stop in Idle:** `lookForEdits` (2 s) runs only while Active or while `OpenedFiles` has edits to
+  watch; the 60 s battery poll goes (event field); pasteboard poll is 0.5 s Active and 1.0 s Idle, on a timer with
+  50% tolerance so the system can coalesce wakeups.
+- **Reconnecting.** Replace the fixed 4 s retry with backoff 2, 4, 8 … 60 s. Reset the backoff and try at once on
+  an `NWPathMonitor` change (satisfied / interface change), on `NSWorkspace.didWakeNotification`, and when a
+  long-lived `NWBrowser` for `_andmac._tcp` sees the paired phone's TXT `id` appear. Close the connection on
+  `willSleepNotification`.
+- Banners (006/007) and the call panel work with no window.
+
+## Android app
+
+- **Always on.** After pairing, the server is wanted by default (`Prefs.wanted` true unless the owner pressed
+  Stop). It starts at boot and after an update (already), when the app opens, and the service keeps a
+  `ConnectivityManager` network callback to re-register the NSD advertisement when Wi-Fi changes.
+- **Foreground notification:** a new channel `background` with `IMPORTANCE_MIN` (no status-bar icon, no sound)
+  while Idle: "macHand · Clipboard, notifications and calls". Active keeps today's "Connected to <Mac>" text
+  with Disconnect / Stop. (A channel's importance cannot be lowered in code once created, hence a new channel id.)
+- **Power state** in `server-core`: `AndMacServer.power: StateFlow<Power>` (`IDLE`, `ACTIVE`), computed from open
+  streams' modes and `Activity.active`. `ServerService` acquires the wake lock and Wi-Fi lock on ACTIVE and
+  releases them 15 s after IDLE.
+- **Idle event loop:** `woken.receive()` with a 90 s timeout instead of 1 s; no `changes.watch` (no MediaStore
+  `ContentObserver`, no `FileObserver`); no volume or trash queries; battery at heartbeat.
+- **Lazy start of heavy parts:** `ThumbService` (worker threads, disk cache), the trash purge thread, and the
+  MediaStore enricher are created on first use by an active request, not when the service starts. Netty: small
+  fixed thread groups (`connectionGroupSize = 1`, `workerGroupSize = 2`, `callGroupSize = 4`).
+- **Battery optimization:** Home shows a card "Let macHand run in the background" until
+  `PowerManager.isIgnoringBatteryOptimizations` is true; the button sends `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  (permission `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). On Samsung the card also says to set the app to
+  "Unrestricted" in Battery settings. This is the owner's step; the app cannot do it.
+
+## Budgets (how "minimal" is checked)
+
+| | Budget | How |
+|---|---|---|
+| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; RSS ≤ 60 MB; idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid) |
+| Mac, Idle, network | only heartbeats and real events | the phone's server log of requests |
+| Phone, Idle, screen off, 1 h | no wake lock and no Wi-Fi lock held by the app; app CPU < 5 s/h; ≤ 40 heartbeats/h | `adb shell dumpsys power`, `dumpsys wifi`, `dumpsys batterystats app.machand.companion` |
+
+## Known limits
+
+- Phone → Mac clipboard still needs a tap or a share (007).
+- Answering from the Mac answers on the phone; audio stays on the phone (the Mac as a headset is Phase 4).
+- Silencing the ringer needs the default-dialer role; not done.
+- OEM battery managers (Samsung) can still stop the service if the owner does not lift battery optimization.
+- The login item needs the bundled app (`mac/build-app.sh`); a bare `swift run` does not register.
+- On a ringing call, Wi-Fi power save on the phone can delay the Mac's panel by a few hundred milliseconds.

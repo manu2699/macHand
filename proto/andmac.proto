@@ -41,6 +41,10 @@
 //   POST /clipboard/set          ClipItem -> ClipResult      (Mac -> phone: put this on the phone's clipboard)
 //   POST /clipboard/state        (empty)  -> ClipboardState  (the phone's switches and its recent items, no content)
 //   Phone -> Mac clips travel on /events as Event.clipboard.
+//   Background mode (008):
+//   GET  /events?watch=<folder id>&mode=idle|active   (mode missing = active, as older Macs ask)
+//   POST /calls/action           CallActionRequest -> ItemResult  (answer / decline / hang up, on the phone)
+//   Calls travel on /events as Event.calls; the calls ringing now are in NotificationState.calls.
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -363,6 +367,8 @@ message Event {
   repeated string notifications_removed = 6;            // keys cancelled on the phone
   NotificationAccess notification_access = 7;           // sent first on connect and when it changes; UNKNOWN = no news
   repeated ClipItem clipboard = 8;                      // phone -> Mac clips, sent by the owner on purpose (007); never queued
+  uint32 battery_percent = 9;                           // 1-100: in the first frame and when it changes (008); 0 = no news
+  repeated PhoneCall calls = 10;                        // a call started, changed state or ended (008); never queued
 }
 
 // ---- Notifications mirror (docs/decisions/006-notifications.md) ----
@@ -404,23 +410,31 @@ message NotificationState {
   NotificationAccess access = 1;
   bool mirror_enabled = 2;
   repeated PhoneNotification active = 3;  // what would be mirrored if it arrived now, oldest first
+  repeated PhoneCall calls = 4;           // calls ringing or under way now (008), when calls are shown
 }
 
 message NotificationApp {
   string package_name = 1;
   string name = 2;
   bool enabled = 3;
+  bool suggested = 4;                // on the phone's built-in list of apps that matter (messaging, mail, phone) (008)
 }
 
 message NotificationAppList {
   bool mirror_enabled = 1;
   repeated NotificationApp apps = 2;
+  bool new_apps_on = 3;              // an app with no rule of its own is mirrored (008: false, only chosen apps)
+  bool calls_enabled = 4;            // calls are shown on the Mac (008); not subject to the per-app rules
 }
 
 message NotificationPrefsRequest {
   bool set_mirror_enabled = 1;       // false: leave mirror_enabled as it is
   bool mirror_enabled = 2;
   repeated NotificationApp rules = 3; // only the apps named here change
+  bool set_new_apps_on = 4;          // false: leave new_apps_on as it is
+  bool new_apps_on = 5;
+  bool set_calls_enabled = 6;        // false: leave calls_enabled as it is
+  bool calls_enabled = 7;
 }
 
 // ---- Clipboard sharing (docs/decisions/007-clipboard.md) ----
@@ -450,4 +464,37 @@ message ClipResult {
 message ClipboardState {
   bool apply_from_mac = 1;     // the phone's switch: put what the Mac copies on the phone's clipboard
   bool image_support = 2;      // the phone can take an image from the Mac
+}
+
+// ---- Background mode: calls (docs/decisions/008-background-mode.md) ----
+
+enum CallState {
+  CALL_STATE_UNKNOWN = 0;
+  CALL_STATE_RINGING = 1;    // incoming, not answered yet
+  CALL_STATE_ONGOING = 2;    // answered (or outgoing)
+  CALL_STATE_ENDED = 3;      // the call notification left the phone: hung up, declined or missed
+}
+
+message PhoneCall {
+  string key = 1;            // StatusBarNotification.key of the call notification: identity of the call
+  CallState state = 2;
+  string caller = 3;         // what the phone shows: contact name, or the number
+  string number = 4;         // when the phone knows it separately from caller; may be empty
+  string package_name = 5;   // the dialer, or a VoIP app (WhatsApp, Signal, ...)
+  string app_name = 6;
+  int64 since_ms = 7;        // when it started ringing / was answered (phone clock)
+  bool can_answer = 8;
+  bool can_decline = 9;      // ringing: decline; ongoing: hang up
+}
+
+enum CallAction {
+  CALL_ACTION_UNKNOWN = 0;   // refused: a request that names no action does nothing
+  CALL_ACTION_ANSWER = 1;    // answers on the phone (audio stays on the phone)
+  CALL_ACTION_DECLINE = 2;   // ringing: decline
+  CALL_ACTION_HANG_UP = 3;   // ongoing: end it
+}
+
+message CallActionRequest {
+  string key = 1;
+  CallAction action = 2;
 }

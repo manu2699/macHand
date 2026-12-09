@@ -122,6 +122,11 @@ before working on that area.
 
 - [006 — Notifications mirror](docs/decisions/006-notifications.md): NotificationListenerService on the
   phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
+- [007 — Clipboard sharing](docs/decisions/007-clipboard.md): Mac → phone automatic, phone → Mac by an
+  explicit act (share sheet, Quick Settings tile, button), no queue, sensitive clips never shared.
+- [008 — Background mode](docs/decisions/008-background-mode.md): both apps always on; Idle = menu-bar agent,
+  no phone locks, one quiet stream for clipboard, chosen apps' notifications and calls; Active = full explorer
+  while the window is open.
 
 ## Open decisions (to discuss before building)
 
