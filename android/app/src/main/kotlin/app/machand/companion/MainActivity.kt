@@ -138,6 +138,7 @@ private fun Root(preview: String?) {
         hasPlaces = allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)
         hasFiles = Environment.isExternalStorageManager()
         hasNotif = notificationsAllowed(ctx)
+        NotificationHub.start(ctx)
         NotificationHub.refreshAccess()
         // Opening the app is asking for the connection (001), unless it was switched off on purpose.
         if (hasFiles && Prefs.wanted(ctx) && !ServerState.status.value.running) ServerService.start(ctx)
@@ -152,7 +153,7 @@ private fun Root(preview: String?) {
     }
     val previewStep = preview?.removePrefix("onboarding-")?.takeIf { preview.startsWith("onboarding-") }
     val step = previewStep?.let { p -> Step.entries.firstOrNull { it.name.equals(p, true) } }
-        ?: Step.entries.firstOrNull { needed(it) && it.name !in skipped && !(it == Step.Files && filesSkipped) }
+        ?: if (preview != null) null else Step.entries.firstOrNull { needed(it) && it.name !in skipped && !(it == Step.Files && filesSkipped) }
     fun skip(s: Step) { if (s == Step.Files) filesSkipped = true else { skipped = skipped + s.name; saveSkipped(ctx, skipped) } }
 
     val pairing = remember { Pairings.get(ctx) }
@@ -211,6 +212,7 @@ private fun Root(preview: String?) {
             "settings" -> tab = Tab.Settings
             "paired-macs" -> page = Page.PairedMacs
             "background" -> page = Page.Background
+            "scan" -> ctx.startActivity(Intent(ctx, ScanActivity::class.java))
         }
     }
 }
