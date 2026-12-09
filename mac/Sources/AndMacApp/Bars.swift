@@ -15,6 +15,7 @@ struct PathBar: View {
         if model.location == .storage { return [phone, ("Storage", "chart.pie", .storage)] }
         if model.location == .duplicates { return [phone, ("Duplicates", "square.on.square", .duplicates)] }
         if model.location == .notifications { return [phone, ("Notifications", "bell", .notifications)] }
+        if model.location == .clipboard { return [phone, ("Clipboard", "doc.on.clipboard", .clipboard)] }
         return model.crumbs.map { c in
             let volume = model.volumes.first { $0.rootPath == c.path }
             return (c.name, volume.map(Symbol.volume) ?? Symbol.folder, .folder(c.path))
@@ -57,6 +58,7 @@ struct StatusBar: View {
     var body: some View {
         HStack(spacing: 16) {
             ConnectionMenu()
+            ClipboardIndicator()
             Spacer(minLength: 8)
             HStack(spacing: 4) {
                 if model.loading || model.collecting { ProgressView().controlSize(.mini) }

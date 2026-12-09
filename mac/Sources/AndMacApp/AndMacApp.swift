@@ -8,6 +8,7 @@ struct AndMacApp: App {
     init() {
         Prefs.register()
         PhoneNotifications.register()
+        PhoneClipboard.register()
         // Running as a bare SwiftPM executable (no app bundle): become a regular foreground app.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -17,7 +18,7 @@ struct AndMacApp: App {
     var body: some Scene {
         // One window: there is one phone and one selection.
         Window("Phone", id: "main") {
-            RootView().environmentObject(model).environmentObject(model.notifications).frame(minWidth: 860, minHeight: 520)
+            RootView().environmentObject(model).environmentObject(model.notifications).environmentObject(model.phoneClip).frame(minWidth: 860, minHeight: 520)
                 .onAppear { DevDriver.start(model) }
         }
         .windowStyle(.hiddenTitleBar)

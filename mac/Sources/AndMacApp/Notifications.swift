@@ -41,6 +41,8 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     /// The panel is open and the window is in front: a banner would only say what is on screen.
     var panelVisible: () -> Bool = { false }
     var openPanel: () -> Void = {}
+    /// A tap on a clipboard banner or its Copy button (007): the clip's id and the action.
+    var clipAction: (String, String) -> Void = { _, _ in }
 
     static let center: UNUserNotificationCenter? =
         Bundle.main.bundleURL.pathExtension == "app" ? UNUserNotificationCenter.current() : nil   // bare executables have none
@@ -59,6 +61,8 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "phone.reply", actions: [reply, dismiss, open], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone.plain", actions: [dismiss, open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "phone.clip", actions: [UNNotificationAction(identifier: "copy", title: "Copy", options: [])],
+                                   intentIdentifiers: [], options: []),
         ])
         center.getNotificationSettings { s in
             let allowed: Bool? = s.authorizationStatus == .notDetermined ? nil : s.authorizationStatus != .denied
@@ -244,6 +248,21 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         }
     }
 
+    /// A clip from the phone is waiting for Copy (007). Shown whatever the notification switches say: the owner sent it.
+    func showClip(id: String, body: String) {
+        guard bannersAllowed != false else { return }
+        if plainBanners || Self.center == nil {
+            Self.plainBanner(title: "Clipboard from the phone", subtitle: "", body: body)
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Clipboard from the phone"
+        content.body = body
+        content.categoryIdentifier = "phone.clip"
+        content.userInfo = ["clip": id]
+        Self.center?.add(UNNotificationRequest(identifier: "clip-" + id, content: content, trigger: nil))
+    }
+
     /// A banner from `osascript`: the arguments are passed as data, never as script text.
     private static func plainBanner(title: String, subtitle: String, body: String) {
         let p = Process()
@@ -266,7 +285,12 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
         let key = response.notification.request.content.userInfo["key"] as? String ?? ""
+        let clip = response.notification.request.content.userInfo["clip"] as? String
         let action = response.actionIdentifier
+        if let clip {
+            Task { @MainActor in clipAction(clip, action == "copy" ? "copy" : "open"); done() }
+            return
+        }
         let text = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
             switch action {
@@ -303,5 +327,18 @@ extension AppModel {
         selectionCount = 0
         notice = ""; undoable = []; error = nil
         notifications.markAllRead()
+    }
+}
+
+extension AppModel {
+    func openClipboard(remember: Bool = true) {
+        guard conn != nil, location != .clipboard else { return }
+        _ = closePreview()
+        record(leavingFor: .clipboard, remember)
+        if collection != nil { leaveCollection() }
+        search = ""
+        location = .clipboard
+        selectionCount = 0
+        notice = ""; undoable = []; error = nil
     }
 }
