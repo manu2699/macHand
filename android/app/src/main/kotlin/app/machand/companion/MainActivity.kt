@@ -131,27 +131,36 @@ private fun Screen() {
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("macHand", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
             val connected by ServerState.connected.collectAsState()
             val pairing = remember { Pairings.get(ctx) }
             var peers by remember { mutableStateOf(pairing.peers()) }
             LaunchedEffect(Unit) { while (true) { peers = pairing.peers(); delay(1000) } }
             val here = peers.filter { it.fingerprint in connected }
             val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
+            // Once a Mac is paired and the phone is on, the front page is only what matters now; adding and
+            // removing Macs and permissions live one tap away.
+            val simple = hasFiles && status.running && peers.isNotEmpty()
+            var more by remember { mutableStateOf(false) }
+            androidx.activity.compose.BackHandler(enabled = more) { more = false }
 
-            if (hasFiles && status.running && here.isNotEmpty()) {
-                ConnectedCard(here.first().name, here.size, here.first().fingerprint)
-                TransfersCard()
-                StorageCard()
-                Outlined("Disconnect") { ServerState.disconnectAll?.invoke() }
-                Macs()
-            } else if (hasFiles && status.running && peers.isNotEmpty()) {
-                Waiting(peers.first().name)
-                ConnectMac(status)
-                Outlined("Stop server", turnOff)
-                Macs()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("macHand", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                if (simple) TextButton(onClick = { more = !more }) { Text(if (more) "Done" else "Macs") }
+            }
+
+            if (simple && !more) {
+                if (here.isNotEmpty()) {
+                    ConnectedCard(here.first().name, here.size, here.first().fingerprint)
+                    TransfersCard()
+                    StorageCard()
+                    Outlined("Disconnect") { ServerState.disconnectAll?.invoke() }
+                } else {
+                    Waiting(peers.first().name)
+                    Primary("Pair a new Mac") { more = true }
+                    Outlined("Stop server", turnOff)
+                }
             } else {
-                StatusCard(status, hasFiles) { on ->
+                if (!simple) StatusCard(status, hasFiles) { on ->
                     Prefs.setWanted(ctx, on)
                     if (on) ServerService.start(ctx) else ServerService.stop(ctx)
                 }
@@ -164,18 +173,18 @@ private fun Screen() {
                 }
                 if (hasFiles) ConnectMac(status)
                 Macs()
+                if (!hasNotif) Card {
+                    Title("Know when it is on")
+                    Note("Allow a notification that shows while your Mac can connect.")
+                    TextButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
+                }
+                if (hasFiles && !hasPlaces) Card {
+                    Title("Show where photos were taken")
+                    Note("Allow this to see a photo’s location in Get Info on your Mac.")
+                    TextButton(onClick = { placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }) { Text("Allow photo locations") }
+                }
+                Note("Only Macs you add can connect. Your files stay on your own Wi-Fi or USB cable.", center = true)
             }
-            if (!hasNotif) Card {
-                Title("Know when it is on")
-                Note("Allow a notification that shows while your Mac can connect.")
-                TextButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
-            }
-            if (hasFiles && !hasPlaces) Card {
-                Title("Show where photos were taken")
-                Note("Allow this to see a photo’s location in Get Info on your Mac.")
-                TextButton(onClick = { placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }) { Text("Allow photo locations") }
-            }
-            Note("Only Macs you add can connect. Your files stay on your own Wi-Fi or USB cable.", center = true)
         }
     }
 }
