@@ -228,7 +228,7 @@ struct FilterMenu: View {
     }
 }
 
-private struct Sidebar: View {
+struct Sidebar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {

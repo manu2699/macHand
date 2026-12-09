@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import AndMacCore
 
@@ -67,6 +68,9 @@ enum DevDriver {
         case "panelid":
             if let panel = NSApp.windows.last(where: { $0.isVisible && $0 is NSPanel }) { print("WINDOW \(panel.windowNumber)"); fflush(stdout) }
         case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
+        case "mainid": print("WINDOW \(window?.windowNumber ?? 0)"); fflush(stdout)
+        case "host": host(argument, model)
+        case "unhost": for w in NSApp.windows where w.identifier?.rawValue == "dev-host" { w.close() }
         case "sidebar": clickSidebar(argument)
         case "key": press(argument)
         case "activate": NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
@@ -120,5 +124,27 @@ enum DevDriver {
                refreshMenus(), NSApp.mainMenu?.performKeyEquivalent(with: e) == true { continue }
             NSApp.postEvent(e, atStart: false)
         }
+    }
+
+    /// Hosts one view in a window of its own so it can be captured by itself (popovers and the settings
+    /// window cannot be): `host transfers|settings|toast|conflict`. Development only, behind ANDMAC_DRIVE.
+    private static func host(_ what: String, _ model: AppModel) {
+        let view: AnyView
+        var size = NSSize(width: 480, height: 320)
+        switch what {
+        case "transfers": view = AnyView(TransferPanel().environmentObject(model)); size = NSSize(width: 360, height: 300)
+        case "settings": view = AnyView(SettingsView(model: model)); size = NSSize(width: Metric.settingsWidth, height: 320)
+        case "toast": view = AnyView(Toast().environmentObject(model).frame(width: 520, height: 160, alignment: .bottom)
+            .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 520, height: 160)
+        default: return
+        }
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.identifier = NSUserInterfaceItemIdentifier("dev-host")
+        panel.contentView = NSHostingView(rootView: view)
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.setContentSize(size)
+        panel.setFrameOrigin(NSPoint(x: 1200, y: 300))
+        panel.makeKeyAndOrderFront(nil)
     }
 }

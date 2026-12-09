@@ -61,18 +61,21 @@ private struct NotificationRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(alignment: .top, spacing: Space.m) {
+                Circle().fill(item.unread ? Theme.accent : .clear).frame(width: 6, height: 6).padding(.top, 11)
+                    .accessibilityHidden(true)
                 Text(String(item.appName.prefix(1)).uppercased())
-                    .font(.headline).foregroundStyle(.white)
-                    .frame(width: 32, height: 32).background(Circle().fill(.secondary))
+                    .font(Theme.Font.bodyStrong).foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Self.tint(item.appName)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
-                        Text(item.title.isEmpty ? item.appName : item.title).font(.headline).lineLimit(1)
+                        Text(item.title.isEmpty ? item.appName : item.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: Space.s)
-                        Text(item.posted, style: .relative).font(.subheadline).foregroundStyle(.secondary)
+                        Text(item.posted, style: .relative).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
                     }
-                    if !item.title.isEmpty { Text(item.appName).font(.subheadline).foregroundStyle(.secondary) }
-                    if !item.text.isEmpty { Text(item.text).lineLimit(4).textSelection(.enabled) }
+                    if !item.title.isEmpty { Text(item.appName).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary) }
+                    if !item.text.isEmpty { Text(item.text).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).lineLimit(4).textSelection(.enabled) }
                 }
             }
             HStack(spacing: Space.m) {
@@ -80,7 +83,7 @@ private struct NotificationRow: View {
                 Button("Dismiss") { notes.dismiss([item.key]) }.inlineButton()
                 if item.canOpen { Button("Open on Phone") { notes.openOnPhone(item.key) }.inlineButton() }
             }
-            .font(.subheadline).padding(.leading, 32 + Space.m)
+            .font(.subheadline).padding(.leading, 28 + 6 + Space.m * 2)
             if draft.replying {
                 HStack {
                     TextField("Reply", text: $draft.text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(send)
@@ -94,6 +97,13 @@ private struct NotificationRow: View {
         }
         .padding(.vertical, Space.xs)
         .opacity(item.unread ? 1 : 0.85)
+    }
+
+    /// One steady colour per app, from the design's avatar greens, blues and reds.
+    private static func tint(_ app: String) -> Color {
+        let palette: [Color] = [Color(red: 0.42, green: 0.62, blue: 0.43), Color(red: 0.39, green: 0.55, blue: 0.82),
+                                Color(red: 0.69, green: 0.35, blue: 0.29), Color(red: 0.55, green: 0.45, blue: 0.75)]
+        return palette[abs(app.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palette.count]
     }
 
     private func send() {

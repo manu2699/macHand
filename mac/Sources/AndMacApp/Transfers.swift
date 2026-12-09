@@ -134,18 +134,20 @@ enum ConflictPrompt {
                         note: String = "", replace: String = "Replace") -> [(T, ConflictPolicy)] {
         var plan: [(T, ConflictPolicy)] = []
         var forAll: NSApplication.ModalResponse?
-        for item in items {
+        for (n, item) in items.enumerated() {
             guard taken(item) else { plan.append((item, .rename)); continue }
             var answer = forAll
             if answer == nil {
                 let alert = NSAlert()
-                alert.messageText = "“\(name(item))” already exists in \(place)"
+                alert.messageText = "An item named “\(name(item))” already exists in \(place)."
                 alert.informativeText = note
                 alert.addButton(withTitle: "Keep Both")
                 alert.addButton(withTitle: "Skip")
                 alert.addButton(withTitle: replace).hasDestructiveAction = replace == "Replace"
-                alert.showsSuppressionButton = true
-                alert.suppressionButton?.title = "Apply to all"
+                alert.alertStyle = .warning
+                alert.showsSuppressionButton = items[(n + 1)...].contains(where: taken)
+                let more = items[(n + 1)...].filter(taken).count
+                alert.suppressionButton?.title = more > 0 ? "Apply to all (\(more) more)" : "Apply to all"
                 answer = alert.runModal()
                 if alert.suppressionButton?.state == .on { forAll = answer }
             }
@@ -169,7 +171,7 @@ struct TransfersButton: View {
                 ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small)
                     .accessibilityLabel("Transfers, \(Int(fraction * 100)) percent")
             } else {
-                Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
+                Label("Transfers", systemImage: "arrow.up.arrow.down.circle").labelStyle(.iconOnly)
             }
         }
         .buttonStyle(IconChrome())

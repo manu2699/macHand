@@ -43,17 +43,19 @@ struct TrashView: View {
                     }
                 }
             }.width(min: 200, ideal: 320)
-            TableColumn("Original Folder") { row in
+            TableColumn("Original Location") { row in
                 Text(model.name(of: (row.item.originalPath as NSString).deletingLastPathComponent))
                     .foregroundStyle(.secondary).help(row.item.originalPath)
             }.width(min: 100, ideal: 160)
+            TableColumn("Date Deleted") { row in
+                // The phone keeps what it deletes for 30 days: the date is that long before it expires.
+                Text(Format.date(ms: row.item.expiresMs - 30 * 86_400_000)).foregroundStyle(.secondary).monospacedDigit()
+            }.width(min: 100, ideal: 150)
             TableColumn("Size") { row in
                 Text(Format.bytes(row.item.size)).foregroundStyle(.secondary).monospacedDigit()
             }.width(min: 60, ideal: 80)
-            TableColumn("Time Left") { row in
-                Text(Format.count(row.daysLeft, "day")).foregroundStyle(.secondary).monospacedDigit()
-            }.width(min: 60, ideal: 80)
         }
+        .alternatingRowBackgrounds(.disabled)
         .contextMenu(forSelectionType: String.self) { ids in
             if !ids.isEmpty {
                 Button("Put Back") { model.restore(Array(ids)) }

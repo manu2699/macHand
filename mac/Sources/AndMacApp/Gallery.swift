@@ -56,11 +56,12 @@ final class GalleryPane: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        name.font = Fonts.title
+        name.font = Theme.NSFonts.bodyStrong
+        name.textColor = Theme.NS.text
         name.alignment = .center
         name.lineBreakMode = .byTruncatingMiddle
-        detail.font = Fonts.caption
-        detail.textColor = .secondaryLabelColor
+        detail.font = Theme.NSFonts.meta
+        detail.textColor = Theme.NS.textSecondary
         detail.alignment = .center
         detail.lineBreakMode = .byTruncatingTail
         spinner.style = .spinning

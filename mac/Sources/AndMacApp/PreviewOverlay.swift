@@ -51,6 +51,7 @@ final class PreviewOverlay: NSVisualEffectView {
     private var defaultApp: URL?
     private var previewApp: URL?
     private let note = NSTextField(labelWithString: "")
+    private let hints = NSTextField(labelWithString: "")
     private let undoButton = Controls.secondary("Undo")
     private var sharing: Task<Void, Never>?
     private var deleting = Set<String>()
@@ -79,6 +80,18 @@ final class PreviewOverlay: NSVisualEffectView {
         title.font = Theme.NSFonts.bodyStrong
         title.textColor = Theme.NS.text
         title.lineBreakMode = .byTruncatingMiddle
+        title.alignment = .center
+        for link in [previewAppButton, defaultAppButton] {
+            link.isBordered = false
+            link.imagePosition = .imageLeading
+            link.font = Theme.NSFonts.caption
+            link.contentTintColor = Theme.NS.accent
+        }
+        previewAppButton.title = "Open in Preview"
+        hints.stringValue = "← → to move · Space to close"
+        hints.font = Theme.NSFonts.meta
+        hints.textColor = Theme.NS.textSecondary
+        hints.alignment = .center
         detail.font = Theme.NSFonts.meta
         detail.textColor = Theme.NS.textSecondary
         detail.lineBreakMode = .byTruncatingTail
@@ -95,7 +108,7 @@ final class PreviewOverlay: NSVisualEffectView {
         position.font = Theme.NSFonts.meta
         position.textColor = Theme.NS.textSecondary
         for v in [title, detail, position, message, spinner, previous, following, closer,
-                  shareButton, saveButton, transferButton, deleteButton, previewAppButton, defaultAppButton, note, undoButton] as [NSView] { addSubview(v) }
+                  shareButton, saveButton, transferButton, deleteButton, previewAppButton, defaultAppButton, note, undoButton, hints] as [NSView] { addSubview(v) }
         for (button, action) in [(shareButton, #selector(shareClicked)), (saveButton, #selector(saveClicked)),
                                  (transferButton, #selector(transferClicked)), (previewAppButton, #selector(previewAppClicked)),
                                  (defaultAppButton, #selector(defaultAppClicked)),
@@ -143,9 +156,10 @@ final class PreviewOverlay: NSVisualEffectView {
         defaultApp = usual
         if let usual {
             let icon = NSWorkspace.shared.icon(forFile: usual.path)
-            icon.size = NSSize(width: 20, height: 20)
+            icon.size = NSSize(width: 14, height: 14)
             defaultAppButton.image = icon
             let name = Handoff.name(usual)
+            defaultAppButton.title = "Open in \(name)"
             defaultAppButton.toolTip = "Open in \(name) (⌘O)"
             defaultAppButton.setAccessibilityLabel("Open in \(name)")
         }
@@ -233,7 +247,7 @@ final class PreviewOverlay: NSVisualEffectView {
     private func updatePosition() {
         updateApps()
         title.stringValue = items[index].name
-        position.stringValue = "\((index + 1).formatted()) of \(items.count.formatted())   ·   ← → to move · Space to close"
+        position.stringValue = "\((index + 1).formatted()) of \(items.count.formatted())"
         previous.isEnabled = index > 0
         following.isEnabled = index < items.count - 1
     }
@@ -242,7 +256,7 @@ final class PreviewOverlay: NSVisualEffectView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
-    private static let header: CGFloat = 56
+    private static let header: CGFloat = 44
     private static let footer: CGFloat = 40
     private static let side: CGFloat = 48
     private var contentFrame: NSRect {
@@ -259,20 +273,32 @@ final class PreviewOverlay: NSVisualEffectView {
         let top = (Self.header - button) / 2
         closer.frame = NSRect(x: Space.m, y: top, width: button, height: button)
         var right = bounds.width - Space.m
-        for b in [deleteButton, transferButton, saveButton, shareButton, previewAppButton, defaultAppButton] where !b.isHidden {
+        for b in [deleteButton, transferButton, saveButton, shareButton] where !b.isHidden {
             right -= button
             b.frame = NSRect(x: right, y: top, width: button, height: button)
             right -= Space.xs
         }
         let x = closer.frame.maxX + Space.s
-        title.frame = NSRect(x: x, y: Space.m, width: max(0, right - x - Space.s), height: 17)
-        detail.frame = NSRect(x: x, y: title.frame.maxY, width: title.frame.width, height: 15)
+        let span = max(0, min(right - x - Space.s, bounds.width - 2 * (closer.frame.maxX + Space.s)))
+        title.frame = NSRect(x: (bounds.width - span) / 2, y: (Self.header - 17) / 2, width: span, height: 17)
+        detail.isHidden = true
         let bottom = bounds.height - Self.footer
         position.sizeToFit()
         position.setFrameOrigin(NSPoint(x: Space.l, y: bottom + (Self.footer - position.frame.height) / 2))
+        var linkRight = bounds.width - Space.l
+        for link in [defaultAppButton, previewAppButton] where !link.isHidden {
+            link.sizeToFit()
+            link.frame = NSRect(x: linkRight - link.frame.width, y: bottom + (Self.footer - link.frame.height) / 2,
+                                width: link.frame.width, height: link.frame.height)
+            linkRight = link.frame.minX - Space.m
+        }
+        hints.isHidden = !note.stringValue.isEmpty
+        hints.sizeToFit()
+        hints.frame = NSRect(x: (bounds.width - hints.frame.width) / 2, y: bottom + (Self.footer - hints.frame.height) / 2,
+                             width: hints.frame.width, height: hints.frame.height)
         let undoWidth: CGFloat = undoButton.isHidden ? 0 : 64
         undoButton.frame = NSRect(x: bounds.width - Space.l - undoWidth, y: bottom + Space.s, width: undoWidth, height: 24)
-        let noteRight = undoButton.isHidden ? bounds.width - Space.l : undoButton.frame.minX - Space.s
+        let noteRight = min(linkRight, undoButton.isHidden ? bounds.width - Space.l : undoButton.frame.minX - Space.s)
         note.frame = NSRect(x: 120, y: bottom + (Self.footer - 15) / 2, width: max(0, noteRight - 120), height: 15)
         previous.frame = NSRect(x: Space.s, y: bounds.midY - 20, width: 32, height: 40)
         following.frame = NSRect(x: bounds.width - Space.s - 32, y: bounds.midY - 20, width: 32, height: 40)

@@ -16,7 +16,26 @@ struct WelcomeView: View {
     var body: some View {
         Group {
             if let phone = model.pairedDevices.first, !ui.adding {
-                looking(for: phone)
+                // As in the design: the window keeps its sidebar and status bar while the phone is away.
+                HStack(spacing: 0) {
+                    Sidebar().frame(width: Theme.Size.sidebarWidth)
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text(phone.name).font(Theme.Font.title).foregroundStyle(Theme.text)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight)
+                        .background(Theme.barGlass).edge(.bottom)
+                        looking(for: phone)
+                        HStack(spacing: 6) {
+                            StatusDot(color: Theme.error)
+                            Text("Not connected" + (model.stayDisconnected ? "" : " · retrying"))
+                                .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14).frame(height: 28).background(Theme.barGlass).edge(.top)
+                    }
+                }
             } else {
                 AddPhone(cancel: model.pairedDevices.isEmpty ? nil : { ui.adding = false })
             }

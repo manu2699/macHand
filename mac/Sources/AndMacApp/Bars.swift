@@ -147,8 +147,10 @@ struct Toast: View {
     private func capsule<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: Space.m, content: content)
             .padding(.horizontal, Space.l).padding(.vertical, Space.s)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.large))
-            .overlay(RoundedRectangle(cornerRadius: Radius.large).strokeBorder(.separator))
+            .font(Theme.Font.caption).foregroundStyle(Theme.text)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .background(Theme.controlBg, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.separator))
             .shadow(radius: Space.s, y: Space.xxs)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
