@@ -60,7 +60,7 @@ extension AppModel {
 struct StorageView: View {
     @EnvironmentObject var model: AppModel
 
-    private static let palette: [Color] = [.blue, .purple, .orange, .green, .red, .brown, .teal, .gray]
+    private static let palette: [Color] = [Theme.accent, Color(nsColor: .systemOrange), Color(nsColor: Theme.NS.warning), Color(red: 0.75, green: 0.35, blue: 0.95), Theme.success, Theme.badge, Color(red: 0.78, green: 0.78, blue: 0.8), Color(nsColor: .systemTeal)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -75,7 +75,7 @@ struct StorageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
+        
     }
 
     private var steps: [(name: String, path: String)] {
@@ -107,7 +107,10 @@ struct StorageView: View {
                 if model.storageReport?.done != true { ProgressView().controlSize(.small) }
             }
             if let v = model.storageVolume, v.totalBytes > 0 {
-                Text(volumeLine(v)).foregroundStyle(.secondary).monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Format.bytes(v.totalBytes >= v.freeBytes ? v.totalBytes - v.freeBytes : 0)).font(.system(size: 22, weight: .semibold))
+                    Text(volumeLine(v)).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                }
             }
             if let report = model.storageReport, report.totalBytes > 0 { kinds(report) }
         }
@@ -136,8 +139,8 @@ struct StorageView: View {
                     }
                 }
             }
-            .frame(height: Space.m)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.large / 2))
+            .frame(height: 22)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.pill))
             .accessibilityHidden(true)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Space.l) {
@@ -187,8 +190,8 @@ struct StorageView: View {
                     if item.folder { Text(Format.count(Int(item.fileCount), "file")).foregroundStyle(.secondary) }
                     Spacer(minLength: Space.l)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.quaternary)
-                        Capsule().fill(Color.accentColor)
+                        Capsule().fill(Theme.toggleOff.opacity(0.6))
+                        Capsule().fill(Theme.accent)
                             .frame(width: largest > 0 ? max(2, 160 * Double(item.bytes) / Double(largest)) : 0)
                     }
                     .frame(width: 160, height: Space.s).accessibilityHidden(true)

@@ -63,7 +63,7 @@ struct BrowserView: View {
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
-                PathBar()
+                if !model.coversFiles { PathBar() }
                 StatusBar()
             }
             .background(Glass(tint: Theme.windowGlass))
@@ -81,15 +81,25 @@ struct ToolbarBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                Button { model.back() } label: { Image(systemName: "chevron.left") }
-                    .disabled(!model.canGoBack).help("Back (⌘[)").accessibilityLabel("Back")
-                Button { model.forward() } label: { Image(systemName: "chevron.right") }
-                    .disabled(!model.canGoForward).help("Forward (⌘])").accessibilityLabel("Forward")
-            }.buttonStyle(GlyphChrome())
-            Text(model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+            if !inTrash {
+                HStack(spacing: 2) {
+                    Button { model.back() } label: { Image(systemName: "chevron.left") }
+                        .disabled(!model.canGoBack).help("Back (⌘[)").accessibilityLabel("Back")
+                    Button { model.forward() } label: { Image(systemName: "chevron.right") }
+                        .disabled(!model.canGoForward).help("Forward (⌘])").accessibilityLabel("Forward")
+                }.buttonStyle(GlyphChrome())
+            }
+            Text(inTrash ? model.screenTitle : model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 .layoutPriority(0)
             Spacer(minLength: 8)
+            if model.location == .trash {
+                HStack(spacing: 8) {
+                    Button("Restore") { model.restore(Array(model.trashSelection)) }
+                        .buttonStyle(BorderedChrome()).disabled(model.trashSelection.isEmpty)
+                    Button("Empty Trash…") { model.emptyTrash() }
+                        .buttonStyle(BorderedChrome(destructive: true)).disabled(model.trashed.isEmpty)
+                }
+            } else if !inTrash {
             HStack(spacing: 8) {
                 Segmented(items: [
                     .init(value: .icons, symbol: "square.grid.2x2", help: "Icons (⌘1)"),
@@ -115,6 +125,7 @@ struct ToolbarBar: View {
                     .help("Delete (⌫). Goes to the phone’s Trash, where you can get it back for 30 days. ⇧⌫ deletes permanently.")
                 if !model.transfers.isEmpty { TransfersButton() }
                 SearchField(focused: $searchFocused)
+            }
             }
         }
         .padding(.horizontal, 14)

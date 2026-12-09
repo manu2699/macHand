@@ -610,6 +610,12 @@ final class AppModel: ObservableObject {
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
 
+    /// The toolbar's title on screens that are not a folder of files: just the screen's name.
+    var screenTitle: String {
+        location == .trash ? "Trash" : location == .storage ? "Storage" : location == .duplicates ? "Duplicates"
+            : location == .notifications ? "Notifications" : title
+    }
+
     func name(of folder: String) -> String {
         if let v = volumes.first(where: { $0.rootPath == folder }) { return v.removable ? v.label : deviceName }
         return (folder as NSString).lastPathComponent

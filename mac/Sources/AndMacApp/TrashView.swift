@@ -23,24 +23,12 @@ struct TrashView: View {
                           message: "Files you delete stay here for 30 days.")
             } else {
                 VStack(spacing: 0) {
-                    HStack {
-                        Text("\(model.trashText). Removed after 30 days.")
-                            .foregroundStyle(.secondary).lineLimit(1)
-                        Spacer()
-                        Button("Put Back") { model.restore(Array(model.trashSelection)) }
-                            .smallButton().disabled(model.trashSelection.isEmpty)
-                        Button("Delete…") { model.deleteForGood(Array(model.trashSelection)) }
-                            .smallButton().disabled(model.trashSelection.isEmpty)
-                        Button("Empty Trash…") { model.emptyTrash() }.smallButton()
-                    }
-                    .font(.subheadline).padding(.horizontal, Space.l).padding(.vertical, Space.s)
-                    Divider()
                     table.background(DeleteKeys { model.deleteForGood(Array(model.trashSelection)) })
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
+        
     }
 
     private var table: some View {
