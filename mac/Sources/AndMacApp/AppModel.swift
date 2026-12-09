@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var offer: PairingOffer?
     private var offerTask: Task<Void, Never>?
     @Published var pairedDevices: [PairedDevice] = []
-    @Published var state: State = .disconnected
+    @Published var state: State = .disconnected { didSet { if state != oldValue { watchForPhone() } } }
     @Published var error: String? { didSet { if error != oldValue { announceError() } } }
     @Published var deviceName = ""
     /// 1–100 as the phone last said; 0 when it did not say.
@@ -59,7 +59,7 @@ final class AppModel: ObservableObject {
     private var copies: [String: CopyRecord] = [:]
     private var copiesTask: Task<Void, Never>?
     @Published var trashSelection = Set<String>()
-    @Published private(set) var stayDisconnected = false
+    @Published private(set) var stayDisconnected = false { didSet { watchForPhone() } }
     /// Bumped to put the cursor in the toolbar's search field.
     @Published var searchFocusTick = 0
     @Published var search = "" { didSet { if search != oldValue { searchChanged() } } }
@@ -146,6 +146,12 @@ final class AppModel: ObservableObject {
     private var wanted: Location?
     private(set) var device: PairedDevice?
     let mainWindow = WindowWatch()
+    // 008: looking for the phone again.
+    private let gate = ReconnectGate()
+    private var linkWatch: LinkWatch?
+    private var phoneWatch: PhoneWatch?
+    /// The Mac is asleep: the connection was closed on purpose and nothing is retried until it wakes.
+    private var sleeping = false
     /// Another app was handed a copy of a phone file: its saves are looked for until then, even in Idle.
     private var watchEditsUntil = Date.distantPast
     private var editTask: Task<Void, Never>?
@@ -253,6 +259,7 @@ final class AppModel: ObservableObject {
             [weak self] _ in Task { @MainActor in self?.updateCopies() }
         }
         Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
+        watchReachability()
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -505,6 +512,7 @@ final class AppModel: ObservableObject {
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
+                gate.reset()
                 LoginItem.offerOnce()
                 notifications.attach(c.client, capabilities: capabilities)
                 phoneClip.attach(c.client, capabilities: capabilities)
@@ -647,13 +655,64 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Keeps looking for a paired phone, so turning it on is all it takes.
+    /// Keeps looking for a paired phone, so turning it on is all it takes: 2, 4, 8 … 60 s apart, and at once when
+    /// the network changes, the Mac wakes, or the phone's advertisement shows up (008).
     private func retry(_ device: PairedDevice) {
         retryTask?.cancel()
-        retryTask = Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { connect(device, quietly: true) }
+        guard !sleeping else { return }
+        retryTask = Task { [weak self] in
+            await self?.gate.wait()
+            guard let self, !Task.isCancelled else { return }
+            self.retryTask = nil
+            self.connect(device, quietly: true)
         }
+    }
+
+    /// Something says the phone may be reachable now.
+    private func reconnectNow() {
+        guard !sleeping, !stayDisconnected, state == .disconnected, let device = pairedDevices.first else { return }
+        if retryTask != nil { gate.kick() } else { gate.reset(); connect(device, quietly: true) }
+    }
+
+    private func watchReachability() {
+        linkWatch = LinkWatch { [weak self] in Task { @MainActor in self?.networkChanged() } }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.willSleep() }
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didWake() }
+        }
+    }
+
+    private func networkChanged() {
+        if state == .connected {
+            // A new network may have taken the phone away without the connection saying so.
+            guard let client = conn?.client else { return }
+            Task { if (try? await client.hello(timeout: 4)) == nil, conn?.client === client { lostConnection() } }
+        } else { reconnectNow() }
+    }
+
+    /// The connection is closed before sleep, not left to time out after it.
+    private func willSleep() {
+        sleeping = true
+        retryTask?.cancel(); retryTask = nil
+        if state == .connected || state == .connecting { disconnect() }
+        if state == .connecting { state = .disconnected }
+    }
+
+    private func didWake() {
+        sleeping = false
+        gate.kick()
+        reconnectNow()
+    }
+
+    /// A long-lived Bonjour browse for the paired phone while it is missing, so its coming up is noticed at once.
+    /// (Only while missing: with a connection there is nothing to find.)
+    private func watchForPhone() {
+        phoneWatch?.cancel(); phoneWatch = nil
+        guard state == .disconnected, !stayDisconnected, !sleeping, let id = pairedDevices.first?.deviceId else { return }
+        phoneWatch = PhoneWatch(deviceId: id) { [weak self] in Task { @MainActor in self?.reconnectNow() } }
     }
 
     func disconnect() {
