@@ -84,6 +84,9 @@ fun interface InfoProvider {
 interface DeviceProvider {
     fun info(): DeviceInfo
     fun volumes(): List<Volume>
+
+    /** 1-100, or 0 when unknown. An idle phone reads it from the sticky battery broadcast, with no receiver (008). */
+    fun batteryPercent(): Int = info().battery_percent
 }
 
 /** Optional per-directory metadata (dimensions, duration, orientation) from MediaStore/EXIF. */

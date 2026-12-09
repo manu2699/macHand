@@ -17,7 +17,7 @@ fun main(args: Array<String>) {
     val source = FsFileSource(roots, trashed = trash::hides)
     val cache = ThumbDiskCache(File(tmp, "andmac-dev-thumbs"))
     val server = AndMacServer(
-        ServerConfig(identity, port, pairing), source, ThumbService(source, JvmThumbGenerator(), cache),
+        ServerConfig(identity, port, pairing), source, lazyOf(ThumbService(source, JvmThumbGenerator(), cache)),
         object : DeviceProvider {
             override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm", battery_percent = 82)
             override fun volumes() = roots.map {

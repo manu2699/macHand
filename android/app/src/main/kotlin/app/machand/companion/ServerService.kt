@@ -107,16 +107,20 @@ class ServerService : Service() {
             val trash = Trash(roots, MediaStoreTrash(this), onChanged = scan)
             val source = FsFileSource(
                 roots = roots,
-                enricher = MediaStoreEnricher(this),
+                enricher = LazyEnricher { MediaStoreEnricher(this) },
                 trashed = trash::hides,
             ).apply { onTiming = { android.util.Log.i("andmac", it) } }
-            val thumbs = ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
-                .apply { onTiming = { android.util.Log.i("andmac", it) } }
+            val thumbs = lazy {
+                ThumbService(source, AndroidThumbGenerator(this), ThumbDiskCache(File(cacheDir, "thumbs")), workers = WORKERS)
+                    .apply { onTiming = { android.util.Log.i("andmac", it) } }
+            }
             val provider = AndroidDeviceProvider(this, ids.deviceId)
-            kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
             val ops = app.machand.server.FileOps(roots, trash, scan)
-            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub)
+            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub) {
+                // The first time a Mac asks for real work, not at boot (008).
+                kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
+            }
             NotificationHub.start(this)
             ClipboardHub.start(this)
             s.start()

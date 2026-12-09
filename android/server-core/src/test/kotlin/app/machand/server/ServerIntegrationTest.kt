@@ -92,6 +92,9 @@ class ServerIntegrationTest {
         override fun receive(item: app.andmac.proto.ClipItem): app.andmac.proto.ClipResult { received += item; return app.andmac.proto.ClipResult(ok = true) }
     }
     private val clipboard = FakeClipboard()
+    /** Counts how often something asked to watch the phone (an idle stream must not). */
+    private val watches = java.util.concurrent.atomic.AtomicInteger()
+    private val battery = java.util.concurrent.atomic.AtomicInteger(77)
     private val base get() = "https://localhost:${server.boundPort}"
 
     @BeforeTest
@@ -111,15 +114,23 @@ class ServerIntegrationTest {
         pairing.redeem(pairing.startPairing(), macIdentity.fingerprintHex, "test mac")   // most tests: already paired
         val thumbs = ThumbService(source, JvmThumbGenerator(), ThumbDiskCache(File(root.parentFile, "tc-${root.name}")))
         server = AndMacServer(
-            ServerConfig(identity, 0, pairing), source, thumbs,
+            ServerConfig(identity, 0, pairing, idleHeartbeatMs = 400, activeHeartbeatMs = 300), source, lazyOf(thumbs),
             object : DeviceProvider {
                 override fun info() = DeviceInfo(device_id = "d1", name = "test")
+                override fun batteryPercent() = battery.get()
                 override fun volumes() = listOf(Volume(id = "v", root_path = root.path))
             },
             trash,
             details = JvmInfoProvider(),
             notifications = bridge,
             clipboard = clipboard,
+            changes = object : ChangeSource {
+                private val polling = PollingChangeSource()
+                override fun watch(dir: File?, onDir: () -> Unit, onLibrary: () -> Unit): AutoCloseable {
+                    watches.incrementAndGet()
+                    return polling.watch(dir, onDir, onLibrary)
+                }
+            },
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -1053,5 +1064,109 @@ class ServerIntegrationTest {
         assertEquals(all, top.kinds.sumOf { it.bytes })
         assertEquals(listOf("Camera", "b.zip"), report(File(root, "DCIM").canonicalPath).items.map { it.name })
         assertNotEquals("", report("/no/such/place").error)
+    }
+
+    private class Stream(val body: java.io.InputStream) : AutoCloseable {
+        private val input = DataInputStream(body)
+        fun next(): Event {
+            val frame = ByteArray(input.readInt())
+            input.readFully(frame)
+            return Event.ADAPTER.decode(frame)
+        }
+        override fun close() = body.close()
+    }
+
+    private fun events(query: String = "") =
+        Stream(client.send(req("/events$query").GET().build(), HttpResponse.BodyHandlers.ofInputStream()).body())
+
+    private fun eventually(what: String, ms: Long = 15_000, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!check()) {
+            check(System.currentTimeMillis() < end) { "timed out: $what" }
+            Thread.sleep(20)
+        }
+    }
+
+    @Test
+    fun aStreamWithNoModeIsActiveAndAnIdleOneIsNot() {
+        assertEquals(Power.IDLE, server.power.value)
+        events().use {
+            it.next()
+            eventually("active") { server.power.value == Power.ACTIVE }
+        }
+        eventually("idle again") { server.power.value == Power.IDLE }
+        events("?mode=idle").use {
+            it.next()
+            assertEquals(Power.IDLE, server.power.value)
+        }
+        events("?mode=active").use {
+            it.next()
+            assertEquals(Power.ACTIVE, server.power.value)
+        }
+    }
+
+    @Test
+    fun helloAdvertisesBackgroundAndCalls() {
+        val caps = HelloResponse.ADAPTER.decode(client.send(req("/hello").GET().build(), HttpResponse.BodyHandlers.ofByteArray()).body()).capabilities
+        assertTrue("background" in caps && "calls" in caps)
+    }
+
+    @Test
+    fun anIdleStreamWatchesNothingAndSendsHeartbeatsAndBattery() {
+        val folder = album()
+        val watch = java.net.URLEncoder.encode(folder.path, "UTF-8")
+        events("?watch=$watch&mode=idle").use { s ->
+            val first = s.next()
+            assertEquals(77, first.battery_percent)
+            assertEquals(0, first.volumes.size)         // no volume poll
+            assertEquals(null, first.trash)             // no trash query
+            assertEquals(0, watches.get())              // no media observer, no folder watch
+            File(folder, "new.txt").writeText("new")    // nothing is told about it
+            val beat = s.next()                          // the heartbeat
+            assertEquals(Event(), beat)
+            battery.set(76)
+            var level = 0
+            repeat(10) { if (level == 0) level = s.next().battery_percent }
+            assertEquals(76, level)
+            assertEquals(0, watches.get())
+        }
+        // An active stream does watch.
+        events("?watch=$watch").use { it.next(); assertEquals(1, watches.get()) }
+    }
+
+    @Test
+    fun anIdleStreamPassesNewsOnAtOnce() {
+        events("?mode=idle").use { s ->
+            s.next()
+            val note = app.andmac.proto.PhoneNotification(key = "k9", title = "Ann", text = "hi")
+            bridge.listeners.forEach { it(Event(notifications_posted = listOf(note))) }
+            var event = s.next()
+            while (event.notifications_posted.isEmpty()) event = s.next()
+            assertEquals("k9", event.notifications_posted.single().key)
+        }
+    }
+
+    @Test
+    fun aTransferMakesThePhoneActiveWhateverTheMacSaid() {
+        events("?mode=idle").use { s ->
+            s.next()
+            assertEquals(Power.IDLE, server.power.value)
+            val handle = server.activity.begin("big.mov", toPhone = false, total = 10)
+            eventually("active by transfer") { server.power.value == Power.ACTIVE }
+            handle.finish()
+            eventually("idle after transfer") { server.power.value == Power.IDLE }
+        }
+    }
+
+    @Test
+    fun disconnectEndsAnIdleStreamAtOnce() {
+        events("?mode=idle").use { s ->
+            s.next()
+            server.disconnect(macIdentity.fingerprintHex)
+            // The stream ends without waiting for the next heartbeat; reading it gives EOF.
+            val t0 = System.currentTimeMillis()
+            try { while (true) s.next() } catch (e: java.io.IOException) { }
+            assertTrue(System.currentTimeMillis() - t0 < 5_000)
+        }
     }
 }
