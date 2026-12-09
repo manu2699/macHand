@@ -77,6 +77,10 @@ class ServerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_DISCONNECT) {
+            ServerState.disconnectAll?.invoke()
+            return START_STICKY
+        }
         startForegroundNotification()
         if (server == null) start()
         return START_STICKY
@@ -130,7 +134,12 @@ class ServerService : Service() {
                     ServerState.setSpeed(smooth.toLong())
                 }
             }
-            watcher = scope.launch { s.connectedMacs.collect { ServerState.setConnected(it.keys) } }
+            watcher = scope.launch {
+                s.connectedMacs.collect {
+                    ServerState.setConnected(it.keys)
+                    if (it.isNotEmpty() != notifConnected) startForegroundNotification(it.isNotEmpty())
+                }
+            }
             advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
             ServerState.set(
                 ServerStatus(
@@ -146,20 +155,29 @@ class ServerService : Service() {
         }
     }
 
-    private fun startForegroundNotification() {
+    private var notifConnected = false
+
+    private fun action(label: String, action: String, code: Int): Notification.Action =
+        Notification.Action.Builder(
+            null, label,
+            android.app.PendingIntent.getService(
+                this, code, Intent(this, ServerService::class.java).setAction(action),
+                android.app.PendingIntent.FLAG_IMMUTABLE,
+            ),
+        ).build()
+
+    /** Disconnect is offered only while a Mac is connected; Stop is always there. */
+    private fun startForegroundNotification(connected: Boolean = notifConnected) {
+        notifConnected = connected
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
-        val stop = android.app.PendingIntent.getService(
-            this, 0, Intent(this, ServerService::class.java).setAction(ACTION_STOP),
-            android.app.PendingIntent.FLAG_IMMUTABLE,
-        )
-        val n = Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setContentTitle("macHand is on")
-            .setContentText("Your Mac can see the files on this phone")
+            .setContentText(if (connected) "Your Mac is connected" else "Your Mac can see the files on this phone")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
-            .setOngoing(true).build()
-        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        if (connected) b.addAction(action("Disconnect", ACTION_DISCONNECT, 1))
+        b.addAction(action("Stop", ACTION_STOP, 0))
+        startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }
 
     override fun onDestroy() {
@@ -181,6 +199,7 @@ class ServerService : Service() {
         private const val CHANNEL = "server"
         private const val NOTIF_ID = 1
         const val ACTION_STOP = "app.machand.companion.STOP"
+        const val ACTION_DISCONNECT = "app.machand.companion.DISCONNECT"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ServerService::class.java))
