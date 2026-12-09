@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -91,9 +91,9 @@ class MainActivity : ComponentActivity() {
 private fun AppTheme(content: @Composable () -> Unit) {
     val colors = if (isSystemInDarkTheme()) {
         darkColorScheme(
-            primary = Color(0xFF0A84FF), onPrimary = Color.White, background = Color.Black, onBackground = Color.White,
-            surface = Color(0xFF1C1C1E), onSurface = Color.White, surfaceContainerHigh = Color(0xFF2C2C2E),
-            onSurfaceVariant = Color(0xFF9A9AA0), outlineVariant = Color(0xFF38383A),
+            primary = Color(0xFF3B82F7), onPrimary = Color.White, background = Color(0xFF0A0A0D), onBackground = Color(0xFFE6E6EA),
+            surface = Color(0xFF1A1A1E), onSurface = Color(0xFFE6E6EA), surfaceContainerHigh = Color(0xFF242429),
+            onSurfaceVariant = Color(0xFFB0B1B9), outlineVariant = Color(0xFF3A3B42),
         )
     } else {
         lightColorScheme(
@@ -131,7 +131,7 @@ private fun Screen() {
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("macHand", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("macHand", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
             StatusCard(status, hasFiles) { on ->
                 Prefs.setWanted(ctx, on)
                 if (on) ServerService.start(ctx) else ServerService.stop(ctx)
@@ -315,12 +315,12 @@ private fun Macs() {
         }
     }
     if (macs.isEmpty()) return
-    Text("MY MACS", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 6.dp))
+    Text("MY MACS", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 6.dp))
     Card {
         macs.forEachIndexed { i, mac ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mac.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp)
+                Text(mac.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp)
                 TextButton(onClick = { removing = mac }) { Text("Remove", color = Color(0xFFFF3B30)) }
             }
         }
@@ -342,22 +342,31 @@ private fun Macs() {
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
 )
 
 @Composable
 private fun Title(text: String) =
-    Text(text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
 
 @Composable
 private fun Note(text: String, center: Boolean = false) = Text(
-    text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
     textAlign = if (center) TextAlign.Center else TextAlign.Start, modifier = if (center) Modifier.fillMaxWidth() else Modifier,
 )
 
 @Composable
 private fun Primary(text: String, onClick: () -> Unit) = Button(
-    onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(50.dp),
+    onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-) { Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
+
+/** Text buttons with the same 12 dp corners as the filled ones, not Material's pill. */
+@Composable
+private fun TextButton(
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) = androidx.compose.material3.TextButton(
+    onClick = onClick, modifier = modifier, enabled = enabled, shape = RoundedCornerShape(12.dp), content = content,
+)
