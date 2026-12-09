@@ -322,6 +322,7 @@ private fun HomeTab(
         here.isNotEmpty() -> {
             ConnectedCard(here.first().name, here.size, here.first().fingerprint, preview)
             NotificationsCard(preview) { }
+            BatteryCard(preview)
             StorageCard()
             TransfersCard(preview)
             Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
@@ -331,6 +332,7 @@ private fun HomeTab(
                 Chip("Server running"); Chip("Paired: ${peers.firstOrNull()?.name ?: "MacBook"}")
             }
             NotificationsCard { }
+            BatteryCard(preview)
             Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton("Pair a new Mac", icon = Icons.Laptop) { setAdding(true) }
                 OutlinedButton("Stop server", onClick = turnOff)
