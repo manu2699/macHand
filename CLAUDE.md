@@ -3,8 +3,8 @@
 Connect an Android phone to a Mac with the kind of integration an iPhone gets — starting with a
 genuinely good file explorer, then growing into continuity-style features.
 
-> Status: **spec / brainstorm stage**. No code yet. Technical decisions (protocol, stack,
-> transport) are deliberately **not** locked in this file — see "Open decisions".
+> Status: Phase 1 is built. **Phase 2 (Finder integration) is deferred. Phase 3 is in progress**, in this
+> order: notifications mirror (see 006), then clipboard, then SMS.
 
 ## Problem
 
@@ -119,6 +119,9 @@ before working on that area.
   minSdk 30, All files access, MediaStore.Files index, Ktor/Netty server, Wire protobuf.
 - [005 — File ids](docs/decisions/005-file-ids.md): opaque ids; MediaStore `_id` for indexed files
   (survives rename/move), path fallback.
+
+- [006 — Notifications mirror](docs/decisions/006-notifications.md): NotificationListenerService on the
+  phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
 
 ## Open decisions (to discuss before building)
 

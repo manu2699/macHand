@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: posts a notification with a reply action, for testing the mirror end to end. -->
+        <receiver android:name=".TestNotifyReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="app.machand.companion.TEST_NOTIFY" />
+                <action android:name="app.machand.companion.TEST_REPLY" />
+                <action android:name="app.machand.companion.TEST_CANCEL" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

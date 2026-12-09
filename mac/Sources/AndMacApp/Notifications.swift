@@ -32,6 +32,9 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     @Published var problem = ""
     /// Whether macOS lets this app show banners: nil until asked.
     @Published private(set) var bannersAllowed: Bool?
+    /// macOS refused to even ask (a build without a developer signature): banners then go through `osascript`,
+    /// without the Reply, Dismiss and Open buttons.
+    private var plainBanners = false
 
     private var client: AndMacClient?
     private let file: URL
@@ -77,7 +80,9 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
             guard let state = try? await client.notificationState() else { return }
             access = state.access
             phoneMirrors = state.mirrorEnabled
-            for key in log.reconcile(with: state.active) { Self.clearBanner(key) }
+            let (gone, found) = log.reconcile(with: state.active, quiet: log.items.isEmpty || !enabled)
+            gone.forEach(Self.clearBanner)
+            if !found.isEmpty { show(Array(found.suffix(5))) }
             save()
             if enabled != state.mirrorEnabled, state.access == .granted { push(mirror: enabled) }
         }
@@ -178,14 +183,24 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
 
     func requestBannerAuthorization() {
         guard let center = Self.center else { return }
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            Task { @MainActor in self.bannersAllowed = granted }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error { NSLog("notifications: authorization failed: \(error)") }
+            Task { @MainActor in
+                self.plainBanners = error != nil
+                self.bannersAllowed = granted || error != nil
+            }
         }
     }
 
     private func show(_ items: [NotificationLog.Item]) {
-        guard let center = Self.center, UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
+        guard UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
         let redact = UserDefaults.standard.bool(forKey: Pref.redact)
+        if plainBanners || Self.center == nil {
+            for item in items { Self.plainBanner(title: item.title.isEmpty ? item.appName : item.title, subtitle: item.appName,
+                                                  body: redact ? "New notification" : item.text) }
+            return
+        }
+        guard let center = Self.center else { return }
         for item in items {
             let content = UNMutableNotificationContent()
             content.title = item.title.isEmpty ? item.appName : item.title
@@ -196,6 +211,15 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
             content.userInfo = ["key": item.key]
             center.add(UNNotificationRequest(identifier: item.key, content: content, trigger: nil))
         }
+    }
+
+    /// A banner from `osascript`: the arguments are passed as data, never as script text.
+    private static func plainBanner(title: String, subtitle: String, body: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "on run argv", "-e", "display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)",
+                       "-e", "end run", "--", title, subtitle, body]
+        try? p.run()
     }
 
     static func clearBanner(_ key: String) {

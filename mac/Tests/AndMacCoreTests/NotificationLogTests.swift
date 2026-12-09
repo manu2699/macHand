@@ -36,6 +36,7 @@ import Foundation
         #expect(log.items.isEmpty)
         #expect(log.post([note("a")]).isEmpty)
         #expect(log.items.isEmpty)
+        #expect(log.post([note("a", "a new message")]).count == 1, "the same chat, something new")
     }
 
     @Test func removedOnThePhoneIsReported() {
@@ -47,12 +48,20 @@ import Foundation
         #expect(log.items.map(\.key) == ["b"])
     }
 
-    @Test func reconcileAddsMissedQuietlyAndDropsGone() {
+    @Test func reconcileAddsMissedAsNewAndDropsGone() {
         var log = NotificationLog()
         log.post([note("old")])
-        let gone = log.reconcile(with: [note("new")])
+        let (gone, found) = log.reconcile(with: [note("new")])
         #expect(gone == ["old"])
-        #expect(log.items.map(\.key) == ["new"])
+        #expect(found.map(\.key) == ["new"])
+        #expect(log.unread == 1, "the Mac was away when it arrived")
+    }
+
+    @Test func firstLookAtTheShadeIsQuiet() {
+        var log = NotificationLog()
+        let (_, found) = log.reconcile(with: [note("a"), note("b")], quiet: true)
+        #expect(found.isEmpty)
+        #expect(log.items.count == 2)
         #expect(log.unread == 0)
     }
 

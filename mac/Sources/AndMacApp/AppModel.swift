@@ -205,6 +205,11 @@ final class AppModel: ObservableObject {
     var listTask: Task<Void, Never>?
 
     init() {
+        notifications.panelVisible = { [weak self] in NSApp.isActive && self?.location == .notifications }
+        notifications.openPanel = { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.go(.notifications)
+        }
         UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
         do {
             store = try Credentials.standard()
@@ -271,6 +276,14 @@ final class AppModel: ObservableObject {
         let root = volumes.first?.rootPath ?? ""
         switch command {
         case "pair": payloadText = argument; pair()
+        // The phone's debug build posts a test notification (TestNotifyReceiver); these act on that one only.
+        case "notify-reply", "notify-dismiss":
+            guard let item = notifications.log.items.first(where: { $0.packageName == "app.machand.companion" }) else {
+                print("NOTIFY none"); fflush(stdout); return
+            }
+            if command == "notify-dismiss" { notifications.dismiss([item.key]); print("NOTIFY dismissed") }
+            else { Task { print("NOTIFY reply result: \(await notifications.reply(item.key, argument) ?? "ok")"); fflush(stdout) } }
+            fflush(stdout)
         case "open": open(argument.isEmpty ? root : argument.hasPrefix("/") ? argument : root + "/" + argument)
         case "mode": if let m = ViewMode(rawValue: argument) { viewMode = m }
         case "sort": if let s = Sort(rawValue: argument) { sort(by: s, ascending: s == .name || s == .kind) }

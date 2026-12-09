@@ -39,6 +39,9 @@ object NotificationHub : NotificationBridge {
     const val QUEUE_MAX = 50
     const val QUEUE_MS = 10 * 60_000L
 
+    /** Debug builds post test notifications on this channel; they are mirrored although they are this app's own. */
+    const val TEST_CHANNEL = "andmac-test"
+
     private const val PREFS = "notifications"
     private const val ATTENTION_CHANNEL = "attention"
     private const val ATTENTION_ID = 2
@@ -196,7 +199,7 @@ object NotificationHub : NotificationBridge {
     /** Whether it is worth the Mac's attention: skips ongoing, silent, grouped summaries and media controls. */
     private fun describe(sbn: StatusBarNotification, importance: Int): PhoneNotification? {
         val pkg = sbn.packageName
-        if (pkg == app.packageName || !allows(pkg)) return null
+        if ((pkg == app.packageName && sbn.notification.channelId != TEST_CHANNEL) || !allows(pkg)) return null
         val n = sbn.notification
         if (importance < NotificationManager.IMPORTANCE_DEFAULT) return null
         val skipFlags = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY

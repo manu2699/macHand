@@ -38,8 +38,11 @@ public struct NotificationLog: Codable, Equatable, Sendable {
     }
 
     public private(set) var items: [Item] = []
-    /// Dismissed here: a late replay or listing must not bring them back.
+    /// Dismissed here, as key and content: a late replay or listing must not bring them back, but the phone posting
+    /// the same key again with something new (the next message of a chat) is news.
     private var dismissed: [String] = []
+
+    private static func signature(_ key: String, _ title: String, _ text: String) -> String { "\(key)\n\(title)\n\(text)" }
     /// How many are kept, and how many dismissed keys are remembered.
     public static let limit = 200
 
@@ -55,7 +58,7 @@ public struct NotificationLog: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func post(_ notes: [PhoneNotification], quiet: Bool = false) -> [Item] {
         var shown: [Item] = []
-        for n in notes where !n.key.isEmpty && !dismissed.contains(n.key) {
+        for n in notes where !n.key.isEmpty && !dismissed.contains(Self.signature(n.key, n.title, n.text)) {
             var item = Item(n)
             if let at = items.firstIndex(where: { $0.key == n.key }) {
                 // The phone updates a notification as it changes (a chat grows); only a change is news.
@@ -82,20 +85,21 @@ public struct NotificationLog: Codable, Equatable, Sendable {
 
     /// Dismissed on this Mac.
     public mutating func dismiss(_ keys: [String]) {
+        dismissed.append(contentsOf: items.filter { keys.contains($0.key) }.map { Self.signature($0.key, $0.title, $0.text) })
         remove(keys)
-        dismissed.append(contentsOf: keys)
         if dismissed.count > 500 { dismissed.removeFirst(dismissed.count - 500) }
     }
 
-    /// The phone's shade, listed on connect: adds what this Mac missed without a banner, and drops what the phone no
-    /// longer shows.
-    public mutating func reconcile(with active: [PhoneNotification]) -> [String] {
+    /// The phone's shade, listed on connect: drops what the phone no longer shows and adds what this Mac never saw
+    /// (shown as new, unless `quiet`: the first look at a phone's shade is not news). Returns the keys dropped and
+    /// the items added.
+    public mutating func reconcile(with active: [PhoneNotification], quiet: Bool = false) -> (gone: [String], found: [Item]) {
         let keys = Set(active.map(\.key))
         let gone = items.filter { !keys.contains($0.key) }.map(\.key)
         items.removeAll { !keys.contains($0.key) }
         let known = Set(items.map(\.key))
-        post(active.filter { !known.contains($0.key) }, quiet: true)
-        return gone
+        let found = post(active.filter { !known.contains($0.key) }, quiet: quiet)
+        return (gone, found)
     }
 
     public mutating func apply(_ event: Andmac_V1_Event) -> Change {
