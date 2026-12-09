@@ -59,7 +59,7 @@ internal fun NotificationsCard(preview: String? = null, openApps: () -> Unit) {
     val sent by NotificationHub.lastSentMs.collectAsState()
     val rules by NotificationHub.rules.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     if (!granted) {
         val was = notificationAccessEverGranted(ctx) || preview == "home-revoked"

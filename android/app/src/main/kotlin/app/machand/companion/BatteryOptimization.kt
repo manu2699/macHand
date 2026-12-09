@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.machand.companion.ui.Design
 import app.machand.companion.ui.Glass
@@ -58,5 +59,17 @@ internal fun BatteryCard(preview: String? = null) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Like `LaunchedEffect`, but only while the screen is on: a loop in a stopped activity would keep waking the
+ * process all day, and this app has nothing to do on an idle phone (008).
+ */
+@Composable
+internal fun LaunchedWhileStarted(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block)
     }
 }

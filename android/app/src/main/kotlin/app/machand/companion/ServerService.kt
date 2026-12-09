@@ -17,6 +17,7 @@ import app.machand.server.TlsIdentity
 import app.machand.server.Trash
 import app.machand.server.Uploads
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -173,15 +174,19 @@ class ServerService : Service() {
             scope.launch { s.power.collect { powerChanged(it) } }
             scope.launch { s.activity.active.collect { ServerState.setTransfers(it) } }
             scope.launch { s.macViews.collect { ServerState.setViews(it) } }
+            // The speed meter ticks only while a Mac is working with the phone: an idle phone has no timers (008).
             scope.launch {
-                var before = s.activity.bytesMoved
-                var smooth = 0.0
-                while (true) {
-                    delay(1000)
-                    val now = s.activity.bytesMoved
-                    smooth = if (now == before) 0.0 else smooth * 0.5 + (now - before) * 0.5
-                    before = now
-                    ServerState.setSpeed(smooth.toLong())
+                s.power.collectLatest { power ->
+                    if (power != app.machand.server.Power.ACTIVE) { ServerState.setSpeed(0); return@collectLatest }
+                    var before = s.activity.bytesMoved
+                    var smooth = 0.0
+                    while (true) {
+                        delay(1000)
+                        val now = s.activity.bytesMoved
+                        smooth = if (now == before) 0.0 else smooth * 0.5 + (now - before) * 0.5
+                        before = now
+                        ServerState.setSpeed(smooth.toLong())
+                    }
                 }
             }
             watcher = scope.launch {
