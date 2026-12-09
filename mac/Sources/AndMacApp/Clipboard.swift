@@ -247,10 +247,10 @@ final class PhoneClipboard: ObservableObject {
         fixture = true
         var h = ClipboardHistory()
         let now = Date()
-        h.add(.init(id: "1", fromPhone: false, text: "Copied text snippet from the Mac, cut at one line…", at: now.addingTimeInterval(-60)), now: now)
-        h.add(.init(id: "2", fromPhone: true, text: "https://example.com/some/long/link/that/was/shared", at: now.addingTimeInterval(-240)), now: now)
-        h.add(.init(id: "3", fromPhone: true, image: Data(), width: 1080, height: 2400, at: now.addingTimeInterval(-1200)), now: now)
         h.add(.init(id: "4", fromPhone: false, text: "Another snippet", at: now.addingTimeInterval(-3600)), now: now)
+        h.add(.init(id: "3", fromPhone: true, image: Data(), width: 1080, height: 2400, at: now.addingTimeInterval(-1200)), now: now)
+        h.add(.init(id: "2", fromPhone: true, text: "https://example.com/some/long/link/that/was/shared", at: now.addingTimeInterval(-240)), now: now)
+        h.add(.init(id: "1", fromPhone: false, text: "Copied text snippet from the Mac, cut at one line…", at: now.addingTimeInterval(-60)), now: now)
         history = h
         capable = true
         phoneApplies = true

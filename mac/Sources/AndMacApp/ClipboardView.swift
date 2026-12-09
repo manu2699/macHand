@@ -143,6 +143,10 @@ struct ClipboardIndicator: View {
     }
 }
 
+struct ClipboardPopoverPreview: View {
+    var body: some View { ClipboardPopover(open: .constant(true)) }
+}
+
 private struct ClipboardPopover: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var clip: PhoneClipboard

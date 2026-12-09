@@ -304,7 +304,11 @@ final class AppModel: ObservableObject {
             NSPasteboard.general.setData(Data(), forType: NSPasteboard.PasteboardType(ClipboardPolicy.concealedType))
         case "clip-state":
             let h = phoneClip.history.entries
-            print("CLIP entries=\(h.count) newest=\(h.first.map { "\($0.fromPhone ? "from" : "to"):\($0.text.prefix(40))" } ?? "none") pending=\(phoneClip.pending?.text.prefix(40) ?? "none") phoneApplies=\(String(describing: phoneClip.phoneApplies)) pb=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
+            // Only test strings ("machand-test-…") are ever echoed: the real clipboard stays out of logs.
+            func safe(_ t: String) -> String { t.hasPrefix("machand-test-") ? t : "<redacted>" }
+            let newest = h.first.map { "\($0.fromPhone ? "from" : "to"):\($0.isImage ? "<image>" : safe($0.text))" } ?? "none"
+            let pending = phoneClip.pending.map { $0.isImage ? "<image>" : safe($0.text) } ?? "none"
+            print("CLIP entries=\(h.count) newest=\(newest) pending=\(pending) phoneApplies=\(String(describing: phoneClip.phoneApplies)) pbIsTest=\(NSPasteboard.general.string(forType: .string)?.hasPrefix("machand-test-") == true)")
             fflush(stdout)
         case "clip-copy-pending": if let p = phoneClip.pending { phoneClip.copy(p) }
         case "open": open(argument.isEmpty ? root : argument.hasPrefix("/") ? argument : root + "/" + argument)
