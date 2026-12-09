@@ -27,6 +27,7 @@ import app.andmac.proto.NotificationPrefsRequest
 import app.andmac.proto.NotificationState
 import app.andmac.proto.PhoneNotification
 import app.machand.server.NotificationBridge
+import app.machand.server.NotificationRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -45,9 +46,6 @@ object NotificationHub : NotificationBridge {
     private const val PREFS = "notifications"
     private const val ATTENTION_CHANNEL = "attention"
     private const val ATTENTION_ID = 2
-
-    /** Never mirrored unless the owner turns them on: the system's own chatter. */
-    private val quietByDefault = setOf("android", "com.android.systemui")
 
     private lateinit var app: Context
     private var started = false
@@ -81,10 +79,17 @@ object NotificationHub : NotificationBridge {
     private val _enabled = MutableStateFlow(true)
     val mirrorEnabled: StateFlow<Boolean> = _enabled
 
-    private val _rules = MutableStateFlow(Rules())
-    val rules: StateFlow<Rules> = _rules
+    private val _rules = MutableStateFlow(NotificationRules())
+    val rules: StateFlow<NotificationRules> = _rules
 
-    data class Rules(val on: Set<String> = emptySet(), val off: Set<String> = emptySet())
+    /** Every app the owner could choose: those with a launcher icon, apart from this one. */
+    private fun installedApps(): List<Pair<String, String>> {
+        val pm = app.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }.filter { it.first != app.packageName }
+            .sortedBy { it.second.lowercase() }
+    }
 
     private val prefs get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -94,7 +99,7 @@ object NotificationHub : NotificationBridge {
         app = context.applicationContext
         started = true
         _enabled.value = prefs.getBoolean("mirror", true)
-        _rules.value = Rules(prefs.getStringSet("on", emptySet())!!.toSet(), prefs.getStringSet("off", emptySet())!!.toSet())
+        loadRules()
         _granted.value = hasAccess()
         app.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor("enabled_notification_listeners"), false,
@@ -103,6 +108,25 @@ object NotificationHub : NotificationBridge {
             },
         )
         if (_granted.value) rebind()
+    }
+
+    /** 006 mirrored everything unless switched off; the first start of 008 moves what the owner chose to "only chosen apps". */
+    private fun loadRules() {
+        val on = prefs.getStringSet("on", emptySet())!!.toSet()
+        val off = prefs.getStringSet("off", emptySet())!!.toSet()
+        val calls = prefs.getBoolean("calls", true)
+        if (prefs.getInt("rulesVersion", 0) < NotificationRules.VERSION) {
+            val migrated = NotificationRules.migrate(on, off, installedApps().mapTo(HashSet()) { it.first }, calls)
+            _rules.value = migrated
+            saveRules(migrated)
+        } else {
+            _rules.value = NotificationRules(on, off, prefs.getBoolean("newAppsOn", false), calls)
+        }
+    }
+
+    private fun saveRules(r: NotificationRules) {
+        prefs.edit().putStringSet("on", r.on).putStringSet("off", r.off).putBoolean("newAppsOn", r.newAppsOn)
+            .putBoolean("calls", r.callsEnabled).putInt("rulesVersion", NotificationRules.VERSION).apply()
     }
 
     fun hasAccess(): Boolean = NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
@@ -247,10 +271,7 @@ object NotificationHub : NotificationBridge {
     private fun replyAction(n: Notification): Notification.Action? =
         n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
 
-    fun allows(pkg: String): Boolean {
-        val r = _rules.value
-        return pkg in r.on || (pkg !in r.off && pkg !in quietByDefault)
-    }
+    fun allows(pkg: String): Boolean = _rules.value.allows(pkg)
 
     // ---- NotificationBridge ----
 
@@ -328,26 +349,14 @@ object NotificationHub : NotificationBridge {
         intent.send(app, 0, null, null, null, null, options.toBundle())
     }
 
-    override fun apps(): NotificationAppList {
-        val pm = app.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val list = pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }.filter { it.first != app.packageName }
-            .sortedBy { it.second.lowercase() }
-            .map { (pkg, name) -> NotificationApp(package_name = pkg, name = name, enabled = allows(pkg)) }
-        return NotificationAppList(mirror_enabled = _enabled.value, apps = list)
-    }
+    override fun apps(): NotificationAppList = _rules.value.list(installedApps(), _enabled.value)
 
     override fun setPrefs(request: NotificationPrefsRequest): NotificationAppList {
         if (request.set_mirror_enabled) setMirrorEnabled(request.mirror_enabled)
-        if (request.rules.isNotEmpty()) {
-            var r = _rules.value
-            for (rule in request.rules) {
-                r = if (rule.enabled) r.copy(on = r.on + rule.package_name, off = r.off - rule.package_name)
-                else r.copy(on = r.on - rule.package_name, off = r.off + rule.package_name)
-            }
+        val r = _rules.value.apply(request)
+        if (r != _rules.value) {
             _rules.value = r
-            prefs.edit().putStringSet("on", r.on).putStringSet("off", r.off).apply()
+            saveRules(r)
         }
         return apps()
     }
@@ -355,6 +364,10 @@ object NotificationHub : NotificationBridge {
     fun setMirrorEnabled(on: Boolean) {
         _enabled.value = on
         prefs.edit().putBoolean("mirror", on).apply()
+    }
+
+    fun setCallsEnabled(on: Boolean) {
+        setPrefs(NotificationPrefsRequest(set_calls_enabled = true, calls_enabled = on))
     }
 
     fun setRule(pkg: String, enabled: Boolean) {
