@@ -2,19 +2,14 @@ package app.machand.companion
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,22 +23,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.andmac.proto.NotificationApp
+import app.machand.companion.ui.Design
+import app.machand.companion.ui.ErrorCard
+import app.machand.companion.ui.FilterChip
+import app.machand.companion.ui.Glass
+import app.machand.companion.ui.Icons
+import app.machand.companion.ui.PrimaryButton
+import app.machand.companion.ui.SearchPill
+import app.machand.companion.ui.StatusBanner
+import app.machand.companion.ui.Switch
+import app.machand.companion.ui.TileRow
+import app.machand.companion.ui.Type
+import app.machand.companion.ui.Glyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val Green = Color(0xFF34C759)
-private val Orange = Color(0xFFFF9F0A)
+internal fun notificationAccessEverGranted(ctx: android.content.Context) =
+    ctx.getSharedPreferences("notifications", android.content.Context.MODE_PRIVATE).getBoolean("everGranted", false)
+
+private fun openAccessSettings(ctx: android.content.Context) =
+    ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 
 /** Home: whether notifications reach the Mac, and the one step that is missing when they do not (006). */
 @Composable
-internal fun NotificationsCard(chooseApps: () -> Unit) {
+internal fun NotificationsCard(openApps: () -> Unit) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { NotificationHub.start(ctx); NotificationHub.refreshAccess() }
     val granted by NotificationHub.granted.collectAsState()
     val enabled by NotificationHub.mirrorEnabled.collectAsState()
     val macs by NotificationHub.macs.collectAsState()
@@ -54,91 +61,108 @@ internal fun NotificationsCard(chooseApps: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     if (!granted) {
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(Orange, "!")
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Title(if (ctxEverGranted(ctx)) "Notification mirror stopped" else "Show phone notifications on your Mac")
-                    Note(if (ctxEverGranted(ctx)) "Notification Access was turned off, so nothing reaches your Mac."
-                    else "Read them on your Mac, reply to messages, and dismiss them on both.")
-                }
+        val was = notificationAccessEverGranted(ctx)
+        if (was) {
+            ErrorCard("Notification mirror stopped", "Notification access was turned off, so nothing reaches your Mac.") {
+                PrimaryButton("Grant access") { openAccessSettings(ctx) }
             }
-            Note("Android shows a system screen. Turn macHand on and confirm the warning. If it is greyed out: App info ▸ ⋮ ▸ Allow restricted settings first.")
-            Primary("Open settings") { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+        Glass(onClick = if (was) null else ({ openAccessSettings(ctx) })) {
+            TileRow(
+                Icons.Bell, "Notifications", if (was) "Needs attention" else "Off · needs notification access",
+                tileColor = Design.Grey, subtitleColor = Design.t.amber,
+            ) { if (was) Switch(false, null, enabled = false) else Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp) }
         }
         return
     }
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Badge(Green, "🔔")
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Title("Notifications on your Mac")
-                Note(
-                    when {
-                        !enabled -> "Off"
-                        macs == 0 -> "Mac not connected. Up to ${NotificationHub.QUEUE_MAX} notifications wait ${NotificationHub.QUEUE_MS / 60_000} min" +
-                            (if (queued > 0) " · $queued waiting" else "")
-                        sent > 0 -> "Active · last sent ${ago(now - sent)}"
-                        else -> "Active"
-                    },
-                )
-            }
-            Switch(
-                checked = enabled, onCheckedChange = { NotificationHub.setMirrorEnabled(it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Color.White, checkedBorderColor = Green),
-            )
-        }
-        TextButton(onClick = chooseApps, modifier = Modifier.fillMaxWidth()) {
-            Text(if (rules.off.isEmpty() && rules.on.isEmpty()) "Choose apps" else "Choose apps · ${rules.off.size} off")
-        }
+    val offCount = rules.off.size
+    Glass {
+        TileRow(
+            Icons.Bell, "Notifications",
+            when {
+                !enabled -> "Off"
+                macs == 0 -> "Mac not connected · up to ${NotificationHub.QUEUE_MAX} wait ${NotificationHub.QUEUE_MS / 60_000} min" +
+                    (if (queued > 0) " · $queued waiting" else "")
+                sent > 0 -> "${appsLine(rules, offCount)} · last sent ${ago(now - sent)}"
+                else -> appsLine(rules, offCount)
+            },
+            onClick = openApps,
+        ) { Switch(enabled, { NotificationHub.setMirrorEnabled(it) }) }
     }
 }
 
-private fun ctxEverGranted(ctx: android.content.Context) =
-    ctx.getSharedPreferences("notifications", android.content.Context.MODE_PRIVATE).getBoolean("everGranted", false)
+private fun appsLine(rules: NotificationHub.Rules, off: Int) = if (rules.off.isEmpty() && rules.on.isEmpty()) "Active" else "Active · $off off"
 
 private fun ago(ms: Long): String = when {
     ms < 60_000 -> "just now"
-    ms < 3_600_000 -> "${ms / 60_000} min ago"
-    else -> "${ms / 3_600_000} h ago"
+    ms < 3_600_000 -> "${ms / 60_000}m ago"
+    else -> "${ms / 3_600_000}h ago"
 }
 
-@Composable
-private fun Badge(color: Color, glyph: String) = androidx.compose.foundation.layout.Box(
-    Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(color), contentAlignment = Alignment.Center,
-) { Text(glyph, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
+private val MESSAGING = listOf("whatsapp", "telegram", "messaging", "mms", "sms", "signal", "thoughtcrime", "orca", "discord", "viber", "line", "wechat", "messenger", "slack", "teams")
+private val TILES = listOf(0xFF2F9E5B, 0xFF25A35A, 0xFFC5483C, 0xFF2A8FD4, 0xFFD0603A, 0xFF8A8F98, 0xFF4A6FA5).map { Color(it) }
 
-/** One switch per app (006). Silent and ongoing notifications are skipped whatever is chosen here. */
+/** The Apps tab: one switch per app (006). Silent and ongoing notifications are skipped whatever is chosen here. */
 @Composable
-internal fun AppsScreen(back: () -> Unit) {
+internal fun AppsTab(grant: () -> Unit) {
     var apps by remember { mutableStateOf<List<NotificationApp>?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All") }
     val rules by NotificationHub.rules.collectAsState()
     val enabled by NotificationHub.mirrorEnabled.collectAsState()
+    val granted by NotificationHub.granted.collectAsState()
+    val sent by NotificationHub.lastSentMs.collectAsState()
     LaunchedEffect(rules) { apps = withContext(Dispatchers.IO) { NotificationHub.apps().apps } }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = back) { Text("‹ Back") }
-        Text("Apps to mirror", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Mirror", Modifier.weight(1f), style = Type.ScreenTitle, color = Design.t.text)
+        Switch(enabled, { NotificationHub.setMirrorEnabled(it) })
+    }
+    if (!granted) {
+        ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
+            PrimaryButton("Grant access", onClick = grant)
+        }
     }
     val list = apps
-    if (list == null) { Note("Loading apps…"); return }
-    Note("${list.count { it.enabled }} of ${list.size} apps" + if (!enabled) " · mirroring is off" else "")
-    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search apps") })
-    Card {
-        val shown = list.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
-        shown.forEachIndexed { i, a ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp)
-                Switch(
-                    checked = a.enabled, onCheckedChange = { NotificationHub.setRule(a.package_name, it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Color.White, checkedBorderColor = Green),
-                )
-            }
-        }
-        if (shown.isEmpty()) Note("No app matches.")
+    if (list == null) {
+        Text("Loading apps…", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(4.dp))
+        return
     }
+    val on = list.count { it.enabled }
+    val now = System.currentTimeMillis()
+    StatusBanner(
+        if (!enabled) "Off · nothing is sent to your Mac" else "Active · $on of ${list.size} apps" + if (sent > 0) " · last sent ${ago(now - sent)}" else "",
+        ok = enabled,
+    )
+    SearchPill(query) { query = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("All", "Selected", "Messaging", "Other").forEach { FilterChip(it, filter == it) { filter = it } }
+    }
+    val shown = list.filter { a ->
+        (query.isBlank() || a.name.contains(query, ignoreCase = true)) && when (filter) {
+            "Selected" -> a.enabled
+            "Messaging" -> MESSAGING.any { a.package_name.contains(it, true) }
+            "Other" -> MESSAGING.none { a.package_name.contains(it, true) }
+            else -> true
+        }
+    }
+    Glass(shape = Design.ListCardShape, padding = 0.dp, modifier = Modifier.padding(0.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            shown.forEach { a ->
+                Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(TILES[(a.package_name.hashCode() and 0x7fffffff) % TILES.size]),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(a.name.firstOrNull()?.uppercase() ?: "?", style = Type.Title.copy(fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Color.White) }
+                    Text(a.name, Modifier.weight(1f), style = Type.Row, color = Design.t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Switch(a.enabled, { NotificationHub.setRule(a.package_name, it) })
+                }
+            }
+            if (shown.isEmpty()) Text("No app matches.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(vertical = 16.dp, horizontal = 6.dp))
+        }
+    }
+    Text(
+        "Silent and ongoing notifications are skipped.", style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+    )
 }

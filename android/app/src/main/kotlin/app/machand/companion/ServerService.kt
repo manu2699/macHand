@@ -167,15 +167,20 @@ class ServerService : Service() {
             ),
         ).build()
 
+    private fun macName(): String =
+        Pairings.get(this).peers().firstOrNull { it.fingerprint in ServerState.connected.value }?.name ?: "your Mac"
+
     /** Disconnect is offered only while a Mac is connected; Stop is always there. */
     private fun startForegroundNotification(connected: Boolean = notifConnected) {
         notifConnected = connected
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
+        val mac = if (connected) macName() else null
         val b = Notification.Builder(this, CHANNEL)
-            .setContentTitle("macHand is on")
-            .setContentText(if (connected) "Your Mac is connected" else "Your Mac can see the files on this phone")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle(if (mac != null) "Connected to $mac" else "macHand is on")
+            .setContentText(if (connected) "Wi-Fi · browsing your files" else "Waiting for your Mac")
+            .setSmallIcon(R.drawable.ic_stat_mac)
+            .setColor(0xFF0A6CF0.toInt())
         if (connected) b.addAction(action("Disconnect", ACTION_DISCONNECT, 1))
         b.addAction(action("Stop", ACTION_STOP, 0))
         startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)

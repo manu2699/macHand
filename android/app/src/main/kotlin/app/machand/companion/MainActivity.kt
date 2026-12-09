@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -13,46 +14,40 @@ import android.os.Environment
 import android.os.PersistableBundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,220 +57,329 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.machand.companion.ui.Backdrop
+import app.machand.companion.ui.Checklist
+import app.machand.companion.ui.Chip
+import app.machand.companion.ui.ChipKind
+import app.machand.companion.ui.Design
+import app.machand.companion.ui.Glass
+import app.machand.companion.ui.Glyph
+import app.machand.companion.ui.Icons
+import app.machand.companion.ui.InfoBanner
+import app.machand.companion.ui.MachandTheme
+import app.machand.companion.ui.OutlinedButton
+import app.machand.companion.ui.PageHeader
+import app.machand.companion.ui.PagerDots
+import app.machand.companion.ui.PrimaryButton
+import app.machand.companion.ui.ProgressBar
+import app.machand.companion.ui.SectionLabel
+import app.machand.companion.ui.StepBadge
+import app.machand.companion.ui.Switch
+import app.machand.companion.ui.Tab
+import app.machand.companion.ui.TabBar
+import app.machand.companion.ui.TextAction
+import app.machand.companion.ui.Tile
+import app.machand.companion.ui.TileRow
+import app.machand.companion.ui.TonalButton
+import app.machand.companion.ui.Type
 import app.machand.server.MacCode
 import app.machand.server.PairedPeer
 import app.machand.server.PairingManager
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { AppTheme { Screen() } }
+        // Debug builds only: `--es design <screen>` shows a screen without the state it needs (docs/design/screenshots).
+        val preview = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("design") else null
+        setContent { MachandTheme { Root(preview) } }
     }
 }
 
-/** The Mac app's look on the phone: grouped cards on a soft background, Apple's blue and green. */
-@Composable
-private fun AppTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) {
-        darkColorScheme(
-            primary = Color(0xFF3B82F7), onPrimary = Color.White, background = Color(0xFF0A0A0D), onBackground = Color(0xFFE6E6EA),
-            surface = Color(0xFF1A1A1E), onSurface = Color(0xFFE6E6EA), surfaceContainerHigh = Color(0xFF242429),
-            onSurfaceVariant = Color(0xFFB0B1B9), outlineVariant = Color(0xFF3A3B42),
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF007AFF), onPrimary = Color.White, background = Color(0xFFF2F2F7), onBackground = Color.Black,
-            surface = Color.White, onSurface = Color.Black, surfaceContainerHigh = Color.White,
-            onSurfaceVariant = Color(0xFF6C6C70), outlineVariant = Color(0xFFD8D8DC),
-        )
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
+private enum class Step { Alerts, Files, Access, Places }
+private enum class Page { None, PairedMacs, Background }
 
-private val Green = Color(0xFF34C759)
+private val Pale = Color(0xFF79767D)
 
 @Composable
-private fun Screen() {
+private fun Root(preview: String?) {
     val ctx = LocalContext.current
     val status by ServerState.status.collectAsState()
     var hasFiles by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     var hasNotif by remember { mutableStateOf(notificationsAllowed(ctx)) }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasNotif = it }
-
     var hasPlaces by remember { mutableStateOf(allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)) }
+    val granted by NotificationHub.granted.collectAsState()
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasNotif = it }
     val placesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasPlaces = it }
 
+    var skipped by remember { mutableStateOf(readSkipped(ctx)) }
+    var filesSkipped by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(Tab.Home) }
+    var page by remember { mutableStateOf(Page.None) }
+    var adding by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { NotificationHub.start(ctx); NotificationHub.refreshAccess() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasPlaces = allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)
         hasFiles = Environment.isExternalStorageManager()
         hasNotif = notificationsAllowed(ctx)
+        NotificationHub.refreshAccess()
         // Opening the app is asking for the connection (001), unless it was switched off on purpose.
         if (hasFiles && Prefs.wanted(ctx) && !ServerState.status.value.running) ServerService.start(ctx)
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(
-            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            val connected by ServerState.connected.collectAsState()
-            val pairing = remember { Pairings.get(ctx) }
-            var peers by remember { mutableStateOf(pairing.peers()) }
-            LaunchedEffect(Unit) { while (true) { peers = pairing.peers(); delay(1000) } }
-            val here = peers.filter { it.fingerprint in connected }
-            val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
-            // Once a Mac is paired and the phone is on, the front page is only what matters now; adding and
-            // removing Macs and permissions live one tap away.
-            val simple = hasFiles && status.running && peers.isNotEmpty()
-            var more by remember { mutableStateOf(false) }
-            androidx.activity.compose.BackHandler(enabled = more) { more = false }
-            var choosingApps by remember { mutableStateOf(false) }
-            androidx.activity.compose.BackHandler(enabled = choosingApps) { choosingApps = false }
-            if (choosingApps) {
-                AppsScreen { choosingApps = false }
-                return@Column
-            }
+    val everAccess = notificationAccessEverGranted(ctx)
+    fun needed(s: Step) = when (s) {
+        Step.Alerts -> !hasNotif
+        Step.Files -> !hasFiles
+        Step.Access -> !granted && !everAccess
+        Step.Places -> hasFiles && !hasPlaces
+    }
+    val previewStep = preview?.removePrefix("onboarding-")?.takeIf { preview.startsWith("onboarding-") }
+    val step = previewStep?.let { p -> Step.entries.firstOrNull { it.name.equals(p, true) } }
+        ?: Step.entries.firstOrNull { needed(it) && it.name !in skipped && !(it == Step.Files && filesSkipped) }
+    fun skip(s: Step) { if (s == Step.Files) filesSkipped = true else { skipped = skipped + s.name; saveSkipped(ctx, skipped) } }
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("macHand", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                if (simple) TextButton(onClick = { more = !more }) { Text(if (more) "Done" else "Macs") }
-            }
+    val pairing = remember { Pairings.get(ctx) }
+    var peers by remember { mutableStateOf(pairing.peers()) }
+    LaunchedEffect(Unit) { while (true) { peers = pairing.peers(); delay(1000) } }
 
-            if (simple && !more) {
-                if (here.isNotEmpty()) {
-                    ConnectedCard(here.first().name, here.size, here.first().fingerprint)
-                    TransfersCard()
-                    NotificationsCard { choosingApps = true }
-                    StorageCard()
-                    Outlined("Disconnect") { ServerState.disconnectAll?.invoke() }
-                } else {
-                    Waiting(peers.first().name)
-                    NotificationsCard { choosingApps = true }
-                    Primary("Pair a new Mac") { more = true }
-                    Outlined("Stop server", turnOff)
-                }
-            } else {
-                if (!simple) StatusCard(status, hasFiles) { on ->
-                    Prefs.setWanted(ctx, on)
-                    if (on) ServerService.start(ctx) else ServerService.stop(ctx)
-                }
-                if (!hasFiles) Card {
-                    Title("Let macHand see your files")
-                    Note("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.")
-                    Primary("Allow access") {
-                        ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+    Backdrop {
+        if (step != null) {
+            OnboardingPage(
+                step, Step.entries.indexOf(step),
+                skip = { skip(step) },
+                go = {
+                    when (step) {
+                        Step.Alerts -> notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        Step.Files -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                        Step.Access -> ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        Step.Places -> placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                    }
+                },
+            )
+            return@Backdrop
+        }
+        val topLevel = page == Page.None
+        BackHandler(enabled = page != Page.None) { page = Page.None }
+        BackHandler(enabled = page == Page.None && (tab != Tab.Home || adding)) { tab = Tab.Home; adding = false }
+        val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(Modifier.fillMaxSize()) {
+            key(tab, page) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 20.dp)
+                        .padding(bottom = if (topLevel) 64.dp + nav + 20.dp else nav + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when {
+                        page == Page.PairedMacs -> PairedMacsPage(peers, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
+                        page == Page.Background -> BackgroundPage { page = Page.None }
+                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }) { filesSkipped = false; skipped = emptySet() }
+                        tab == Tab.Apps -> AppsTab { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }, { tab = Tab.Apps }) { a ->
+                            when (a) {
+                                "files" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                                "access" -> ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                "alerts" -> notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                "places" -> placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                            }
+                        }
                     }
                 }
-                if (hasFiles) ConnectMac(status)
-                Macs()
-                if (hasFiles) NotificationsCard { choosingApps = true }
-                if (!hasNotif) Card {
-                    Title("Know when it is on")
-                    Note("Allow a notification that shows while your Mac can connect.")
-                    TextButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
-                }
-                if (hasFiles && !hasPlaces) Card {
-                    Title("Show where photos were taken")
-                    Note("Allow this to see a photo’s location in Get Info on your Mac.")
-                    TextButton(onClick = { placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }) { Text("Allow photo locations") }
-                }
-                Note("Only Macs you add can connect. Your files stay on your own Wi-Fi or USB cable.", center = true)
             }
+            if (topLevel) Box(Modifier.align(Alignment.BottomCenter)) { TabBar(tab) { tab = it; adding = false } }
+        }
+    }
+    LaunchedEffect(preview) {
+        when (preview) {
+            "apps" -> tab = Tab.Apps
+            "settings" -> tab = Tab.Settings
+            "paired-macs" -> page = Page.PairedMacs
+            "background" -> page = Page.Background
         }
     }
 }
+
+private fun readSkipped(ctx: Context): Set<String> =
+    ctx.getSharedPreferences("onboarding", Context.MODE_PRIVATE).getStringSet("skipped", emptySet())!!.toSet()
+
+private fun saveSkipped(ctx: Context, s: Set<String>) =
+    ctx.getSharedPreferences("onboarding", Context.MODE_PRIVATE).edit().putStringSet("skipped", s).apply()
 
 private fun allowed(ctx: Context, permission: String) =
     ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
 
 private fun notificationsAllowed(ctx: Context) = allowed(ctx, Manifest.permission.POST_NOTIFICATIONS)
 
-@Composable
-private fun Chip(text: String) = Text(
-    text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF7BE0A0),
-    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C3A2A)).padding(horizontal = 10.dp, vertical = 3.dp),
-)
+// ---------------------------------------------------------------------------------------------
+// Onboarding
+// ---------------------------------------------------------------------------------------------
 
 @Composable
-internal fun Outlined(text: String, onClick: () -> Unit) = androidx.compose.material3.OutlinedButton(
-    onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
+private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> Unit) {
+    val (icon, title, points, note, cta) = when (step) {
+        Step.Alerts -> Onboarding(
+            Icons.Bell, "Know when macHand is on",
+            listOf("A quiet notification shows while your Mac can connect", "Disconnect or stop from it with one tap", "Nothing else is ever posted"),
+            "Android will ask once. Choose Allow.", "Allow",
+        )
+        Step.Files -> Onboarding(
+            Icons.Folder, "Let your Mac browse your files",
+            listOf("Photos, videos, downloads and app media", "Only a paired Mac can see them", "Delete moves files to the phone’s trash, so you can restore them"),
+            "Android will open “All files access”. Switch this app on, then come back.", "Open settings",
+        )
+        Step.Access -> Onboarding(
+            Icons.Bell, "Show phone notifications on your Mac",
+            listOf("Reads notifications from the apps you choose", "Sends them only to your paired Mac, encrypted", "Nothing is stored in the cloud"),
+            "Android will open a system screen. Switch this app on and confirm the warning that follows.", "Open settings",
+        )
+        Step.Places -> Onboarding(
+            Icons.Folder, "Show where photos were taken",
+            listOf("Your Mac shows a photo’s location in Get Info", "The location stays in the photo, it is not sent anywhere else"),
+            "Android will ask once. Choose Allow.", "Allow",
+        )
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            PagerDots(Step.entries.size, index)
+            Box(Modifier.fillMaxWidth().padding(top = 34.dp), contentAlignment = Alignment.Center) { Tile(icon, 96.dp, 23.dp, 48.dp) }
+            Text(title, Modifier.fillMaxWidth(), style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
+            Checklist(points)
+            InfoBanner(note)
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 28.dp, end = 28.dp, bottom = 36.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextAction("Not now", color = Design.t.primary, onClick = skip)
+            PrimaryButton(cta, Modifier, onClick = go)
+        }
+    }
+}
+
+private data class Onboarding(val icon: ImageVector, val title: String, val points: List<String>, val note: String, val cta: String)
+
+// ---------------------------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun ConnectedCard(name: String, count: Int, fingerprint: String) = Card {
+private fun HomeTab(
+    status: ServerStatus, hasFiles: Boolean, peers: List<PairedPeer>, adding: Boolean, preview: String?,
+    setAdding: (Boolean) -> Unit, retry: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val connected by ServerState.connected.collectAsState()
+    val realHere = peers.filter { it.fingerprint in connected }
+    val here = if (preview == "home-connected" && realHere.isEmpty()) listOf(PairedPeer("preview", "MacBook", 0L)) else realHere
+    val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
+    val running = status.running || preview?.startsWith("home-") == true
+    val paired = peers.isNotEmpty() || preview?.startsWith("home-") == true
+
+    PageHeader("macHand")
+    when {
+        !hasFiles -> {
+            Glass {
+                Text("Let macHand see your files", style = Type.Title, color = Design.t.text)
+                Text("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+                PrimaryButton("Allow access") {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
+            TextAction("Show the setup steps again", Modifier.fillMaxWidth(), onClick = retry)
+        }
+        !running && !adding -> {
+            Hero("macHand is off", "Switch it on so your Mac can find this phone on the same Wi-Fi.")
+            PrimaryButton("Turn on") { Prefs.setWanted(ctx, true); ServerService.start(ctx) }
+            if (status.error.isNotEmpty()) Text("Could not start. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        }
+        !paired || adding -> {
+            ConnectMac(status) { setAdding(false) }
+            if (adding) TextAction("Cancel", Modifier.fillMaxWidth()) { setAdding(false) }
+        }
+        here.isNotEmpty() -> {
+            ConnectedCard(here.first().name, here.size, here.first().fingerprint, preview)
+            NotificationsCard { }
+            StorageCard()
+            TransfersCard(preview)
+            Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
+        }
+        else -> {
+            Hero("Waiting for your Mac", "Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.") {
+                Chip("Server running"); Chip("Paired: ${peers.firstOrNull()?.name ?: "MacBook"}")
+            }
+            NotificationsCard { }
+            Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton("Pair a new Mac", icon = Icons.Laptop) { setAdding(true) }
+                OutlinedButton("Stop server", onClick = turnOff)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Hero(title: String, text: String, chips: @Composable () -> Unit = {}) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Tile(Icons.Laptop, 112.dp, 27.dp, 56.dp)
+        Text(title, style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
+        Text(text, style = Type.Body.copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Design.t.secondary, textAlign = TextAlign.Center)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+    }
+}
+
+@Composable
+private fun ConnectedCard(name: String, count: Int, fingerprint: String, preview: String?) {
     val views by ServerState.views.collectAsState()
     val speed by ServerState.speed.collectAsState()
     val view = views[fingerprint]
-    val line = listOfNotNull(
+    val line = if (preview == "home-connected") "Wi-Fi · 42 MB/s · Browsing DCIM / Camera" else listOfNotNull(
         if (view?.usb == true) "USB" else "Wi-Fi",
         if (speed >= 100_000) rate(speed) else null,
         view?.folder?.let { folderLabel(it) }?.let { "Browsing $it" },
     ).joinToString(" · ")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(66.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Title("Connected to $name")
-            Note(if (count > 1) "$line · and ${count - 1} more" else line)
-        }
-        Chip("Paired")
+    Glass {
+        TileRow(Icons.Laptop, "Connected to $name", if (count > 1) "$line · and ${count - 1} more" else line) { Chip("Paired") }
     }
 }
 
 @Composable
-private fun Waiting(name: String) = Column(
-    Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp),
-    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
-) {
-    Box(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(144.dp))
-    }
-    Text("Waiting for your Mac", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-    Note("Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.", center = true)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Server running"); Chip("Paired: $name") }
-}
-
-@Composable
-private fun TransfersCard() {
-    val list by ServerState.transfers.collectAsState()
-    if (list.isEmpty()) return
-    val done = list.sumOf { it.done }
-    val total = list.sumOf { it.total }
-    val toPhone = list.all { it.toPhone }
-    val what = if (list.size == 1) "1 file" else "${list.size} files"
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFFFF9F0A)), contentAlignment = Alignment.Center) {
-                Text(if (toPhone) "↓" else "↑", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Title("Transfers")
-                Note("${if (toPhone) "Receiving $what from" else "Sending $what to"} your Mac · ${mb(done)} of ${mb(total)}")
-            }
-        }
-        androidx.compose.material3.LinearProgressIndicator(
-            progress = { if (total > 0) done.toFloat() / total else 0f },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.outlineVariant,
-            gapSize = 0.dp, drawStopIndicator = {},
+private fun TransfersCard(preview: String?) {
+    val real by ServerState.transfers.collectAsState()
+    val list = real
+    if (list.isEmpty() && preview != "home-connected") return
+    val done = if (list.isEmpty()) 18_000_000L else list.sumOf { it.done }
+    val total = if (list.isEmpty()) 48_000_000L else list.sumOf { it.total }
+    val toPhone = list.isNotEmpty() && list.all { it.toPhone }
+    val what = if (list.size <= 1) "1 file" else "${list.size} files"
+    Glass {
+        TileRow(
+            Icons.Transfer, "Transfers",
+            "${if (toPhone) "Receiving $what from" else "Transferring $what to"} the Mac · ${mb(done)} of ${mb(total)}",
+            tileColor = Design.Orange,
         )
+        ProgressBar(if (total > 0) done.toFloat() / total else 0f, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -305,53 +409,23 @@ private fun StorageCard() {
     var vols by remember { mutableStateOf(volumesOf(ctx)) }
     LaunchedEffect(Unit) { while (true) { vols = volumesOf(ctx); delay(5000) } }
     if (vols.isEmpty()) return
-    Card {
-        Title("Storage")
+    Glass {
+        Text("Storage", style = Type.Title, color = Design.t.text)
         vols.forEachIndexed { i, (label, total, used) ->
-            Note("$label · ${gb(used)} of ${gb(total)} used")
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { if (total > 0) used.toFloat() / total else 0f },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = if (i == 0) MaterialTheme.colorScheme.primary else Green,
-                trackColor = MaterialTheme.colorScheme.outlineVariant, gapSize = 0.dp, drawStopIndicator = {},
-            )
+            Text("$label · ${gb(used)} of ${gb(total)} used", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = if (i == 0) 2.dp else 12.dp))
+            ProgressBar(if (total > 0) used.toFloat() / total else 0f, if (i == 0) Design.t.primary else Design.StorageGreen, Modifier.padding(top = 10.dp))
         }
     }
 }
 
 private fun gb(bytes: Long) = "%.0f GB".format(bytes / 1e9)
 
-@Composable
-private fun StatusCard(status: ServerStatus, hasFiles: Boolean, onToggle: (Boolean) -> Unit) = Card {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(52.dp).clip(CircleShape).background(if (status.running) Green else Color(0xFF8E8E93)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(78.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Title(if (!hasFiles) "One step left" else if (status.running) "On" else "Off")
-            Note(
-                when {
-                    !hasFiles -> "Allow access to your files below."
-                    status.running -> "Your Mac can connect."
-                    status.error.isNotEmpty() -> "Could not start. Switch it on to try again."
-                    else -> "Switch on to use with your Mac."
-                },
-            )
-        }
-        Switch(
-            checked = status.running, onCheckedChange = onToggle, enabled = hasFiles,
-            colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Color.White, checkedBorderColor = Green),
-        )
-    }
-}
+// ---------------------------------------------------------------------------------------------
+// Pairing (001): scan the code on the Mac's screen, or show one here for the Mac to paste.
+// ---------------------------------------------------------------------------------------------
 
-/** Adding a Mac (001): scan the code on its screen, or show one here for the Mac to paste. */
 @Composable
-private fun ConnectMac(status: ServerStatus) {
+private fun ConnectMac(status: ServerStatus, done: () -> Unit) {
     val ctx = LocalContext.current
     val pairing = remember { Pairings.get(ctx) }
     var scanned by remember { mutableStateOf<MacCode?>(null) }
@@ -359,6 +433,7 @@ private fun ConnectMac(status: ServerStatus) {
     var problem by remember { mutableStateOf("") }
     var showing by remember { mutableStateOf(false) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        if (ScanChoice.showCode) { ScanChoice.showCode = false; problem = ""; showing = true; return@rememberLauncherForActivityResult }
         val text = result.contents ?: return@rememberLauncherForActivityResult
         scanned = MacCode.parse(text)
         problem = if (scanned == null) "That isn’t a macHand code. Scan the one in macHand on your Mac." else ""
@@ -370,46 +445,49 @@ private fun ConnectMac(status: ServerStatus) {
         while (pairing.expects(mac.fingerprint)) delay(500)
         if (pairing.peers().none { it.fingerprint == mac.fingerprint }) {
             problem = "${mac.name} did not connect. Use the same Wi-Fi on both, then scan again."
-        }
+        } else done()
         waiting = null
     }
 
     val mac = waiting
-    if (mac != null) Card {
-        Title("Connecting to ${mac.name}…")
-        Note("Keep macHand open on the Mac.")
-        TextButton(onClick = { pairing.cancelPairing(); waiting = null }) { Text("Cancel") }
-    } else if (!showing) {
-        Primary("Scan code on your Mac") {
-            problem = ""
-            scanner.launch(
-                ScanOptions().setCaptureActivity(ScanActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("Point at the code in macHand on your Mac").setBeepEnabled(false).setOrientationLocked(false),
-            )
+    if (mac != null) {
+        Glass {
+            Text("Connecting to ${mac.name}…", style = Type.Title, color = Design.t.text)
+            Text("Keep macHand open on the Mac.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+            TextAction("Cancel") { pairing.cancelPairing(); waiting = null }
         }
-        if (problem.isNotEmpty()) Note(problem, center = true)
-        if (status.running) {
-            TextButton(onClick = { problem = ""; showing = true }, modifier = Modifier.fillMaxWidth()) { Text("Show a code instead") }
+    } else if (!showing) {
+        Hero("Pair your Mac", "Open macHand on your Mac. Scan the code it shows on its first screen.")
+        if (problem.isNotEmpty()) Text(problem, style = Type.Note, color = Design.t.errFg, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 16.dp)) {
+            PrimaryButton("Scan code on your Mac", icon = Icons.Laptop) {
+                problem = ""
+                scanner.launch(
+                    ScanOptions().setCaptureActivity(ScanActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setBeepEnabled(false).setOrientationLocked(false),
+                )
+            }
+            if (status.running) TonalButton("Show a code instead") { problem = ""; showing = true }
         }
     }
     if (showing && status.running) ShowCode(status) { showing = false }
 
     scanned?.let { found ->
         // A QR code can come from anywhere: nothing is allowed until the owner says so.
-        AlertDialog(
-            onDismissRequest = { scanned = null },
-            title = { Text("Connect ${found.name}?") },
-            text = { Text("It will be able to see, copy and delete the files on this phone.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pairing.expectScan(found)
-                    Prefs.setWanted(ctx, true)
-                    if (!status.running) ServerService.start(ctx)
-                    waiting = found
-                    scanned = null
-                }) { Text("Allow") }
+        val fp = found.fingerprint.filter { it.isLetterOrDigit() }.take(12).uppercase().chunked(4).joinToString(" ")
+        GlassDialog(
+            onDismiss = { scanned = null },
+            icon = Icons.Laptop, title = "Pair with “${found.name}”?",
+            text = "It will be able to browse your files, open them and move them to its trash.",
+            pill = "Mac fingerprint · $fp",
+            confirm = "Allow", dismiss = "Cancel",
+            onConfirm = {
+                pairing.expectScan(found)
+                Prefs.setWanted(ctx, true)
+                if (!status.running) ServerService.start(ctx)
+                waiting = found
+                scanned = null
             },
-            dismissButton = { TextButton(onClick = { scanned = null }) { Text("Cancel") } },
         )
     }
 }
@@ -434,19 +512,21 @@ private fun ShowCode(status: ServerStatus, close: () -> Unit) {
         close()
     }
 
-    Card {
-        Title("Copy this code to your Mac")
-        Note("On the Mac, click Paste a code instead, then paste it there.")
+    Glass(shape = Design.ListCardShape) {
+        Text("Copy this code to your Mac", style = Type.Title, color = Design.t.text)
+        Text("On the Mac, click Paste a code instead, then paste it there.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
         val qr = remember(payload) { Pairing.qr(payload) }
         Image(
             qr.asImageBitmap(), "Code for your Mac",
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)), filterQuality = FilterQuality.None,
         )
-        Note("The code works for %d:%02d".format(secondsLeft / 60, secondsLeft % 60), center = true)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { copy(ctx, payload); copied = true }) { Text(if (copied) "Copied" else "Copy code") }
-            TextButton(onClick = { pairing.cancelPairing(); close() }) { Text("Cancel") }
+        Text(
+            "The code works for %d:%02d".format(secondsLeft / 60, secondsLeft % 60), style = Type.Note, color = Design.t.secondary,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextAction(if (copied) "Copied" else "Copy code") { copy(ctx, payload); copied = true }
+            TextAction("Cancel") { pairing.cancelPairing(); close() }
         }
     }
 }
@@ -457,72 +537,176 @@ private fun copy(ctx: Context, text: String) {
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
+/** The sheet on the scanner board: tile, title, text, optional pill, then Cancel and the filled action. */
 @Composable
-private fun Macs() {
-    val ctx = LocalContext.current
-    val pairing = remember { Pairings.get(ctx) }
-    var macs by remember { mutableStateOf(pairing.peers()) }
-    var removing by remember { mutableStateOf<PairedPeer?>(null) }
-    // A Mac can add or remove itself while this is on screen.
-    LaunchedEffect(Unit) {
-        while (true) {
-            macs = pairing.peers()
-            delay(1000)
-        }
-    }
-    if (macs.isEmpty()) return
-    Text("MY MACS", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 6.dp))
-    Card {
-        macs.forEachIndexed { i, mac ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mac.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp)
-                TextButton(onClick = { removing = mac }) { Text("Remove", color = Color(0xFFFF3B30)) }
+private fun GlassDialog(
+    onDismiss: () -> Unit, icon: ImageVector?, title: String, text: String, pill: String? = null,
+    confirm: String, dismiss: String, onConfirm: () -> Unit, destructive: Boolean = false,
+) {
+    val t = Design.t
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // The board's sheet is frosted over a blurred camera; without blur a near-opaque fill keeps the text readable.
+        val fill = if (t.dark) Color(0xFF232327) else Color(0xF2FFFFFF)
+        Column(
+            Modifier.padding(horizontal = 28.dp).fillMaxWidth().clip(Design.SheetShape).background(fill)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (icon != null) Tile(icon, 56.dp, 13.dp, 28.dp)
+            Text(title, style = Type.DialogTitle, color = t.text, textAlign = TextAlign.Center)
+            Text(text, style = Type.Body.copy(lineHeight = androidx.compose.ui.unit.TextUnit(20.3f, androidx.compose.ui.unit.TextUnitType.Sp)), color = t.secondary, textAlign = TextAlign.Center)
+            if (pill != null) {
+                Text(
+                    pill, style = Type.Section, color = t.idleFg, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.glassFill).padding(10.dp),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                TextAction(dismiss, onClick = onDismiss)
+                if (destructive) {
+                    Text(
+                        confirm, style = Type.Title, color = Color.White,
+                        modifier = Modifier.height(44.dp).clip(Design.ButtonShape).background(Color(0xFFD93025)).clickable(onClick = onConfirm).padding(horizontal = 20.dp).wrapCenter(),
+                    )
+                } else PrimaryButton(confirm, Modifier, onClick = onConfirm)
             }
         }
     }
+}
+
+private fun Modifier.wrapCenter() = this.then(Modifier.padding(top = 11.dp))
+
+// ---------------------------------------------------------------------------------------------
+// Paired Macs
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun PairedMacsPage(peers: List<PairedPeer>, back: () -> Unit, pairAnother: () -> Unit) {
+    val ctx = LocalContext.current
+    val pairing = remember { Pairings.get(ctx) }
+    val connected by ServerState.connected.collectAsState()
+    var removing by remember { mutableStateOf<PairedPeer?>(null) }
+    val date = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+
+    PageHeader("Paired Macs", back)
+    peers.forEach { mac ->
+        val on = mac.fingerprint in connected
+        Glass(onClick = { removing = mac }) {
+            TileRow(Icons.Laptop, mac.name, "Paired ${date.format(Date(mac.pairedAtMs))}" + if (on) " · connected now" else "") {
+                Chip(if (on) "Connected" else "Idle", if (on) ChipKind.Ok else ChipKind.Idle)
+            }
+        }
+    }
+    Text(
+        "Forgetting a Mac removes its key. It has to be paired again by scanning the code. Tap a Mac to forget it.",
+        style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+    )
+    Column(Modifier.padding(top = 20.dp)) { PrimaryButton("Pair another Mac", icon = Icons.Laptop, onClick = pairAnother) }
+
     removing?.let { mac ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${mac.name}?") },
-            text = { Text("It will not be able to see this phone until you connect it again.") },
-            confirmButton = {
-                TextButton(onClick = { pairing.unpair(mac.fingerprint); macs = pairing.peers(); removing = null }) {
-                    Text("Remove", color = Color(0xFFFF3B30))
-                }
-            },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        GlassDialog(
+            onDismiss = { removing = null }, icon = null, title = "Forget ${mac.name}?",
+            text = "It will not be able to see this phone until you pair it again.",
+            confirm = "Forget", dismiss = "Cancel", destructive = true,
+            onConfirm = { pairing.unpair(mac.fingerprint); removing = null },
         )
     }
 }
 
-@Composable
-internal fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
-)
+// ---------------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------------
 
 @Composable
-internal fun Title(text: String) =
-    Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+private fun SettingsTab(
+    hasFiles: Boolean, hasNotif: Boolean, hasPlaces: Boolean, access: Boolean, macs: Int,
+    open: (Page) -> Unit, openApps: () -> Unit, act: (String) -> Unit,
+) {
+    Text("Settings", Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp), style = Type.ScreenTitle, color = Design.t.text)
+    SectionLabel("Mac and storage")
+    Glass(padding = 4.dp) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            SettingsRow("Paired Macs", if (macs == 0) null else "$macs ${if (macs == 1) "Mac" else "Macs"}") { open(Page.PairedMacs) }
+            SettingsRow("Storage access", if (hasFiles) "Allowed" else "Off") { act("files") }
+            SettingsRow("Keep running in background", null) { open(Page.Background) }
+        }
+    }
+    SectionLabel("Phone features")
+    Glass(padding = 4.dp) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            val rules by NotificationHub.rules.collectAsState()
+            SettingsRow("Notifications", if (rules.off.isEmpty()) "Mirror apps to your Mac" else "${rules.off.size} apps off", onClick = openApps)
+        }
+    }
+    SectionLabel("Permissions")
+    Glass(padding = 4.dp) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            PermissionRow("Notification access", access) { act("access") }
+            PermissionRow("Post notifications", hasNotif) { act("alerts") }
+            if (hasFiles) PermissionRow("Photo locations", hasPlaces) { act("places") }
+        }
+    }
+}
 
 @Composable
-internal fun Note(text: String, center: Boolean = false) = Text(
-    text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    textAlign = if (center) TextAlign.Center else TextAlign.Start, modifier = if (center) Modifier.fillMaxWidth() else Modifier,
-)
+private fun SettingsRow(title: String, sub: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).height(50.dp).padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.Row, color = Design.t.text)
+            if (sub != null) Text(sub, style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 1.dp))
+        }
+        Glyph(Icons.ChevronRight, Pale, 20.dp)
+    }
+}
 
 @Composable
-internal fun Primary(text: String, onClick: () -> Unit) = Button(
-    onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
-    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
+private fun PermissionRow(title: String, on: Boolean, grant: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = Type.Body, color = Design.t.text)
+        if (on) Chip("Granted") else {
+            Chip("Off", ChipKind.Error)
+            Text("Grant", style = Type.Title, color = Design.t.primary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = grant).padding(4.dp))
+        }
+    }
+}
 
-/** Text buttons with the same 12 dp corners as the filled ones, not Material's pill. */
+// ---------------------------------------------------------------------------------------------
+// Keep running in the background
+// ---------------------------------------------------------------------------------------------
+
 @Composable
-internal fun TextButton(
-    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit,
-) = androidx.compose.material3.TextButton(
-    onClick = onClick, modifier = modifier, enabled = enabled, shape = RoundedCornerShape(12.dp), content = content,
-)
+private fun BackgroundPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    PageHeader("Stay connected", back)
+    InfoBanner(
+        if (samsung) "This phone is a Samsung. One UI can stop the app while the screen is off. Two settings fix it."
+        else "Some phones stop apps while the screen is off. This setting keeps macHand reachable.",
+        Icons.Info,
+    )
+    StepCard(1, "Battery: Unrestricted", "Settings ▸ Apps ▸ macHand ▸ Battery ▸ Unrestricted.")
+    if (samsung) StepCard(2, "Never sleeping apps", "Battery ▸ Background usage limits ▸ Never sleeping apps ▸ add macHand.")
+    Column(Modifier.padding(top = 6.dp)) {
+        TonalButton("Open app settings") {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+        }
+    }
+}
+
+@Composable
+private fun StepCard(n: Int, title: String, text: String) = Glass(padding = 14.dp) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        StepBadge(n)
+        Column {
+            Text(title, style = Type.Title, color = Design.t.text)
+            Text(text, style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+/** Set by the scanner's "Enter code instead" so the result handler knows to show a code, not read one. */
+object ScanChoice { @Volatile var showCode = false }
