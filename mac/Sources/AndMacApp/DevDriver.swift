@@ -70,6 +70,8 @@ enum DevDriver {
         case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
         case "mainid": print("WINDOW \(window?.windowNumber ?? 0)"); fflush(stdout)
         case "host": host(argument, model)
+        case "notiffixture": model.notifications.loadFixture(); model.go(.notifications)
+        case "settab": UserDefaults.standard.set(argument, forKey: Prefs.tab)
         case "unhost": for w in NSApp.windows where w.identifier?.rawValue == "dev-host" { w.close() }
         case "sidebar": clickSidebar(argument)
         case "key": press(argument)
@@ -136,6 +138,19 @@ enum DevDriver {
         case "settings": view = AnyView(SettingsView(model: model)); size = NSSize(width: Metric.settingsWidth, height: 320)
         case "toast": view = AnyView(Toast().environmentObject(model).frame(width: 520, height: 160, alignment: .bottom)
             .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 520, height: 160)
+        case "notifications":
+            model.notifications.loadFixture()
+            view = AnyView(VStack(spacing: 0) {
+                HStack { Text("Notifications").font(Theme.Font.title).foregroundStyle(Theme.text); NotificationsBar() }
+                    .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight).background(Theme.barGlass).edge(.bottom)
+                NotificationsView()
+            }.environmentObject(model).environmentObject(model.notifications).background(Glass(tint: Theme.windowGlass)))
+            size = NSSize(width: 880, height: 460)
+        case "conflict":
+            view = AnyView(ConflictSheet(name: "IMG_2041.jpg", place: "Camera", note: "", replace: "Replace", sides: [
+                ConflictSide(title: "On the phone", name: "IMG_2041.jpg", size: 3_100_000, modifiedMs: 1_789_000_000_000),
+                ConflictSide(title: "On this Mac", name: "IMG_2041.jpg", size: 2_800_000, modifiedMs: 1_788_000_000_000)],
+                more: 12) { _, _ in }); size = NSSize(width: 460, height: 260)
         default: return
         }
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)

@@ -106,11 +106,42 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         save()
     }
 
-    private func save() { log.save(to: file) }
+    private func save() { if !fixture { log.save(to: file) } }
+
+    /// Which tab of the panel, and which app groups are folded.
+    enum Tab: String, CaseIterable { case all = "All", messages = "Messages", calls = "Calls", other = "Other" }
+    @Published var tab = Tab.all
+    @Published var folded: Set<String> = []
+    /// Sample notifications for screenshots: nothing of it is kept, and the real file is never touched.
+    private var fixture = false
+
+    func loadFixture() {
+        fixture = true
+        var l = NotificationLog()
+        func make(_ key: String, _ pkg: String, _ app: String, _ title: String, _ text: String, _ cat: String,
+                  reply: Bool = false, ago: Int, unread: Bool = true) -> PhoneNotification {
+            var n = PhoneNotification()
+            n.key = key; n.packageName = pkg; n.appName = app; n.title = title; n.text = text; n.category = cat
+            n.canReply = reply; n.canOpen = true
+            n.postedMs = Int64((Date().timeIntervalSince1970 - Double(ago)) * 1000)
+            return n
+        }
+        l.post([
+            make("2", "com.google.android.apps.messaging", "Messages", "Contact B", "Shorter message text", "msg", ago: 900),
+            make("4", "com.google.android.gm", "Gmail", "Sender name", "Subject line — first words of the email body", "email", ago: 4000),
+            make("5", "com.google.android.dialer", "Phone", "Missed call", "Contact D", "call", ago: 7000),
+        ], quiet: true)
+        l.post([
+            make("1", "com.google.android.apps.messaging", "Messages", "Contact A", "Message text goes here and can run to two lines before it is cut off…", "msg", reply: true, ago: 120),
+            make("3", "org.telegram.messenger", "Telegram", "Group name · Contact C", "Message text from a group chat", "msg", reply: true, ago: 1500),
+        ])
+        log = l
+    }
 
     // MARK: Actions
 
     func markAllRead() {
+        if fixture { return }
         guard log.unread > 0 else { return }
         log.markAllRead()
         save()

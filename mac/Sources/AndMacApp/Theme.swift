@@ -248,7 +248,7 @@ struct GlyphChrome: ButtonStyle {
 
 /// Icon-only segmented control: a track, with the selected segment lifted.
 struct Segmented<Value: Hashable>: View {
-    struct Item { var value: Value; var symbol: String; var help: String }
+    struct Item { var value: Value; var symbol: String = ""; var title: String? = nil; var help: String }
     var items: [Item]
     @Binding var selection: Value
     var body: some View {
@@ -257,9 +257,12 @@ struct Segmented<Value: Hashable>: View {
                 let item = items[i]
                 let on = item.value == selection
                 Button { selection = item.value } label: {
-                    Image(systemName: item.symbol).font(.system(size: 12))
+                    Group {
+                        if let title = item.title { Text(title).font(Theme.Font.caption).padding(.horizontal, 10) }
+                        else { Image(systemName: item.symbol).font(.system(size: 12)).frame(width: Theme.Size.segmentSize.width) }
+                    }
                         .foregroundStyle(on ? Theme.text : Theme.textSecondary)
-                        .frame(width: Theme.Size.segmentSize.width, height: Theme.Size.segmentSize.height)
+                        .frame(height: Theme.Size.segmentSize.height)
                         .background {
                             if on {
                                 RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(Theme.segmentThumb)

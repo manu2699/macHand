@@ -116,7 +116,8 @@ enum CopyPanel {
     static func plan(_ entries: [FileEntry], into folder: URL) -> [(FileEntry, URL, ConflictPolicy)] {
         let targets = entries.map { ($0, folder.appendingPathComponent(PreviewCache.safeName($0.name))) }
         return ConflictPrompt.plan(targets, taken: { FileManager.default.fileExists(atPath: $0.1.path) },
-                                   name: { $0.0.name }, where: folder.lastPathComponent)
+                                   name: { $0.0.name }, where: folder.lastPathComponent,
+                                   sides: { [ConflictSide(title: "On the phone", entry: $0.0)] + (ConflictSide(title: "On this Mac", url: $0.1).map { [$0] } ?? []) })
             .map { ($0.0.0, $0.0.1, $0.1) }
     }
 }
@@ -131,25 +132,19 @@ enum ConflictPrompt {
 
     /// `replace` names the third choice: for folders it is Merge.
     static func plan<T>(_ items: [T], taken: (T) -> Bool, name: (T) -> String, where place: String,
-                        note: String = "", replace: String = "Replace") -> [(T, ConflictPolicy)] {
+                        note: String = "", replace: String = "Replace",
+                        sides: ((T) -> [ConflictSide])? = nil) -> [(T, ConflictPolicy)] {
         var plan: [(T, ConflictPolicy)] = []
         var forAll: NSApplication.ModalResponse?
         for (n, item) in items.enumerated() {
             guard taken(item) else { plan.append((item, .rename)); continue }
             var answer = forAll
             if answer == nil {
-                let alert = NSAlert()
-                alert.messageText = "An item named “\(name(item))” already exists in \(place)."
-                alert.informativeText = note
-                alert.addButton(withTitle: "Keep Both")
-                alert.addButton(withTitle: "Skip")
-                alert.addButton(withTitle: replace).hasDestructiveAction = replace == "Replace"
-                alert.alertStyle = .warning
-                alert.showsSuppressionButton = items[(n + 1)...].contains(where: taken)
                 let more = items[(n + 1)...].filter(taken).count
-                alert.suppressionButton?.title = more > 0 ? "Apply to all (\(more) more)" : "Apply to all"
-                answer = alert.runModal()
-                if alert.suppressionButton?.state == .on { forAll = answer }
+                let (code, all) = ConflictSheet.ask(name: name(item), place: place, note: note, replace: replace,
+                                                    sides: sides?(item) ?? [], more: more)
+                answer = code
+                if all { forAll = code }
             }
             switch answer {
             case .alertFirstButtonReturn: plan.append((item, .rename))
@@ -247,12 +242,12 @@ private struct TransferRow: View {
             Image(nsImage: icon).resizable().frame(width: Space.xxl, height: Space.xxl).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(t.name).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                if !t.state.finished {
+                if t.state != .cancelled && t.state != .failed {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Theme.NS.separatorSoft.asColor)
                         GeometryReader { g in
-                            Capsule().fill(t.state == .paused ? Theme.textTertiary : Theme.accent)
-                                .frame(width: g.size.width * CGFloat(min(1, Double(t.done) / Double(max(t.size, 1)))))
+                            Capsule().fill(t.state == .done ? Theme.success : t.state == .paused ? Theme.textTertiary : Theme.accent)
+                                .frame(width: g.size.width * (t.state == .done ? 1 : CGFloat(min(1, Double(t.done) / Double(max(t.size, 1))))))
                         }
                     }.frame(height: 4)
                 }

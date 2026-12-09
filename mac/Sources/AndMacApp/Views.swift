@@ -93,7 +93,9 @@ struct ToolbarBar: View {
             Text(inTrash ? model.screenTitle : model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 .layoutPriority(0)
             Spacer(minLength: 8)
-            if model.location == .collections {
+            if model.location == .notifications {
+                NotificationsBar()
+            } else if model.location == .collections {
                 Button { model.startReviewFromHub() } label: {
                     HStack(spacing: 6) { Image(systemName: "play").font(.system(size: 11)); Text("Start review") }
                         .font(Theme.Font.control).foregroundStyle(.white).padding(.horizontal, 11).frame(height: Theme.Size.controlHeight)
@@ -393,6 +395,25 @@ private struct FolderState: View {
         } else {
             StateView(symbol: Symbol.folder, title: "This Folder Is Empty",
                       message: "Drag files here to copy them to \(model.deviceName).")
+        }
+    }
+}
+
+/// Tabs, Clear all and Filter apps for the Notifications screen.
+struct NotificationsBar: View {
+    @EnvironmentObject var notes: PhoneNotifications
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Segmented(items: PhoneNotifications.Tab.allCases.map { .init(value: $0, title: $0.rawValue, help: $0.rawValue) },
+                      selection: $notes.tab)
+            Spacer(minLength: 8)
+            Button("Clear all") { notes.dismiss(notes.log.items.map(\.key)) }
+                .buttonStyle(BorderedChrome()).disabled(notes.log.items.isEmpty)
+            Button { notes.tab = notes.tab; UserDefaults.standard.set("notifications", forKey: Prefs.tab)
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) } label: {
+                HStack(spacing: 5) { Image(systemName: "line.3.horizontal.decrease"); Text("Filter apps") }
+            }.buttonStyle(BorderedChrome())
         }
     }
 }

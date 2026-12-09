@@ -15,6 +15,16 @@ struct NotificationsView: View {
         }
     }
 
+    private var groups: [(app: String, items: [NotificationLog.Item])] {
+        var order: [String] = []
+        var by: [String: [NotificationLog.Item]] = [:]
+        for item in shown where notes.tab.includes(item) {
+            if by[item.appName] == nil { order.append(item.appName) }
+            by[item.appName, default: []].append(item)
+        }
+        return order.map { ($0, by[$0] ?? []) }
+    }
+
     var body: some View {
         Group {
             if notes.access == .revoked {
@@ -34,8 +44,30 @@ struct NotificationsView: View {
                     StateView(symbol: "magnifyingglass", title: "No Results", message: "No notification matches “\(model.search)”.")
                 }
             } else {
-                List(shown) { item in NotificationRow(item: item) }
-                    .listStyle(.inset)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups, id: \.app) { group in
+                            Button {
+                                if notes.folded.contains(group.app) { notes.folded.remove(group.app) } else { notes.folded.insert(group.app) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: notes.folded.contains(group.app) ? "chevron.right" : "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold)).frame(width: 10)
+                                    Text("\(group.app) · \(group.items.count)").font(Theme.Font.section)
+                                    Spacer()
+                                }
+                                .foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(height: 26)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            if !notes.folded.contains(group.app) {
+                                ForEach(group.items) { item in
+                                    NotificationRow(item: item).padding(.horizontal, 14).padding(.vertical, 6)
+                                    Rectangle().fill(Theme.separatorSoft).frame(height: 1)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         .onAppear { notes.markAllRead() }
@@ -74,7 +106,6 @@ private struct NotificationRow: View {
                         Spacer(minLength: Space.s)
                         Text(item.posted, style: .relative).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
                     }
-                    if !item.title.isEmpty { Text(item.appName).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary) }
                     if !item.text.isEmpty { Text(item.text).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).lineLimit(4).textSelection(.enabled) }
                 }
             }
@@ -177,5 +208,16 @@ struct NotificationSettings: View {
         }
         .padding(Space.xl)
         .onAppear { notes.loadApps() }
+    }
+}
+
+extension PhoneNotifications.Tab {
+    func includes(_ item: NotificationLog.Item) -> Bool {
+        switch self {
+        case .all: return true
+        case .messages: return item.category == "msg"
+        case .calls: return item.category == "call"
+        case .other: return item.category != "msg" && item.category != "call"
+        }
     }
 }
