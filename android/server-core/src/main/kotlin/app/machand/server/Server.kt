@@ -121,6 +121,11 @@ class AndMacServer(
     /** Macs with an event stream open (fingerprint to count): a connected Mac keeps one open all day. */
     val connectedMacs: kotlinx.coroutines.flow.StateFlow<Map<String, Int>> get() = listening
 
+    private val views = kotlinx.coroutines.flow.MutableStateFlow<Map<String, MacView>>(emptyMap())
+
+    /** Where each connected Mac is looking. */
+    val macViews: kotlinx.coroutines.flow.StateFlow<Map<String, MacView>> get() = views
+
     private fun listeningChanged(fp: String, by: Int) = listening.update { m ->
         val n = (m[fp] ?: 0) + by
         if (n > 0) m + (fp to n) else m - fp
@@ -285,11 +290,18 @@ class AndMacServer(
                 val watched = call.request.queryParameters["watch"].orEmpty()
                 val dir = if (watched.isEmpty()) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
                 val fp = clientFingerprint(call)
-                if (fp != null) listeningChanged(fp, 1)
+                if (fp != null) {
+                    listeningChanged(fp, 1)
+                    val addr = call.request.local.remoteHost
+                    views.update { it + (fp to MacView(dir, usb = addr == "127.0.0.1" || addr == "::1" || addr == "localhost")) }
+                }
                 try {
                     call.respondBytesWriter(PROTO_STREAM) { events(watched, dir) { writeFrame(this, Event.ADAPTER.encode(it)) } }
                 } finally {
-                    if (fp != null) listeningChanged(fp, -1)
+                    if (fp != null) {
+                        listeningChanged(fp, -1)
+                        if (fp !in listening.value) views.update { it - fp }
+                    }
                 }
             }
             post("/trash/list") {

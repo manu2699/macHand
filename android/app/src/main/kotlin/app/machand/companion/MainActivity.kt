@@ -140,7 +140,7 @@ private fun Screen() {
             val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
 
             if (hasFiles && status.running && here.isNotEmpty()) {
-                ConnectedCard(here.first().name, here.size)
+                ConnectedCard(here.first().name, here.size, here.first().fingerprint)
                 TransfersCard()
                 StorageCard()
                 Outlined("Disconnect", turnOff)
@@ -198,7 +198,15 @@ private fun Outlined(text: String, onClick: () -> Unit) = androidx.compose.mater
 ) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
 
 @Composable
-private fun ConnectedCard(name: String, count: Int) = Card {
+private fun ConnectedCard(name: String, count: Int, fingerprint: String) = Card {
+    val views by ServerState.views.collectAsState()
+    val speed by ServerState.speed.collectAsState()
+    val view = views[fingerprint]
+    val line = listOfNotNull(
+        if (view?.usb == true) "USB" else "Wi-Fi",
+        if (speed >= 100_000) rate(speed) else null,
+        view?.folder?.let { folderLabel(it) }?.let { "Browsing $it" },
+    ).joinToString(" · ")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(66.dp))
@@ -206,7 +214,7 @@ private fun ConnectedCard(name: String, count: Int) = Card {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Title("Connected to $name")
-            Note(if (count > 1) "and ${count - 1} more" else "Your Mac can see this phone.")
+            Note(if (count > 1) "$line · and ${count - 1} more" else line)
         }
         Chip("Paired")
     }
@@ -252,6 +260,17 @@ private fun TransfersCard() {
         )
     }
 }
+
+/** DCIM / Camera: the folder below its volume, or the volume's own name at the top. */
+private fun folderLabel(dir: java.io.File): String {
+    val parts = dir.path.split('/').filter { it.isNotEmpty() }
+    // /storage/<volume>/<folders...>
+    val below = if (parts.size >= 2 && parts[0] == "storage") parts.drop(2) else parts
+    return if (below.isEmpty()) "Internal storage" else below.takeLast(2).joinToString(" / ")
+}
+
+private fun rate(bytesPerSecond: Long) =
+    if (bytesPerSecond >= 1_000_000) "%.0f MB/s".format(bytesPerSecond / 1e6) else "%d KB/s".format(bytesPerSecond / 1000)
 
 private fun mb(bytes: Long) = if (bytes >= 1_000_000_000L) "%.1f GB".format(bytes / 1e9) else "%.0f MB".format(bytes / 1e6)
 

@@ -17,6 +17,7 @@ import app.machand.server.TlsIdentity
 import app.machand.server.Trash
 import app.machand.server.Uploads
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -43,6 +44,16 @@ object ServerState {
     private val _transfers = MutableStateFlow<List<app.machand.server.ActiveTransfer>>(emptyList())
     /** Files being copied to or from a Mac right now. */
     val transfers: StateFlow<List<app.machand.server.ActiveTransfer>> = _transfers
+    private val _views = MutableStateFlow<Map<String, app.machand.server.MacView>>(emptyMap())
+    /** Where each connected Mac is looking. */
+    val views: StateFlow<Map<String, app.machand.server.MacView>> = _views
+    internal fun setViews(m: Map<String, app.machand.server.MacView>) { _views.value = m }
+
+    private val _speed = MutableStateFlow(0L)
+    /** Bytes a second moving between the phone and the Macs, smoothed. */
+    val speed: StateFlow<Long> = _speed
+    internal fun setSpeed(v: Long) { _speed.value = v }
+
     internal fun setTransfers(l: List<app.machand.server.ActiveTransfer>) { _transfers.value = l }
 }
 
@@ -103,6 +114,18 @@ class ServerService : Service() {
             server = s
             val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
             scope.launch { s.activity.active.collect { ServerState.setTransfers(it) } }
+            scope.launch { s.macViews.collect { ServerState.setViews(it) } }
+            scope.launch {
+                var before = s.activity.bytesMoved
+                var smooth = 0.0
+                while (true) {
+                    delay(1000)
+                    val now = s.activity.bytesMoved
+                    smooth = if (now == before) 0.0 else smooth * 0.5 + (now - before) * 0.5
+                    before = now
+                    ServerState.setSpeed(smooth.toLong())
+                }
+            }
             watcher = scope.launch { s.connectedMacs.collect { ServerState.setConnected(it.keys) } }
             advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
             ServerState.set(
@@ -137,7 +160,7 @@ class ServerService : Service() {
 
     override fun onDestroy() {
         watcher?.cancel(); watcher = null
-        ServerState.setTransfers(emptyList())
+        ServerState.setTransfers(emptyList()); ServerState.setViews(emptyMap()); ServerState.setSpeed(0)
         ServerState.setConnected(emptySet())
         advertiser?.stop(); advertiser = null
         server?.stop(); server = null
