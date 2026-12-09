@@ -158,7 +158,11 @@ class ServerService : Service() {
                     .apply { onTiming = { android.util.Log.i("andmac", it) } }
             }
             val provider = AndroidDeviceProvider(this, ids.deviceId)
-            val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
+            val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+            val config = ServerConfig(
+                identity, port = DEFAULT_PORT, pairing = Pairings.get(this),
+                onRequest = if (debuggable) ({ android.util.Log.i("andmac-req", it) }) else null,
+            )
             val ops = app.machand.server.FileOps(roots, trash, scan)
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub) {
                 // The first time a Mac asks for real work, not at boot (008).

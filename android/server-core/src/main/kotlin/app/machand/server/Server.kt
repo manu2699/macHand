@@ -109,6 +109,8 @@ class ServerConfig(
     val idleHeartbeatMs: Long = IDLE_HEARTBEAT_MS,
     /** How often an active stream sends an empty frame when there is no news. */
     val activeHeartbeatMs: Long = 10_000,
+    /** Told every request's method and path (the idle budget is checked against this log, 008). Null = no log. */
+    val onRequest: ((String) -> Unit)? = null,
 )
 
 class AndMacServer(
@@ -224,6 +226,7 @@ class AndMacServer(
         install(createApplicationPlugin("PinnedClientAuth") {
             onCall { call ->
                 // Checked per request, not just at handshake: unpairing takes effect on open connections.
+                config.onRequest?.invoke("${call.request.local.method.value} ${call.request.path()}")
                 val fp = clientFingerprint(call)
                 val allowed = fp != null && (call.request.path() in UNPAIRED_PATHS || config.pairing.isPaired(fp))
                 if (!allowed) call.respond(HttpStatusCode.Unauthorized)

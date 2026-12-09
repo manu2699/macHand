@@ -148,6 +148,8 @@ Where reality (or testing) made the Android side differ from, or add to, the tex
   heartbeat (10 s active, 90 s idle) after a Mac vanishes; the locks go 15 s after that.
 - **Lazy parts:** `ThumbService` and the MediaStore enricher are built on first use; the trash purge thread starts the
   first time the phone goes ACTIVE (`PurgeWorker` still runs on its own schedule).
+- **Request log:** a debuggable build logs every request's method and path under tag `andmac-req` (`adb logcat -s andmac-req`),
+  which is what the Idle network budget is checked against. Heartbeats are stream frames, not requests, and are not logged.
 - **Testing aids (debug build / dev server):**
   - Fake calls on the phone, no real call: `adb shell am broadcast -n app.machand.companion/.TestNotifyReceiver -a app.machand.companion.TEST_CALL --es caller "Ann Lee" --es state ringing --es style category`
     (`--es style callstyle` for a real `Notification.CallStyle`, `--es state ongoing` for an ongoing call);
