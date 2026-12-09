@@ -326,6 +326,9 @@ public nonisolated struct Andmac_V1_DeviceInfo: Sendable {
 
   public var appVersion: String = String()
 
+  /// 1-100; 0 = unknown (an older app, or no battery reading)
+  public var batteryPercent: UInt32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1212,7 +1215,7 @@ nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Andmac_V1_DeviceInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}name\0\u{1}manufacturer\0\u{1}model\0\u{3}android_release\0\u{3}sdk_int\0\u{3}app_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}name\0\u{1}manufacturer\0\u{1}model\0\u{3}android_release\0\u{3}sdk_int\0\u{3}app_version\0\u{3}battery_percent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1227,6 +1230,7 @@ nonisolated extension Andmac_V1_DeviceInfo: SwiftProtobuf.Message, SwiftProtobuf
       case 5: try { try decoder.decodeSingularStringField(value: &self.androidRelease) }()
       case 6: try { try decoder.decodeSingularUInt32Field(value: &self.sdkInt) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.appVersion) }()
+      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.batteryPercent) }()
       default: break
       }
     }
@@ -1254,6 +1258,9 @@ nonisolated extension Andmac_V1_DeviceInfo: SwiftProtobuf.Message, SwiftProtobuf
     if !self.appVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.appVersion, fieldNumber: 7)
     }
+    if self.batteryPercent != 0 {
+      try visitor.visitSingularUInt32Field(value: self.batteryPercent, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1265,6 +1272,7 @@ nonisolated extension Andmac_V1_DeviceInfo: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.androidRelease != rhs.androidRelease {return false}
     if lhs.sdkInt != rhs.sdkInt {return false}
     if lhs.appVersion != rhs.appVersion {return false}
+    if lhs.batteryPercent != rhs.batteryPercent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -68,6 +68,7 @@ message DeviceInfo {
   string android_release = 5; // "14"
   uint32 sdk_int = 6;
   string app_version = 7;
+  uint32 battery_percent = 8; // 1-100; 0 = unknown (an older app, or no battery reading)
 }
 
 message Volume {

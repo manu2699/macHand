@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
     val server = AndMacServer(
         ServerConfig(identity, port, pairing), source, ThumbService(source, JvmThumbGenerator(), cache),
         object : DeviceProvider {
-            override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm")
+            override fun info() = DeviceInfo(device_id = "dev", name = "Pixel 8", model = "jvm", battery_percent = 82)
             override fun volumes() = roots.map {
                 Volume(
                     id = if (it == root) "external_primary" else "sdcard", label = if (it == root) "Internal storage" else "SD card",

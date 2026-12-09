@@ -202,7 +202,13 @@ class AndroidDeviceProvider(private val context: Context, private val deviceId: 
         android_release = Build.VERSION.RELEASE,
         sdk_int = Build.VERSION.SDK_INT,
         app_version = BuildConfigCompat.VERSION,
+        battery_percent = batteryPercent(),
     )
+
+    /** 1-100, or 0 when the phone will not say. */
+    private fun batteryPercent(): Int =
+        context.getSystemService(android.os.BatteryManager::class.java)
+            ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 1..100 } ?: 0
 
     override fun volumes(): List<Volume> {
         val sm = context.getSystemService(StorageManager::class.java)
