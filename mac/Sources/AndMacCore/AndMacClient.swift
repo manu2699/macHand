@@ -345,11 +345,19 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try FileInfo(serializedBytes: $0) }
     }
 
+    /// How long an idle stream may be silent: the phone's heartbeat comes every 90 s (008).
+    public static let idleStreamTimeout: TimeInterval = 200
+
     /// Changes on the phone while the stream is open; `watch` is the folder on screen. The first one says how
-    /// things stand. The phone says something at least every ten seconds, so silence means it is gone.
-    public func events(watch: String) -> AsyncThrowingStream<Andmac_V1_Event, Error> {
-        var req = request("/events?watch=" + watch.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)
-        req.timeoutInterval = 25
+    /// things stand. An active stream hears something at least every ten seconds, so silence means the phone is
+    /// gone; an idle one (008: no `watch`) gets a heartbeat every 90 s. `mode` nil is how a phone without the
+    /// `background` capability is asked: it knows nothing of modes and treats every stream as active.
+    public func events(watch: String, mode: PowerMode? = nil) -> AsyncThrowingStream<Andmac_V1_Event, Error> {
+        var query: [String] = []
+        if mode != .idle || !watch.isEmpty { query.append("watch=" + watch.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) }
+        if let mode { query.append("mode=" + mode.rawValue) }
+        var req = request("/events" + (query.isEmpty ? "" : "?" + query.joined(separator: "&")))
+        req.timeoutInterval = mode == .idle ? Self.idleStreamTimeout : 25
         return frameStream(req) { try Andmac_V1_Event(serializedBytes: $0) }
     }
 

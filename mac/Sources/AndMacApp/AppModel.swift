@@ -39,7 +39,6 @@ final class AppModel: ObservableObject {
     @Published var deviceName = ""
     /// 1–100 as the phone last said; 0 when it did not say.
     @Published var batteryPercent = 0
-    private var batteryTask: Task<Void, Never>?
     /// "Wi-Fi" or "USB cable".
     @Published var linkName = ""
     @Published var volumes: [Andmac_V1_Volume] = []
@@ -128,9 +127,26 @@ final class AppModel: ObservableObject {
     private var queue: TransferQueue?
     var transferQueue: TransferQueue? { queue }
     /// The full-screen cull, while one is open.
-    var review: ReviewController?
+    var review: ReviewController? { didSet { evaluateMode() } }
     private var transferTimer: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
+    // 008: Idle / Active.
+    /// Idle: clipboard, chosen notifications and calls only. Active: the explorer, while a window is open.
+    @Published private(set) var mode = PowerMode.idle
+    private var governor = ModeGovernor()
+    private var modeTask: Task<Void, Never>?
+    private var activateTask: Task<Void, Never>?
+    /// A main window is on screen (set from the window's own notifications).
+    var windowVisible = false { didSet { if windowVisible != oldValue { evaluateMode() } } }
+    /// Where the window was when it went to Idle, for the next Activate.
+    private var resume: (location: Location, path: String)?
+    /// Asked for while Idle (a banner tapped): shown once the explorer wakes.
+    private var wanted: Location?
+    private(set) var device: PairedDevice?
+    let mainWindow = WindowWatch()
+    /// Another app was handed a copy of a phone file: its saves are looked for until then, even in Idle.
+    private var watchEditsUntil = Date.distantPast
+    private var editTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     let promiser = DragPromiser()
     /// Content view hooks: what is selected right now, and Quick Look on it.
@@ -212,16 +228,11 @@ final class AppModel: ObservableObject {
     var listTask: Task<Void, Never>?
 
     init() {
+        mainWindow.onChange = { [weak self] in self?.windowVisible = $0 }
         notifications.panelVisible = { [weak self] in NSApp.isActive && self?.location == .notifications }
-        notifications.openPanel = { [weak self] in
-            NSApp.activate(ignoringOtherApps: true)
-            self?.go(.notifications)
-        }
+        notifications.openPanel = { [weak self] in self?.show(.notifications) }
         phoneClip.notifier = notifications
-        phoneClip.openPanel = { [weak self] in
-            NSApp.activate(ignoringOtherApps: true)
-            self?.go(.clipboard)
-        }
+        phoneClip.openPanel = { [weak self] in self?.show(.clipboard) }
         notifications.clipAction = { [weak self] id, action in self?.phoneClip.bannerAction(id, action) }
         UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
         do {
@@ -240,12 +251,6 @@ final class AppModel: ObservableObject {
             [weak self] _ in Task { @MainActor in self?.updateCopies() }
         }
         Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
-        Task { [weak self] in
-            while let model = self {
-                await model.lookForEdits()
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-            }
-        }
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
             if let p = env["ANDMAC_PAIR"] { self.payloadText = p; self.pair() }
@@ -477,6 +482,7 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// `connectIdle` (008): hello, the idle event stream, notifications, clipboard. The explorer's parts wake in `activate`.
     func connect(_ device: PairedDevice, quietly: Bool = false) {
         guard let store, state == .disconnected else { return }
         retryTask?.cancel()
@@ -488,10 +494,73 @@ final class AppModel: ObservableObject {
                 let c = try await Self.overBestLink { try await Connector.connect(device, store: store, via: $0) }
                 error = nil
                 conn = c
-                cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
-                infoCache = try InfoCache(directory: ThumbCache.defaultDirectory())
-                let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
-                let metadata = self.metadata
+                self.device = device
+                deviceName = c.hello.device.name
+                batteryPercent = Int(c.hello.device.batteryPercent)
+                linkName = c.transport == .adb ? "USB" : "Wi-Fi"
+                volumes = c.hello.volumes
+                capabilities = Set(c.hello.capabilities)
+                pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
+                rootPath = c.hello.volumes.first?.rootPath ?? "/"
+                state = .connected
+                notifications.attach(c.client, capabilities: capabilities)
+                phoneClip.attach(c.client, capabilities: capabilities)
+                history = []; future = []
+                governor.reset()
+                listen()                // the idle stream; `activate` replaces it when the window wants more
+                evaluateMode()
+            } catch {
+                self.error = Plain.message(error)
+                state = .disconnected
+                retry(device)
+            }
+        }
+    }
+
+    // MARK: Idle and Active (008)
+
+    private var wantsActive: Bool { windowVisible || review != nil || transfersBusy }
+
+    private var transfersBusy: Bool {
+        transfers.contains { $0.state == .queued || $0.state == .running || $0.state == .verifying }
+    }
+
+    /// Looks at what the Mac is doing and moves between the modes: up at once, down after the grace period.
+    func evaluateMode() {
+        guard state == .connected else { governor.reset(); modeTask?.cancel(); return }
+        let before = governor.mode
+        let after = governor.update(wantsActive: wantsActive)
+        modeTask?.cancel()
+        if let due = governor.idleAt {
+            modeTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, due.timeIntervalSinceNow + 0.05) * 1e9))
+                if !Task.isCancelled { self?.evaluateMode() }
+            }
+        }
+        guard after != before else { return }
+        if after == .active { activate() } else { deactivate() }
+    }
+
+    /// Idle → Active: everything the explorer needs, then the last place (or the first favorite).
+    private func activate() {
+        guard let c = conn, let device else { return }
+        let client0 = c.client
+        mode = .active
+        phoneClip.setMode(.active)
+        do {
+            cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
+            infoCache = try InfoCache(directory: ThumbCache.defaultDirectory())
+            let l = ThumbLoader(client: c.client, cache: cache!, deviceId: device.deviceId)
+            previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
+                                            cache: try PreviewCache(directory: PreviewCache.defaultDirectory()),
+                                            openExternally: { [weak self] e, app in
+                                                // A full-screen review would hide the app that opens.
+                                                self?.review?.close()
+                                                self?.openInApps([e], with: app) { _ in }
+                                            })
+            let metadata = self.metadata
+            activateTask?.cancel()
+            activateTask = Task { [weak self] in
                 await l.setHandler { [weak self] id, data, isPreview in
                     guard let entry = metadata[id], let cg = ThumbImage.decode(data, entry: entry, isPreview: isPreview),
                           let surface = ThumbImage.surface(cg) else { return }
@@ -500,42 +569,78 @@ final class AppModel: ObservableObject {
                 await l.setFailureHandler { [weak self] id in
                     Task { @MainActor in self?.failed.insert(id); self?.onThumb?(id); self?.checkFirstScreen() }
                 }
-                loader = l
-                previewContext = PreviewContext(client: c.client, deviceId: device.deviceId,
-                                                cache: try PreviewCache(directory: PreviewCache.defaultDirectory()),
-                                                openExternally: { [weak self] e, app in
-                                                    // A full-screen review would hide the app that opens.
-                                                    self?.review?.close()
-                                                    self?.openInApps([e], with: app) { _ in }
-                                                })
-                deviceName = c.hello.device.name
-                batteryPercent = Int(c.hello.device.batteryPercent)
-                watchBattery(c.client)
-                linkName = c.transport == .adb ? "USB" : "Wi-Fi"
-                volumes = c.hello.volumes
-                capabilities = Set(c.hello.capabilities)
-                pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
-                rootPath = c.hello.volumes.first?.rootPath ?? "/"
-                favorites = await Favorite.present(root: rootPath, client: c.client)
-                state = .connected
-                notifications.attach(c.client, capabilities: capabilities)
-                phoneClip.attach(c.client, capabilities: capabilities)
-                updateCopies()
-                refreshTrashSize()
-                let client = c.client, transport = c.transport
-                await queue?.attach(deviceId: device.deviceId, source: client) {
+                guard let self, !Task.isCancelled, self.conn?.client === client0 else { return }
+                self.loader = l
+                self.favorites = await Favorite.present(root: self.rootPath, client: c.client)
+                guard !Task.isCancelled, self.mode == .active, self.conn?.client === client0 else { return }
+                self.updateCopies()
+                self.refreshTrashSize()
+                self.updateEditWatch()
+                let client = c.client, transport = c.transport, store = self.store
+                await self.queue?.attach(deviceId: device.deviceId, source: client) {
                     // Same address first; otherwise find the phone again (new IP, replugged cable).
                     if (try? await client.hello(timeout: 3)) != nil { return client }
+                    guard let store else { return nil }
                     return try? await Connector.connect(device, store: store, via: transport).client
                 }
-                history = []; future = []
-                open(ProcessInfo.processInfo.environment["ANDMAC_START_PATH"]   // env: dev aid
-                     ?? favorites.first?.path ?? rootPath, remember: false)
-            } catch {
-                self.error = Plain.message(error)
-                state = .disconnected
-                retry(device)
+                guard !Task.isCancelled, self.mode == .active, self.conn?.client === client0 else { return }
+                let back = self.resume
+                self.resume = nil
+                let start = ProcessInfo.processInfo.environment["ANDMAC_START_PATH"]   // env: dev aid
+                self.open(back?.path ?? start ?? self.favorites.first?.path ?? self.rootPath, remember: false)
+                if let target = self.wanted ?? back.map(\.location), target != .folder(back?.path ?? "") { self.go(target, remember: false) }
+                self.wanted = nil
             }
+        } catch {
+            self.error = Plain.message(error)
+        }
+    }
+
+    /// Active → Idle: let go of everything the explorer holds, keeping the place for next time.
+    private func deactivate() {
+        mode = .idle
+        phoneClip.setMode(.idle)
+        activateTask?.cancel(); activateTask = nil
+        resume = (location, path)
+        listTask?.cancel(); searchTask?.cancel(); timelineTask?.cancel(); collectionTask?.cancel()
+        hubTask?.cancel(); storageTask?.cancel(); openTask?.cancel(); copiesTask?.cancel()
+        let old = loader
+        Task { await old?.reset() }
+        let queue = self.queue
+        Task { await queue?.detach() }
+        loader = nil; cache = nil; infoCache = nil; previewContext = nil
+        images.removeAll()
+        all = []; entries = []; found = []; collected = []; timelineItems = []; groups = []
+        byId = [:]; metadata.clear(); infos = [:]; infoAsked = []; failed = []; visible = []
+        trashed = []; hubStats = [:]; copies = [:]; favorites = []
+        loading = false; slow = false; collecting = false; opening = nil; selectionCount = 0
+        duplicates.reset()
+        entriesRevision += 1
+        listen()                    // the idle stream
+        updateEditWatch()
+    }
+
+    /// Opens the window on `target`: at once if the explorer is awake, otherwise once it wakes.
+    func show(_ target: Location) {
+        openMainWindow()
+        if mode == .active { go(target) } else { wanted = target }
+    }
+
+    var openMainWindow: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+
+    // MARK: Opened copies
+
+    /// 2 s while the explorer is awake; in Idle only for an hour after a file was handed to another app.
+    private func updateEditWatch() {
+        guard editTask == nil, mode == .active || Date() < watchEditsUntil else { return }
+        editTask = Task { [weak self] in
+            while !Task.isCancelled, let model = self {
+                await model.lookForEdits()
+                guard model.mode == .active || Date() < model.watchEditsUntil else { break }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            self?.editTask = nil
+            self?.edited = nil
         }
     }
 
@@ -548,29 +653,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The battery level is in the hello; asked again each minute while connected.
-    private func watchBattery(_ client: AndMacClient) {
-        batteryTask?.cancel()
-        batteryTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                if Task.isCancelled { return }
-                if let hello = try? await client.hello(timeout: 5) { self?.batteryPercent = Int(hello.device.batteryPercent) }
-            }
-        }
-    }
-
     func disconnect() {
         retryTask?.cancel()
         listTask?.cancel()
         eventTask?.cancel(); lastTrash = nil
-        batteryTask?.cancel(); batteryPercent = 0
+        batteryPercent = 0
+        modeTask?.cancel(); activateTask?.cancel(); governor.reset(); mode = .idle
+        phoneClip.setMode(.idle)
         notifications.detach()
         phoneClip.detach()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
-        conn = nil; loader = nil; previewContext = nil; all = []; entries = []; state = .disconnected
+        conn = nil; loader = nil; cache = nil; infoCache = nil; previewContext = nil; all = []; entries = []; state = .disconnected
+        resume = nil; wanted = nil; favorites = []
         collectionTask?.cancel(); hubTask?.cancel(); hubStats = [:]; collected = []; collecting = false; storageTask?.cancel()
         review?.close()
         duplicates.reset()
@@ -922,6 +1018,7 @@ final class AppModel: ObservableObject {
                     let cached = try await context.cache.file(for: e, deviceId: context.deviceId, from: context.client)
                     try Task.checkCancellation()
                     let copy = try OpenedFiles().place(cached, e, deviceId: context.deviceId, folder: folder)
+                    watchEditsUntil = Date().addingTimeInterval(3600)
                     Handoff.launch(copy, with: app) { self.error = Plain.message($0) }
                 }
                 opening = nil
@@ -947,7 +1044,7 @@ final class AppModel: ObservableObject {
 
     /// Offers a save once it has stayed the same between two looks, so a file still being written is left alone.
     private func lookForEdits() async {
-        guard state == .connected, let phone = previewContext?.deviceId else { edited = nil; return }
+        guard state == .connected, let phone = device?.deviceId else { edited = nil; return }
         let found = await Task.detached(priority: .utility) { OpenedFiles().edits(deviceId: phone) }.value
         let ready = found.first { editStamps[$0.copy] == $0.stamp && !sending.contains($0.copy) }
         editStamps = Dictionary(found.map { ($0.copy, $0.stamp) }, uniquingKeysWith: { a, _ in a })
@@ -962,7 +1059,7 @@ final class AppModel: ObservableObject {
     /// Replaces the phone's file, which goes to its Trash. If that file changed or left in the meantime, the
     /// edit is added beside it instead, so nothing on the phone is lost.
     func sendBack(_ edit: OpenedFiles.Edit) {
-        guard let queue, let client = conn?.client, previewContext?.deviceId == edit.record.deviceId else { return }
+        guard let queue, let client = conn?.client, device?.deviceId == edit.record.deviceId else { return }
         sending.insert(edit.copy)
         edited = nil
         let record = edit.record
@@ -1324,6 +1421,7 @@ final class AppModel: ObservableObject {
     }
 
     private func apply(_ list: [Transfer]) {
+        defer { evaluateMode() }
         if list != transfers {
             transfers = list
             // Looking for every saved file on disk is too much to do on each progress tick.

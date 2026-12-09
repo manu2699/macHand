@@ -19,6 +19,7 @@ struct AndMacApp: App {
         // One window: there is one phone and one selection.
         Window("Phone", id: "main") {
             RootView().environmentObject(model).environmentObject(model.notifications).environmentObject(model.phoneClip).frame(minWidth: 860, minHeight: 520)
+                .background(WindowAccessor { model.mainWindow.attach($0) })
                 .onAppear { DevDriver.start(model) }
         }
         .windowStyle(.hiddenTitleBar)
