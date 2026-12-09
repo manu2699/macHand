@@ -43,7 +43,7 @@ internal fun ClipboardTab(preview: String? = null) {
     val recent by ClipboardHub.recent.collectAsState()
     var result by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     val demo = preview == "clipboard"
     val shown = if (demo) listOf(
         ClipboardHub.Recent(true, ClipKind.CLIP_KIND_TEXT, now - 60_000, false),
