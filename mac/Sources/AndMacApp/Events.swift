@@ -24,6 +24,7 @@ extension AppModel {
                     }
                 } catch {}
                 if Task.isCancelled { return }
+                Trace.note("events: stream ended (mode \(mode.rawValue))")
                 // The stream is gone. Is the phone?
                 if (try? await client.hello(timeout: 4)) == nil {
                     if !Task.isCancelled { lostConnection() }

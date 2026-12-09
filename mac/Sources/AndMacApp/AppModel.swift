@@ -263,6 +263,8 @@ final class AppModel: ObservableObject {
             [weak self] _ in Task { @MainActor in self?.updateCopies() }
         }
         Task.detached(priority: .background) { OpenedFiles().prune(olderThan: 7 * 86400) }
+        Trace.trimIfLarge()
+        Trace.note("launch")
         watchReachability()
         let env = ProcessInfo.processInfo.environment   // dev aids
         DispatchQueue.main.async {
@@ -519,6 +521,7 @@ final class AppModel: ObservableObject {
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 state = .connected
+                Trace.note("connected: \(c.endpoint) over \(linkName), caps=\(capabilities.sorted().joined(separator: ","))")
                 gate.reset()
                 LoginItem.offerOnce()
                 notifications.attach(c.client, capabilities: capabilities)
@@ -529,6 +532,7 @@ final class AppModel: ObservableObject {
                 listen()                // the idle stream; `activate` replaces it when the window wants more
                 evaluateMode()
             } catch {
+                Trace.note("connect failed: \(Plain.message(error))")
                 self.error = Plain.message(error)
                 state = .disconnected
                 retry(device)
@@ -581,6 +585,7 @@ final class AppModel: ObservableObject {
         guard let c = conn, let device else { return }
         let client0 = c.client
         mode = .active
+        Trace.note("mode: active window=\(windowVisible) review=\(review != nil) transfers=\(transfersBusy)")
         phoneClip.setMode(.active)
         do {
             cache = try ThumbCache(directory: ThumbCache.defaultDirectory())
@@ -634,6 +639,7 @@ final class AppModel: ObservableObject {
     /// Active → Idle: let go of everything the explorer holds, keeping the place for next time.
     private func deactivate() {
         mode = .idle
+        Trace.note("mode: idle")
         phoneClip.setMode(.idle)
         activateTask?.cancel(); activateTask = nil
         resume = (location, path)
@@ -725,6 +731,7 @@ final class AppModel: ObservableObject {
 
     /// The connection is closed before sleep, not left to time out after it.
     private func willSleep() {
+        Trace.note("sleep")
         sleeping = true
         retryTask?.cancel(); retryTask = nil
         if state == .connected || state == .connecting { disconnect() }
@@ -732,6 +739,7 @@ final class AppModel: ObservableObject {
     }
 
     private func didWake() {
+        Trace.note("wake")
         sleeping = false
         gate.kick()
         reconnectNow()
@@ -768,6 +776,7 @@ final class AppModel: ObservableObject {
 
     func lostConnection() {
         guard state == .connected, let device = pairedDevices.first else { return }
+        Trace.note("connection lost")
         disconnect()
         error = "Lost the connection to your phone."
         retry(device)

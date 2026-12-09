@@ -42,6 +42,7 @@ final class WindowWatch {
     private func set(_ now: Bool) {
         guard now != visible else { return }
         visible = now
+        Trace.note("main window visible=\(now)")
         onChange(now)
     }
 }
