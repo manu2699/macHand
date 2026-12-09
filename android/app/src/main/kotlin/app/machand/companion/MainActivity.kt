@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -131,7 +132,7 @@ private fun Root(preview: String?) {
     var filesSkipped by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.Home) }
     var page by remember { mutableStateOf(Page.None) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(preview == "pair-dialog" || preview == "show-code") }
 
     LaunchedEffect(Unit) { NotificationHub.start(ctx); NotificationHub.refreshAccess() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -188,7 +189,7 @@ private fun Root(preview: String?) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when {
-                        page == Page.PairedMacs -> PairedMacsPage(peers, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
+                        page == Page.PairedMacs -> PairedMacsPage(peers, preview, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
                         page == Page.Background -> BackgroundPage { page = Page.None }
                         tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }) { filesSkipped = false; skipped = emptySet() }
                         tab == Tab.Apps -> AppsTab { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -210,7 +211,7 @@ private fun Root(preview: String?) {
         when (preview) {
             "apps" -> tab = Tab.Apps
             "settings" -> tab = Tab.Settings
-            "paired-macs" -> page = Page.PairedMacs
+            "paired-macs", "forget-dialog" -> page = Page.PairedMacs
             "background" -> page = Page.Background
             "scan" -> ctx.startActivity(Intent(ctx, ScanActivity::class.java))
         }
@@ -291,7 +292,7 @@ private fun HomeTab(
     val ctx = LocalContext.current
     val connected by ServerState.connected.collectAsState()
     val realHere = peers.filter { it.fingerprint in connected }
-    val here = if (preview == "home-connected" && realHere.isEmpty()) listOf(PairedPeer("preview", "MacBook", 0L)) else realHere
+    val here = if ((preview == "home-connected" || preview == "home-revoked") && realHere.isEmpty()) listOf(PairedPeer("preview", "MacBook", 0L)) else realHere
     val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
     val running = status.running || preview?.startsWith("home-") == true
     val paired = peers.isNotEmpty() || preview?.startsWith("home-") == true
@@ -314,12 +315,11 @@ private fun HomeTab(
             if (status.error.isNotEmpty()) Text("Could not start. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         !paired || adding -> {
-            ConnectMac(status) { setAdding(false) }
-            if (adding) TextAction("Cancel", Modifier.fillMaxWidth()) { setAdding(false) }
+            ConnectMac(status, preview, cancel = if (adding) ({ setAdding(false) }) else null) { setAdding(false) }
         }
         here.isNotEmpty() -> {
             ConnectedCard(here.first().name, here.size, here.first().fingerprint, preview)
-            NotificationsCard { }
+            NotificationsCard(preview) { }
             StorageCard()
             TransfersCard(preview)
             Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
@@ -356,7 +356,7 @@ private fun ConnectedCard(name: String, count: Int, fingerprint: String, preview
     val views by ServerState.views.collectAsState()
     val speed by ServerState.speed.collectAsState()
     val view = views[fingerprint]
-    val line = if (preview == "home-connected") "Wi-Fi · 42 MB/s · Browsing DCIM / Camera" else listOfNotNull(
+    val line = if (preview == "home-connected" || preview == "home-revoked") "Wi-Fi · 42 MB/s · Browsing DCIM / Camera" else listOfNotNull(
         if (view?.usb == true) "USB" else "Wi-Fi",
         if (speed >= 100_000) rate(speed) else null,
         view?.folder?.let { folderLabel(it) }?.let { "Browsing $it" },
@@ -427,13 +427,13 @@ private fun gb(bytes: Long) = "%.0f GB".format(bytes / 1e9)
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun ConnectMac(status: ServerStatus, done: () -> Unit) {
+private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: (() -> Unit)? = null, done: () -> Unit) {
     val ctx = LocalContext.current
     val pairing = remember { Pairings.get(ctx) }
-    var scanned by remember { mutableStateOf<MacCode?>(null) }
+    var scanned by remember { mutableStateOf<MacCode?>(if (preview == "pair-dialog") MacCode("a1b2c3d4e5f6a7b8", "000000", "MacBook") else null) }
     var waiting by remember { mutableStateOf<MacCode?>(null) }
     var problem by remember { mutableStateOf("") }
-    var showing by remember { mutableStateOf(false) }
+    var showing by remember { mutableStateOf(preview == "show-code") }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         if (ScanChoice.showCode) { ScanChoice.showCode = false; problem = ""; showing = true; return@rememberLauncherForActivityResult }
         val text = result.contents ?: return@rememberLauncherForActivityResult
@@ -470,6 +470,7 @@ private fun ConnectMac(status: ServerStatus, done: () -> Unit) {
                 )
             }
             if (status.running) TonalButton("Show a code instead") { problem = ""; showing = true }
+            if (cancel != null) TextAction("Cancel", Modifier.fillMaxWidth().wrapContentWidth(), onClick = cancel)
         }
     }
     if (showing && status.running) ShowCode(status) { showing = false }
@@ -566,28 +567,26 @@ private fun GlassDialog(
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 TextAction(dismiss, onClick = onDismiss)
                 if (destructive) {
-                    Text(
-                        confirm, style = Type.Title, color = Color.White,
-                        modifier = Modifier.height(44.dp).clip(Design.ButtonShape).background(Color(0xFFD93025)).clickable(onClick = onConfirm).padding(horizontal = 20.dp).wrapCenter(),
-                    )
+                    Box(
+                        Modifier.height(44.dp).clip(Design.ButtonShape).background(Color(0xFFD93025)).clickable(onClick = onConfirm).padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(confirm, style = Type.Title, color = Color.White) }
                 } else PrimaryButton(confirm, Modifier, onClick = onConfirm)
             }
         }
     }
 }
 
-private fun Modifier.wrapCenter() = this.then(Modifier.padding(top = 11.dp))
-
 // ---------------------------------------------------------------------------------------------
 // Paired Macs
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun PairedMacsPage(peers: List<PairedPeer>, back: () -> Unit, pairAnother: () -> Unit) {
+private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -> Unit, pairAnother: () -> Unit) {
     val ctx = LocalContext.current
     val pairing = remember { Pairings.get(ctx) }
     val connected by ServerState.connected.collectAsState()
-    var removing by remember { mutableStateOf<PairedPeer?>(null) }
+    var removing by remember { mutableStateOf<PairedPeer?>(if (preview == "forget-dialog") peers.firstOrNull() else null) }
     val date = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
 
     PageHeader("Paired Macs", back)

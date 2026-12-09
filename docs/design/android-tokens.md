@@ -66,3 +66,7 @@ Glass card · icon tile · chip · filled gradient button · outlined button · 
 ## Foreground notification
 
 System-drawn (Android owns the shade card). Ours: small icon = laptop glyph, accent colour = primary, title "Connected to <Mac>" or "macHand is on", text "Wi-Fi · browsing DCIM / Camera", actions Disconnect and Stop.
+
+## Blur (checked)
+
+`backdrop-filter` blur was evaluated for the glass cards. `RenderEffect` blurs a composable's own pixels, not what is behind it, and every card sits on the smooth gradient backdrop, so a blur there would change nothing visible. It would only show where content scrolls under the tab bar or a dialog sits over the camera. Not implemented; fill, border and shadow only.

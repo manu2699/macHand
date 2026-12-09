@@ -49,9 +49,10 @@ private fun openAccessSettings(ctx: android.content.Context) =
 
 /** Home: whether notifications reach the Mac, and the one step that is missing when they do not (006). */
 @Composable
-internal fun NotificationsCard(openApps: () -> Unit) {
+internal fun NotificationsCard(preview: String? = null, openApps: () -> Unit) {
     val ctx = LocalContext.current
-    val granted by NotificationHub.granted.collectAsState()
+    val realGranted by NotificationHub.granted.collectAsState()
+    val granted = realGranted && preview != "home-revoked"
     val enabled by NotificationHub.mirrorEnabled.collectAsState()
     val macs by NotificationHub.macs.collectAsState()
     val queued by NotificationHub.queued.collectAsState()
@@ -61,7 +62,7 @@ internal fun NotificationsCard(openApps: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     if (!granted) {
-        val was = notificationAccessEverGranted(ctx)
+        val was = notificationAccessEverGranted(ctx) || preview == "home-revoked"
         if (was) {
             ErrorCard("Notification mirror stopped", "Notification access was turned off, so nothing reaches your Mac.") {
                 PrimaryButton("Grant access") { openAccessSettings(ctx) }
@@ -75,23 +76,26 @@ internal fun NotificationsCard(openApps: () -> Unit) {
         }
         return
     }
-    val offCount = rules.off.size
+    var apps by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(rules) { apps = withContext(Dispatchers.IO) { runCatching { NotificationHub.apps().apps.count { it.enabled } }.getOrNull() } }
+    val demo = preview == "home-connected"
+    val count = if (demo) 14 else apps
+    val last = if (demo) 120_000L else if (sent > 0) now - sent else -1L
     Glass {
         TileRow(
             Icons.Bell, "Notifications",
             when {
                 !enabled -> "Off"
-                macs == 0 -> "Mac not connected · up to ${NotificationHub.QUEUE_MAX} wait ${NotificationHub.QUEUE_MS / 60_000} min" +
-                    (if (queued > 0) " · $queued waiting" else "")
-                sent > 0 -> "${appsLine(rules, offCount)} · last sent ${ago(now - sent)}"
-                else -> appsLine(rules, offCount)
+                else -> listOfNotNull(
+                    count?.let { "$it apps" },
+                    if (last >= 0) "last sent ${ago(last)}" else null,
+                    if (macs == 0 && queued > 0) "$queued waiting" else null,
+                ).joinToString(" · ").ifEmpty { "Active" }
             },
             onClick = openApps,
         ) { Switch(enabled, { NotificationHub.setMirrorEnabled(it) }) }
     }
 }
-
-private fun appsLine(rules: NotificationHub.Rules, off: Int) = if (rules.off.isEmpty() && rules.on.isEmpty()) "Active" else "Active · $off off"
 
 private fun ago(ms: Long): String = when {
     ms < 60_000 -> "just now"
