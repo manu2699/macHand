@@ -177,6 +177,8 @@ final class AppModel: ObservableObject {
     let notifications = PhoneNotifications()
     /// Clipboard sharing (007).
     let phoneClip = PhoneClipboard()
+    /// Calls (008).
+    let calls = PhoneCalls()
 
     /// False, saying why, when the phone's app is too old. An old one ignores what narrows a search, so
     /// "Screenshots" would list every picture on the phone as one.
@@ -241,6 +243,7 @@ final class AppModel: ObservableObject {
         notifications.openPanel = { [weak self] in self?.show(.notifications) }
         phoneClip.notifier = notifications
         phoneClip.openPanel = { [weak self] in self?.show(.clipboard) }
+        notifications.callsSnapshot = { [weak self] in self?.calls.reconcile($0) }
         notifications.clipAction = { [weak self] id, action in self?.phoneClip.bannerAction(id, action) }
         UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
         do {
@@ -307,6 +310,9 @@ final class AppModel: ObservableObject {
             if command == "notify-dismiss" { notifications.dismiss([item.key]); print("NOTIFY dismissed") }
             else { Task { print("NOTIFY reply result: \(await notifications.reply(item.key, argument) ?? "ok")"); fflush(stdout) } }
             fflush(stdout)
+        case "call":   // call ring [name] | answer | end: a call as the phone would announce it (008)
+            let parts = argument.split(separator: " ", maxSplits: 1).map(String.init)
+            calls.inject(parts.first ?? "end", parts.count > 1 ? parts[1] : "")
         case "clip-send": phoneClip.sendCurrent()
         case "clip-open": go(.clipboard)
         case "clip-test":   // puts a test string on the pasteboard, as a copy in another app would
@@ -516,6 +522,7 @@ final class AppModel: ObservableObject {
                 LoginItem.offerOnce()
                 notifications.attach(c.client, capabilities: capabilities)
                 phoneClip.attach(c.client, capabilities: capabilities)
+                calls.attach(c.client, capabilities: capabilities)
                 history = []; future = []
                 governor.reset()
                 listen()                // the idle stream; `activate` replaces it when the window wants more
@@ -724,6 +731,7 @@ final class AppModel: ObservableObject {
         phoneClip.setMode(.idle)
         notifications.detach()
         phoneClip.detach()
+        calls.detach()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }

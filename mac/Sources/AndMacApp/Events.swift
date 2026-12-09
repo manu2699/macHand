@@ -38,6 +38,7 @@ extension AppModel {
     private func apply(_ event: Andmac_V1_Event, folder: String, catchingUp: Bool) {
         notifications.apply(event)
         phoneClip.apply(event)
+        calls.apply(event)
         if event.batteryPercent > 0, Int(event.batteryPercent) != batteryPercent { batteryPercent = Int(event.batteryPercent) }
         if !event.volumes.isEmpty, event.volumes != volumes {
             volumes = event.volumes

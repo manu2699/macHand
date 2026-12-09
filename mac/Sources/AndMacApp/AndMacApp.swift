@@ -32,9 +32,9 @@ struct AndMacApp: App {
         .commands { Menus(model: model) }
         Settings { SettingsView(model: model) }
         MenuBarExtra {
-            MenuBarMenu(model: model, notes: model.notifications, clip: model.phoneClip)
+            MenuBarMenu(model: model, notes: model.notifications, clip: model.phoneClip, calls: model.calls)
         } label: {
-            MenuBarLabel(model: model, notes: model.notifications)
+            MenuBarLabel(model: model, notes: model.notifications, calls: model.calls)
         }
         .menuBarExtraStyle(.menu)
     }

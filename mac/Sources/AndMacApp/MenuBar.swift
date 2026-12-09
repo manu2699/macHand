@@ -6,10 +6,11 @@ import AndMacCore
 struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var notes: PhoneNotifications
+    @ObservedObject var calls: PhoneCalls
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(nsImage: MenuBarGlyph.image(connected: model.state == .connected, dot: notes.unread > 0))
+        Image(nsImage: MenuBarGlyph.image(connected: model.state == .connected, dot: notes.unread > 0 || calls.active))
             .onAppear { Lifecycle.openWindow = { openWindow(id: "main") } }
     }
 }
@@ -18,6 +19,7 @@ struct MenuBarMenu: View {
     @ObservedObject var model: AppModel
     @ObservedObject var notes: PhoneNotifications
     @ObservedObject var clip: PhoneClipboard
+    @ObservedObject var calls: PhoneCalls
 
     private var status: String {
         switch model.state {
@@ -34,6 +36,12 @@ struct MenuBarMenu: View {
     var body: some View {
         Text(status)
         Divider()
+        if let call = calls.ongoing {
+            // Read when the menu opens: a menu cannot tick.
+            Text("On a call · \(CallLog.clock(call.elapsed()))")
+            if call.canDecline { Button("Hang up") { calls.decline(call) } }
+            Divider()
+        }
         Button("Open macHand") { Lifecycle.openMain() }
         Button(notes.unread > 0 ? "Notifications (\(notes.unread))" : "Notifications") { model.show(.notifications) }
             .disabled(model.state != .connected)
