@@ -278,7 +278,6 @@ object NotificationHub : NotificationBridge {
         val service = listener
         val active = if (service == null || !_enabled.value) emptyList() else runCatching {
             val ranking = service.currentRanking
-            val info = android.service.notification.NotificationListenerService.RankingMap::class.java
             service.activeNotifications.orEmpty().mapNotNull { sbn ->
                 val r = NotificationListenerService.Ranking()
                 val importance = if (ranking.getRanking(sbn.key, r)) r.importance else NotificationManager.IMPORTANCE_DEFAULT
@@ -293,9 +292,9 @@ object NotificationHub : NotificationBridge {
         return request.keys.map { key ->
             runCatching {
                 when (request.kind) {
-                    NotificationActionKind.NOTIFICATION_ACTION_DISMISS -> service.cancelNotification(key)
-                    NotificationActionKind.NOTIFICATION_ACTION_REPLY -> reply(service, key, request.text)
-                    NotificationActionKind.NOTIFICATION_ACTION_OPEN -> open(service, key)
+                    NotificationActionKind.NOTIFICATION_ACTION_KIND_DISMISS -> service.cancelNotification(key)
+                    NotificationActionKind.NOTIFICATION_ACTION_KIND_REPLY -> reply(service, key, request.text)
+                    NotificationActionKind.NOTIFICATION_ACTION_KIND_OPEN -> open(service, key)
                 }
                 ItemResult(id = key)
             }.getOrElse { ItemResult(id = key, error = it.message ?: it.javaClass.simpleName) }

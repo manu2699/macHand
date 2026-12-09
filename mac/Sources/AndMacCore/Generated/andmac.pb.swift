@@ -289,42 +289,42 @@ public nonisolated enum Andmac_V1_NotificationActionKind: SwiftProtobuf.Enum, Sw
   public typealias RawValue = Int
 
   /// cancels it on the phone
-  case notificationActionDismiss // = 0
+  case dismiss // = 0
 
   /// fires the reply action with `text`
-  case notificationActionReply // = 1
+  case reply // = 1
 
   /// fires the tap action on the phone
-  case notificationActionOpen // = 2
+  case `open` // = 2
   case UNRECOGNIZED(Int)
 
   public init() {
-    self = .notificationActionDismiss
+    self = .dismiss
   }
 
   public init?(rawValue: Int) {
     switch rawValue {
-    case 0: self = .notificationActionDismiss
-    case 1: self = .notificationActionReply
-    case 2: self = .notificationActionOpen
+    case 0: self = .dismiss
+    case 1: self = .reply
+    case 2: self = .open
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
 
   public var rawValue: Int {
     switch self {
-    case .notificationActionDismiss: return 0
-    case .notificationActionReply: return 1
-    case .notificationActionOpen: return 2
+    case .dismiss: return 0
+    case .reply: return 1
+    case .open: return 2
     case .UNRECOGNIZED(let i): return i
     }
   }
 
   // The compiler won't synthesize support with the UNRECOGNIZED case.
   public static let allCases: [Andmac_V1_NotificationActionKind] = [
-    .notificationActionDismiss,
-    .notificationActionReply,
-    .notificationActionOpen,
+    .dismiss,
+    .reply,
+    .open,
   ]
 
 }
@@ -1220,7 +1220,7 @@ public nonisolated struct Andmac_V1_NotificationActionRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var kind: Andmac_V1_NotificationActionKind = .notificationActionDismiss
+  public var kind: Andmac_V1_NotificationActionKind = .dismiss
 
   /// reply and open take one
   public var keys: [String] = []
@@ -1322,7 +1322,7 @@ nonisolated extension Andmac_V1_NotificationAccess: SwiftProtobuf._ProtoNameProv
 }
 
 nonisolated extension Andmac_V1_NotificationActionKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTIFICATION_ACTION_DISMISS\0\u{1}NOTIFICATION_ACTION_REPLY\0\u{1}NOTIFICATION_ACTION_OPEN\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTIFICATION_ACTION_KIND_DISMISS\0\u{1}NOTIFICATION_ACTION_KIND_REPLY\0\u{1}NOTIFICATION_ACTION_KIND_OPEN\0")
 }
 
 nonisolated extension Andmac_V1_PairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -3192,7 +3192,7 @@ nonisolated extension Andmac_V1_NotificationActionRequest: SwiftProtobuf.Message
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.kind != .notificationActionDismiss {
+    if self.kind != .dismiss {
       try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
     }
     if !self.keys.isEmpty {

@@ -384,9 +384,9 @@ message PhoneNotification {
 }
 
 enum NotificationActionKind {
-  NOTIFICATION_ACTION_DISMISS = 0;   // cancels it on the phone
-  NOTIFICATION_ACTION_REPLY = 1;     // fires the reply action with `text`
-  NOTIFICATION_ACTION_OPEN = 2;      // fires the tap action on the phone
+  NOTIFICATION_ACTION_KIND_DISMISS = 0;   // cancels it on the phone
+  NOTIFICATION_ACTION_KIND_REPLY = 1;     // fires the reply action with `text`
+  NOTIFICATION_ACTION_KIND_OPEN = 2;      // fires the tap action on the phone
 }
 
 message NotificationActionRequest {

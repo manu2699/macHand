@@ -35,6 +35,7 @@ struct BrowserView: View {
                     if model.location == .trash { TrashView() }
                     else if model.location == .storage { StorageView() }
                     else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
+                    else if model.location == .notifications { NotificationsView() }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { Toast() }
@@ -94,6 +95,7 @@ struct BrowserView: View {
             } label: { Label("Actions", systemImage: "ellipsis.circle") }
                 .help("Actions").disabled(inTrash)
 
+            if model.notifications.capable { NotificationsButton() }
             if !model.transfers.isEmpty { TransfersButton() }
         }
     }
@@ -175,7 +177,7 @@ private struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
-        case .collection, .storage, .duplicates:
+        case .collection, .storage, .duplicates, .notifications:
             return []
         }
     }
@@ -200,9 +202,14 @@ private struct Sidebar: View {
             + [.init(title: "Locations", rows: places), .init(title: "Cleanup", rows: cleanup)]
     }
 
-    /// The Phone group (Notifications, Messages, Clipboard) sits above Files. Empty until those screens exist;
-    /// give each a `Location` case and a row here.
-    private var phone: [SourceList.Group] { [] }
+    /// The Phone group (Notifications; Messages and Clipboard come later) sits above Files. Give each a
+    /// `Location` case and a row here.
+    private var phone: [SourceList.Group] {
+        guard model.notifications.capable else { return [] }
+        return [.init(title: "Phone", rows: [
+            .init(title: "Notifications", symbol: "bell", location: .notifications, help: "Notifications from the phone"),
+        ])]
+    }
 }
 
 /// The phone at the top of the sidebar: its own name, and how it is doing.

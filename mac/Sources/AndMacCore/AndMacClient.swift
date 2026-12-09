@@ -353,6 +353,39 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try Andmac_V1_Event(serializedBytes: $0) }
     }
 
+    // MARK: Notifications mirror (006)
+
+    /// What the phone's shade holds now and whether it may read it.
+    public func notificationState() async throws -> Andmac_V1_NotificationState {
+        try Andmac_V1_NotificationState(serializedBytes: try await unary(request("/notifications/list", method: "POST", body: Data())))
+    }
+
+    /// Dismisses, replies to or opens notifications on the phone; one result per key.
+    @discardableResult
+    public func notificationAct(_ kind: Andmac_V1_NotificationActionKind, keys: [String], text: String = "")
+        async throws -> [Andmac_V1_ItemResult] {
+        var r = Andmac_V1_NotificationActionRequest(); r.kind = kind; r.keys = keys; r.text = text
+        return try Andmac_V1_ItemResults(serializedBytes: try await send("/notifications/action", r, timeout: 20)).results
+    }
+
+    public func notificationApps() async throws -> Andmac_V1_NotificationAppList {
+        try Andmac_V1_NotificationAppList(serializedBytes: try await send("/notifications/apps", Andmac_V1_NotificationPrefsRequest(), timeout: 20))
+    }
+
+    /// Changes only what is named: mirroring on or off (`mirror`), and the apps in `rules`.
+    @discardableResult
+    public func notificationPrefs(mirror: Bool? = nil, rules: [(package: String, enabled: Bool)] = []) async throws -> Andmac_V1_NotificationAppList {
+        var r = Andmac_V1_NotificationPrefsRequest()
+        if let mirror { r.setMirrorEnabled = true; r.mirrorEnabled = mirror }
+        r.rules = rules.map { var a = Andmac_V1_NotificationApp(); a.packageName = $0.package; a.enabled = $0.enabled; return a }
+        return try Andmac_V1_NotificationAppList(serializedBytes: try await send("/notifications/prefs", r, timeout: 20))
+    }
+
+    /// Has the phone post a notification the owner can tap to turn Notification Access back on.
+    public func notificationAccessPrompt() async throws {
+        _ = try await send("/notifications/access", Andmac_V1_NotificationPrefsRequest(), timeout: 20)
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

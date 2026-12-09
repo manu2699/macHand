@@ -917,7 +917,7 @@ class ServerIntegrationTest {
             assertEquals(listOf("k1"), event.notifications_removed)
         }
         val ask = app.andmac.proto.NotificationActionRequest(
-            kind = app.andmac.proto.NotificationActionKind.NOTIFICATION_ACTION_REPLY, keys = listOf("k1"), text = "on my way",
+            kind = app.andmac.proto.NotificationActionKind.NOTIFICATION_ACTION_KIND_REPLY, keys = listOf("k1"), text = "on my way",
         )
         val r = client.send(
             req("/notifications/action").POST(HttpRequest.BodyPublishers.ofByteArray(app.andmac.proto.NotificationActionRequest.ADAPTER.encode(ask))).build(),

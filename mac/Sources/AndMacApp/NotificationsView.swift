@@ -1,0 +1,171 @@
+import SwiftUI
+import AndMacCore
+
+/// The Notifications item of the sidebar (006): what the phone has shown, newest first, with Reply, Dismiss and
+/// Open on phone on each row.
+struct NotificationsView: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var notes: PhoneNotifications
+
+    private var shown: [NotificationLog.Item] {
+        let term = model.search
+        return notes.log.items.filter {
+            term.isEmpty || $0.title.localizedStandardContains(term) || $0.text.localizedStandardContains(term)
+                || $0.appName.localizedStandardContains(term)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if notes.access == .revoked {
+                StateView(symbol: "bell.slash", title: "\(model.deviceName) stopped sharing notifications",
+                          message: "Notification Access was turned off on the phone.") {
+                    Button("Open Settings on Phone") { notes.openAccessOnPhone() }.primaryButton()
+                }
+            } else if !notes.enabled {
+                StateView(symbol: "bell.slash", title: "Notifications Are Off",
+                          message: "Turn them on in Settings ▸ Notifications to see the phone’s here.") {
+                    Button("Turn On") { notes.setEnabled(true) }.primaryButton()
+                }
+            } else if shown.isEmpty {
+                if model.search.isEmpty {
+                    StateView(symbol: "bell", title: "No Notifications", message: "The phone’s notifications show here as they arrive.")
+                } else {
+                    StateView(symbol: "magnifyingglass", title: "No Results", message: "No notification matches “\(model.search)”.")
+                }
+            } else {
+                List(shown) { item in NotificationRow(item: item) }
+                    .listStyle(.inset)
+            }
+        }
+        .onAppear { notes.markAllRead() }
+        .onChange(of: notes.log.unread) { _, _ in notes.markAllRead() }
+        .onChange(of: model.location) { _, _ in notes.markAllRead() }
+    }
+}
+
+private struct NotificationRow: View {
+    @EnvironmentObject var notes: PhoneNotifications
+    let item: NotificationLog.Item
+    /// An object, not `@State`: the macro that property wrapper became is missing from the command line tools.
+    @StateObject private var draft = Draft()
+    @FocusState private var focused: Bool
+
+    final class Draft: ObservableObject {
+        @Published var replying = false
+        @Published var text = ""
+        @Published var sending = false
+        @Published var failure = ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(alignment: .top, spacing: Space.m) {
+                Text(String(item.appName.prefix(1)).uppercased())
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(width: 32, height: 32).background(Circle().fill(.secondary))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack {
+                        Text(item.title.isEmpty ? item.appName : item.title).font(.headline).lineLimit(1)
+                        Spacer(minLength: Space.s)
+                        Text(item.posted, style: .relative).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if !item.title.isEmpty { Text(item.appName).font(.subheadline).foregroundStyle(.secondary) }
+                    if !item.text.isEmpty { Text(item.text).lineLimit(4).textSelection(.enabled) }
+                }
+            }
+            HStack(spacing: Space.m) {
+                if item.canReply { Button(draft.replying ? "Cancel" : "Reply") { draft.replying.toggle(); focused = draft.replying }.inlineButton() }
+                Button("Dismiss") { notes.dismiss([item.key]) }.inlineButton()
+                if item.canOpen { Button("Open on Phone") { notes.openOnPhone(item.key) }.inlineButton() }
+            }
+            .font(.subheadline).padding(.leading, 32 + Space.m)
+            if draft.replying {
+                HStack {
+                    TextField("Reply", text: $draft.text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(send)
+                    Button("Send", action: send).smallButton().disabled(draft.text.isEmpty || draft.sending)
+                }
+                .padding(.leading, 32 + Space.m)
+            }
+            if !draft.failure.isEmpty {
+                Text(draft.failure).font(.subheadline).foregroundStyle(Tint.error).padding(.leading, 32 + Space.m)
+            }
+        }
+        .padding(.vertical, Space.xs)
+        .opacity(item.unread ? 1 : 0.85)
+    }
+
+    private func send() {
+        guard !draft.text.isEmpty, !draft.sending else { return }
+        draft.sending = true; draft.failure = ""
+        Task {
+            if let error = await notes.reply(item.key, draft.text) { draft.failure = error; draft.sending = false }
+            else { notes.dismiss([item.key]) }
+        }
+    }
+}
+
+/// The toolbar bell: how many are unread; a click opens the panel.
+struct NotificationsButton: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var notes: PhoneNotifications
+
+    var body: some View {
+        Button { model.go(.notifications) } label: {
+            Label("Notifications", systemImage: notes.unread > 0 ? "bell.badge.fill" : "bell")
+        }
+        .help(notes.unread > 0 ? "\(notes.unread) unread notifications" : "Notifications")
+        .overlay(alignment: .topTrailing) {
+            if notes.unread > 0 {
+                Text(notes.unread > 99 ? "99+" : "\(notes.unread)").font(.caption2.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 4).background(Capsule().fill(Tint.error)).offset(x: 6, y: -4).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Settings ▸ Notifications.
+struct NotificationSettings: View {
+    @ObservedObject var notes: PhoneNotifications
+    @AppStorage(PhoneNotifications.Pref.enabled) private var enabled = true
+    @AppStorage(PhoneNotifications.Pref.banners) private var banners = true
+    @AppStorage(PhoneNotifications.Pref.syncDismiss) private var syncDismiss = true
+    @AppStorage(PhoneNotifications.Pref.redact) private var redact = false
+    @AppStorage(PhoneNotifications.Pref.silencePhone) private var silence = false
+    @StateObject private var search = Search()
+    private final class Search: ObservableObject { @Published var text = "" }
+
+    private var shownApps: [Andmac_V1_NotificationApp] {
+        search.text.isEmpty ? notes.apps : notes.apps.filter { $0.name.localizedStandardContains(search.text) }
+    }
+
+    var body: some View {
+        Form {
+            Toggle("Show the phone’s notifications on this Mac", isOn: Binding(get: { enabled }, set: { enabled = $0; notes.setEnabled($0) }))
+            Toggle("Show banners", isOn: $banners)
+            Button("Open macOS Notification Settings…") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            }.formButton()
+            Toggle("Dismissing here also dismisses on the phone", isOn: $syncDismiss)
+            Toggle("Hide message text in banners", isOn: $redact)
+            SettingsNote("Banners then say only that a notification arrived and who it is from.")
+            Toggle("Silence the phone’s alerts while this Mac is in use", isOn: $silence).disabled(true)
+            SettingsNote("Not available yet: Android lets an app mute another app’s alert only by removing the notification.")
+            Divider()
+            if !notes.capable {
+                SettingsNote("Connect a phone with the macHand app’s latest version to choose apps.")
+            } else {
+                TextField("Filter apps", text: $search.text).textFieldStyle(.roundedBorder)
+                if !notes.appsLoaded { ProgressView().controlSize(.small) }
+                List(shownApps, id: \.packageName) { app in
+                    Toggle(app.name, isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) }))
+                }
+                .frame(height: 180)
+                SettingsNote("Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
+            }
+        }
+        .padding(Space.xl)
+        .onAppear { notes.loadApps() }
+    }
+}

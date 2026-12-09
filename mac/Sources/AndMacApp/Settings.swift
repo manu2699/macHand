@@ -31,7 +31,7 @@ enum Prefs {
     static var saveDirectory: URL { URL(fileURLWithPath: store.string(forKey: saveFolder) ?? downloads) }
 }
 
-/// ⌘, — three short panes.
+/// ⌘, — four short panes.
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @AppStorage(Prefs.tab) private var tab = "general"
@@ -41,6 +41,7 @@ struct SettingsView: View {
             GeneralSettings(model: model).tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             TransferSettings().tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }.tag("transfers")
             DeleteSettings().tabItem { Label("Delete", systemImage: "trash") }.tag("delete")
+            NotificationSettings(notes: model.notifications).tabItem { Label("Notifications", systemImage: "bell") }.tag("notifications")
         }
         .frame(width: Metric.settingsWidth)
     }
@@ -122,7 +123,7 @@ private struct DeleteSettings: View {
 }
 
 /// The small grey line under a setting.
-private struct SettingsNote: View {
+struct SettingsNote: View {
     let text: String
     init(_ text: String) { self.text = text }
 

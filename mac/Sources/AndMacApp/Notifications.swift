@@ -1,0 +1,252 @@
+import SwiftUI
+import AppKit
+import UserNotifications
+import AndMacCore
+
+/// The phone's notifications on this Mac (006): the list behind the panel and the bell, the banners, and what
+/// is done with them (dismiss, reply, open on the phone). Fed by the event stream in `Events.swift`.
+@MainActor
+final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    enum Pref {
+        static let enabled = "notif.enabled"
+        static let banners = "notif.banners"
+        static let syncDismiss = "notif.syncDismiss"
+        static let redact = "notif.redact"
+        static let silencePhone = "notif.silencePhone"
+    }
+
+    static func register() {
+        UserDefaults.standard.register(defaults: [Pref.enabled: true, Pref.banners: true, Pref.syncDismiss: true,
+                                                  Pref.redact: false, Pref.silencePhone: false])
+    }
+
+    @Published private(set) var log: NotificationLog
+    @Published private(set) var access = NotificationAccess.unknown
+    /// The phone's own switch; what the Mac asked for is `Pref.enabled`.
+    @Published private(set) var phoneMirrors = true
+    /// The phone is new enough to mirror.
+    @Published private(set) var capable = false
+    @Published private(set) var apps: [Andmac_V1_NotificationApp] = []
+    @Published private(set) var appsLoaded = false
+    /// A reply or action that did not get through, for the row to say.
+    @Published var problem = ""
+    /// Whether macOS lets this app show banners: nil until asked.
+    @Published private(set) var bannersAllowed: Bool?
+
+    private var client: AndMacClient?
+    private let file: URL
+    /// The panel is open and the window is in front: a banner would only say what is on screen.
+    var panelVisible: () -> Bool = { false }
+    var openPanel: () -> Void = {}
+
+    static let center: UNUserNotificationCenter? =
+        Bundle.main.bundleURL.pathExtension == "app" ? UNUserNotificationCenter.current() : nil   // bare executables have none
+
+    override init() {
+        file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("macHand/notifications.json")
+        log = NotificationLog.load(from: file)
+        super.init()
+        guard let center = Self.center else { return }
+        center.delegate = self
+        let dismiss = UNNotificationAction(identifier: "dismiss", title: "Dismiss", options: [])
+        let open = UNNotificationAction(identifier: "open", title: "Open on phone", options: [])
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "phone.reply", actions: [reply, dismiss, open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "phone.plain", actions: [dismiss, open], intentIdentifiers: [], options: []),
+        ])
+        center.getNotificationSettings { s in
+            let allowed: Bool? = s.authorizationStatus == .notDetermined ? nil : s.authorizationStatus != .denied
+            Task { @MainActor in self.bannersAllowed = allowed }
+        }
+    }
+
+    var enabled: Bool { UserDefaults.standard.bool(forKey: Pref.enabled) }
+    var unread: Int { enabled ? log.unread : 0 }
+
+    // MARK: Connection
+
+    /// A phone is connected: learn how it stands, and reconcile what this Mac has with what the phone shows.
+    func attach(_ client: AndMacClient, capabilities: Set<String>) {
+        self.client = client
+        capable = capabilities.contains("notifications")
+        guard capable else { return }
+        Task {
+            guard let state = try? await client.notificationState() else { return }
+            access = state.access
+            phoneMirrors = state.mirrorEnabled
+            for key in log.reconcile(with: state.active) { Self.clearBanner(key) }
+            save()
+            if enabled != state.mirrorEnabled, state.access == .granted { push(mirror: enabled) }
+        }
+        requestBannerAuthorization()
+    }
+
+    func detach() {
+        client = nil
+        capable = false
+        access = .unknown
+        apps = []; appsLoaded = false
+    }
+
+    /// News from the event stream.
+    func apply(_ event: Andmac_V1_Event) {
+        if event.notificationAccess != .unknown { access = event.notificationAccess }
+        guard enabled, !event.notificationsPosted.isEmpty || !event.notificationsRemoved.isEmpty else { return }
+        let change = log.apply(event)
+        for key in change.removed { Self.clearBanner(key) }
+        if !change.banners.isEmpty { show(Array(change.banners.suffix(5))) }
+        save()
+    }
+
+    private func save() { log.save(to: file) }
+
+    // MARK: Actions
+
+    func markAllRead() {
+        guard log.unread > 0 else { return }
+        log.markAllRead()
+        save()
+    }
+
+    func dismiss(_ keys: [String]) {
+        log.dismiss(keys)
+        keys.forEach(Self.clearBanner)
+        save()
+        guard UserDefaults.standard.bool(forKey: Pref.syncDismiss), let client else { return }
+        Task { try? await client.notificationAct(.dismiss, keys: keys) }
+    }
+
+    func clearAll() { dismiss(log.items.map(\.key)) }
+
+    /// Sends `text` through the notification's own reply action. Returns an explanation if the phone refused.
+    @discardableResult
+    func reply(_ key: String, _ text: String) async -> String? {
+        guard let client else { return "The phone is not connected." }
+        do {
+            let result = try await client.notificationAct(.reply, keys: [key], text: text)
+            if let error = result.first?.error, !error.isEmpty { return error }
+            return nil
+        } catch { return Plain.message(error) }
+    }
+
+    func openOnPhone(_ key: String) {
+        guard let client else { return }
+        Task {
+            let result = try? await client.notificationAct(.open, keys: [key])
+            if let error = result?.first?.error, !error.isEmpty { problem = error }
+        }
+    }
+
+    func openAccessOnPhone() {
+        guard let client else { return }
+        Task { try? await client.notificationAccessPrompt() }
+    }
+
+    func loadApps() {
+        guard let client else { return }
+        Task {
+            guard let list = try? await client.notificationApps() else { return }
+            apps = list.apps
+            phoneMirrors = list.mirrorEnabled
+            appsLoaded = true
+        }
+    }
+
+    func setApp(_ package: String, enabled: Bool) {
+        guard let client else { return }
+        if let at = apps.firstIndex(where: { $0.packageName == package }) { apps[at].enabled = enabled }
+        Task { _ = try? await client.notificationPrefs(rules: [(package, enabled)]) }
+    }
+
+    /// The Mac's switch for the whole mirror, passed on so the phone stops sending.
+    func setEnabled(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Pref.enabled)
+        objectWillChange.send()
+        if !on { Self.center?.removeAllDeliveredNotifications() }
+        push(mirror: on)
+    }
+
+    private func push(mirror: Bool) {
+        guard let client else { return }
+        Task { if (try? await client.notificationPrefs(mirror: mirror)) != nil { phoneMirrors = mirror } }
+    }
+
+    // MARK: Banners
+
+    func requestBannerAuthorization() {
+        guard let center = Self.center else { return }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            Task { @MainActor in self.bannersAllowed = granted }
+        }
+    }
+
+    private func show(_ items: [NotificationLog.Item]) {
+        guard let center = Self.center, UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
+        let redact = UserDefaults.standard.bool(forKey: Pref.redact)
+        for item in items {
+            let content = UNMutableNotificationContent()
+            content.title = item.title.isEmpty ? item.appName : item.title
+            content.subtitle = item.title.isEmpty ? "" : item.appName
+            content.body = redact ? "New notification" : item.text
+            content.threadIdentifier = item.packageName
+            content.categoryIdentifier = item.canReply ? "phone.reply" : "phone.plain"
+            content.userInfo = ["key": item.key]
+            center.add(UNNotificationRequest(identifier: item.key, content: content, trigger: nil))
+        }
+    }
+
+    static func clearBanner(_ key: String) {
+        center?.removeDeliveredNotifications(withIdentifiers: [key])
+        center?.removePendingNotificationRequests(withIdentifiers: [key])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        Task { @MainActor in done(panelVisible() ? [] : [.banner, .list]) }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler done: @escaping () -> Void) {
+        let key = response.notification.request.content.userInfo["key"] as? String ?? ""
+        let action = response.actionIdentifier
+        let text = (response as? UNTextInputNotificationResponse)?.userText
+        Task { @MainActor in
+            switch action {
+            case "dismiss": dismiss([key])
+            case "open": openOnPhone(key)
+            case "reply":
+                if let text, !text.isEmpty {
+                    if let error = await reply(key, text) { problem = error; Self.failed("Reply not sent", error) }
+                    else { dismiss([key]) }
+                }
+            default:
+                openPanel()
+            }
+            done()
+        }
+    }
+
+    /// A banner that says something did not work: there is nobody looking at the window.
+    private static func failed(_ title: String, _ message: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title; content.body = message
+        center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+}
+
+extension AppModel {
+    func openNotifications(remember: Bool = true) {
+        guard conn != nil, location != .notifications else { return }
+        _ = closePreview()
+        record(leavingFor: .notifications, remember)
+        if collection != nil { leaveCollection() }
+        search = ""
+        location = .notifications
+        selectionCount = 0
+        notice = ""; undoable = []; error = nil
+        notifications.markAllRead()
+    }
+}

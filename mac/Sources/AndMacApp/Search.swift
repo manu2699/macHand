@@ -13,7 +13,8 @@ extension AppModel {
         searchTruncated = false
         if clearing || search.isEmpty { found = [] }
         // Inside a collection the field narrows what is there; the phone is not asked again.
-        guard !search.isEmpty, collection == nil else {
+        // On the notifications panel the field narrows that list, not the phone's files.
+        guard !search.isEmpty, collection == nil, location != .notifications else {
             searching = false
             return present()
         }

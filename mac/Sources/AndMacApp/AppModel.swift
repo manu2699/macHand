@@ -6,7 +6,7 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
-    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates }
+    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications }
     enum ViewMode: String { case icons, list, gallery, timeline }
     enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
@@ -143,7 +143,9 @@ final class AppModel: ObservableObject {
     private var errorTask: Task<Void, Never>?
     /// The open smart collection's files, as the phone finds them.
     var collected: [FileEntry] = []
-    private var capabilities: Set<String> = []
+    private(set) var capabilities: Set<String> = []
+    /// The phone's notifications (006).
+    let notifications = PhoneNotifications()
 
     /// False, saying why, when the phone's app is too old. An old one ignores what narrows a search, so
     /// "Screenshots" would list every picture on the phone as one.
@@ -476,6 +478,7 @@ final class AppModel: ObservableObject {
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
                 favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
+                notifications.attach(c.client, capabilities: capabilities)
                 updateCopies()
                 refreshTrashSize()
                 let client = c.client, transport = c.transport
@@ -521,6 +524,7 @@ final class AppModel: ObservableObject {
         listTask?.cancel()
         eventTask?.cancel(); lastTrash = nil
         batteryTask?.cancel(); batteryPercent = 0
+        notifications.detach()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
@@ -547,7 +551,7 @@ final class AppModel: ObservableObject {
     /// Files from all over the phone, not one folder's: they say where they are and nothing can be dropped on them.
     var showsResults: Bool { isSearching || collection != nil }
     /// A view of its own covers the files.
-    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates }
+    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates || location == .notifications }
     var canGoUp: Bool { inFolder && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
 
     /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
@@ -576,6 +580,7 @@ final class AppModel: ObservableObject {
         case .collection(let c): openCollection(c, remember: remember)
         case .storage: openStorage(remember: remember)
         case .duplicates: openDuplicates(remember: remember)
+        case .notifications: openNotifications(remember: remember)
         }
     }
 
@@ -589,7 +594,8 @@ final class AppModel: ObservableObject {
     var title: String {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
         let here = location == .trash ? "Trash" : location == .storage ? "Storage"
-            : location == .duplicates ? "Duplicates" : collection?.title ?? name(of: path)
+            : location == .duplicates ? "Duplicates" : location == .notifications ? "Notifications"
+            : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
 
