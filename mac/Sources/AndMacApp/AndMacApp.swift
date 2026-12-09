@@ -45,13 +45,15 @@ private struct Menus: Commands {
             Button("Rename") { model.beginRename() }.disabled(model.selectionCount != 1 || inTrash)
             Button("Add to Phone…") { model.chooseUpload() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(!connected || !model.inFolder)
-            Button("Save to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
+            Button("Transfer to Mac…") { model.transferToFolder(model.selection()) }
+                .keyboardShortcut("t", modifiers: [.command, .shift]).disabled(!hasSelection || inTrash)
+            Button("Copy to Mac…") { model.copyToFolder(model.selection()) }.keyboardShortcut("s").disabled(!hasSelection)
             Button("Share…") { model.share() }.disabled(!hasSelection)
             Button("Review Photos and Videos") { model.startReview() }
                 .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(!connected || covered)
             Divider()
             // One shortcut, as in Finder: ⌘⌫ deletes, and in Trash puts back.
-            Button(inTrash ? "Put Back" : "Move to Trash") { commandDelete() }
+            Button(inTrash ? "Put Back" : "Delete") { commandDelete() }
                 .keyboardShortcut(.delete)
                 .disabled(inTrash ? model.trashSelection.isEmpty : !connected)
             Button("Delete Immediately…") { model.deleteForGood(Array(model.trashSelection)) }

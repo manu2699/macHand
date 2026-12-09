@@ -37,6 +37,9 @@ final class AppModel: ObservableObject {
     @Published var state: State = .disconnected
     @Published var error: String? { didSet { if error != oldValue { announceError() } } }
     @Published var deviceName = ""
+    /// 1–100 as the phone last said; 0 when it did not say.
+    @Published var batteryPercent = 0
+    private var batteryTask: Task<Void, Never>?
     /// "Wi-Fi" or "USB cable".
     @Published var linkName = ""
     @Published var volumes: [Andmac_V1_Volume] = []
@@ -304,6 +307,7 @@ final class AppModel: ObservableObject {
         case "resumeall": resumeAllTransfers()
         case "upload": upload(argument.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
         case "save": copyToFolder(selection())
+        case "transfer": transferToFolder(selection())
         case "forget": if let d = pairedDevices.first { forget(d) }
         case "filter": if let f = Filter(rawValue: argument) { filter = f }
         case "info": getInfo()
@@ -458,6 +462,8 @@ final class AppModel: ObservableObject {
                                                     self?.openInApps([e], with: app) { _ in }
                                                 })
                 deviceName = c.hello.device.name
+                batteryPercent = Int(c.hello.device.batteryPercent)
+                watchBattery(c.client)
                 linkName = c.transport == .adb ? "USB" : "Wi-Fi"
                 volumes = c.hello.volumes
                 capabilities = Set(c.hello.capabilities)
@@ -493,10 +499,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The battery level is in the hello; asked again each minute while connected.
+    private func watchBattery(_ client: AndMacClient) {
+        batteryTask?.cancel()
+        batteryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                if Task.isCancelled { return }
+                if let hello = try? await client.hello(timeout: 5) { self?.batteryPercent = Int(hello.device.batteryPercent) }
+            }
+        }
+    }
+
     func disconnect() {
         retryTask?.cancel()
         listTask?.cancel()
         eventTask?.cancel(); lastTrash = nil
+        batteryTask?.cancel(); batteryPercent = 0
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
@@ -697,6 +716,45 @@ final class AppModel: ObservableObject {
         return folder.lastPathComponent
     }
 
+    /// Transfer to Mac: a copy that is verified, then the phone's original goes to its Trash. Like a drag to
+    /// Finder that moves, but to a folder chosen here.
+    func transferToFolder(_ chosen: [FileEntry]) {
+        guard let queue, let client = conn?.client, let phone = previewContext?.deviceId, !chosen.isEmpty,
+              let folder = CopyPanel.chooseFolder(transfer: true) else { return }
+        let batch = DragBatch()
+        batch.decide(move: true)
+        let files = chosen.filter { $0.kind != .directory }
+        let plan = CopyPanel.plan(files, into: folder)
+        let trees = chosen.filter { $0.kind == .directory }.map { ($0, folder.appendingPathComponent(PreviewCache.safeName($0.name))) }
+        let folders = ConflictPrompt.plan(trees, taken: { FileManager.default.fileExists(atPath: $0.1.path) },
+                                          name: { $0.0.name }, where: folder.lastPathComponent, replace: "Merge")
+        guard !plan.isEmpty || !folders.isEmpty else { return }
+        showingTransfers = true
+        for (e, url, policy) in plan {
+            Task {
+                await queue.move(e, to: url, conflict: policy, trash: { [weak self] entry in
+                    await self?.trashMoved(entry, droppedAt: url, from: phone, batch: batch) ?? false
+                })
+            }
+        }
+        for ((e, wanted), policy) in folders {
+            var url = wanted, n = 1
+            while policy == .rename, FileManager.default.fileExists(atPath: url.path) {
+                n += 1
+                url = TransferQueue.numbered(wanted, n)
+            }
+            let target = url
+            Task {
+                do {
+                    let download = FolderDownload(e, tree: try await client.tree(id: e.id), at: target)
+                    await queue.move(download, trash: { [weak self] files in
+                        await self?.trashMoved(e, only: files, droppedAt: target, from: phone, batch: batch) ?? false
+                    })
+                } catch { self.error = "Couldn’t transfer “\(e.name)”: " + Plain.message(error) }
+            }
+        }
+    }
+
     /// Lists a phone folder and queues everything in it.
     private func save(_ folder: FileEntry, at url: URL) {
         guard let client = conn?.client, let queue else { return }
@@ -709,7 +767,7 @@ final class AppModel: ObservableObject {
                                                   name: { $0.1.lastPathComponent }, where: url.lastPathComponent)
                 try download.createFolders()
                 await queue.download(planned.map { (entry: $0.0.0, url: $0.0.1, conflict: $0.1) }, stamps: download.folders)
-            } catch { self.error = "Couldn’t save “\(folder.name)”: " + Plain.message(error) }
+            } catch { self.error = "Couldn’t copy “\(folder.name)”: " + Plain.message(error) }
         }
     }
 
@@ -764,7 +822,7 @@ final class AppModel: ObservableObject {
             }
             batch.trashIds.append(result.trashID)
             undoable = batch.trashIds
-            notice = "Moved \(Format.count(batch.trashIds.count, "item")) to this Mac. Originals are in the phone’s Trash."
+            notice = "Transferred \(Format.count(batch.trashIds.count, "item")) to this Mac. Originals are in the phone’s Trash."
             if !result.warning.isEmpty { error = result.warning }
             return true
         } catch {
@@ -983,12 +1041,12 @@ final class AppModel: ObservableObject {
         do {
             if items.contains(where: { $0.kind == .directory }) {
                 undoable = []
-                notice = "Moving to Trash…"
+                notice = "Deleting…"
             }
             let results = try await sendToTrash(items)
             let done = results.filter { $0.error.isEmpty }
             undoable = done.map(\.trashID)
-            notice = done.isEmpty ? "" : "Moved \(Format.count(done.count, noun)) to Trash"
+            notice = done.isEmpty ? "" : "Deleted \(Format.count(done.count, noun)). \(done.count == 1 ? "It is" : "They are") in the phone’s Trash."
             if let failed = results.first(where: { !$0.error.isEmpty }) {
                 error = "Couldn’t delete \(Format.count(results.count - done.count, noun)): \(failed.error)"
             } else if let partial = done.first(where: { !$0.warning.isEmpty }) {

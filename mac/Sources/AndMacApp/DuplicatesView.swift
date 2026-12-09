@@ -216,7 +216,7 @@ struct DuplicatesView: View {
                 if scan.running { Button("Stop") { scan.reset() }.smallButton() }
                 else { Button("Scan Again") { scan.scan(scope: scan.scope, model: model) }.smallButton() }
                 Button("Select None") { scan.marked = [] }.smallButton().disabled(scan.marked.isEmpty)
-                Button("Move \(Format.count(chosen.count, "File")) to Trash (\(Format.bytes(size)))") { model.trashDuplicates() }
+                Button("Delete \(Format.count(chosen.count, "File")) (\(Format.bytes(size)))") { model.trashDuplicates() }
                     .smallButton().disabled(chosen.isEmpty || scan.running)
             }
             .font(.subheadline).padding(.horizontal, Space.l).padding(.vertical, Space.s)

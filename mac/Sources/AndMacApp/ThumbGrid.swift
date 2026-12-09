@@ -157,6 +157,8 @@ struct ThumbGrid: NSViewRepresentable {
             overlay.onDeleteForGood = { [weak self] e in await self?.model.deleteLive([e]) }
             overlay.onRestore = { [weak self] id in await self?.model.putBack([id]) ?? false }
             overlay.onSave = { [weak self] e in self?.model.copyToFolder([e], quietly: true) }
+            overlay.onTransfer = { [weak self] e in self?.model.transferToFolder([e]) }
+            overlay.onOpen = { [weak self] e, app in self?.model.openInApps([e], with: app) { _ in } }
             model.deleteInPreview = { [weak self] in
                 guard let overlay = self?.overlay, overlay.isOpen else { return false }
                 overlay.deleteCurrent()
@@ -730,21 +732,27 @@ struct ThumbGrid: NSViewRepresentable {
             let chosen = selected.isEmpty ? [items[index]] : selected
             let files = chosen.filter { $0.kind != .directory }
             let subject = chosen.count == 1 ? "“\(chosen[0].name)”" : "\(chosen.count) Items"
-            add("Open", "arrow.up.forward.square", #selector(openClicked))
-            if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
+            if !files.isEmpty { add("Quick Look", "eye", #selector(lookClicked)) }
+            if let first = files.first, !OpenedFiles.isRunnable(first.name), let app = Handoff.defaultApp(for: first) {
+                add("Open in \(Handoff.name(app))", "arrow.up.right.square", #selector(openClicked))
+                openWith(first, in: menu)
+            } else {
+                add("Open", "arrow.up.right.square", #selector(openClicked))
+                if let first = files.first, !OpenedFiles.isRunnable(first.name) { openWith(first, in: menu) }
+            }
             menu.addItem(.separator())
             if model.showsResults, chosen.count == 1 {
                 add("Show in Enclosing Folder", "folder", #selector(enclosingClicked))
             }
-            add("Move to Trash", "trash", #selector(trashClicked))
+            add("Transfer to Mac…", "arrow.right.circle", #selector(transferClicked))
+            add("Copy to Mac…", "square.and.arrow.down", #selector(copyClicked))
+            if !files.isEmpty { add("Share…", "square.and.arrow.up", #selector(shareClicked)) }
             menu.addItem(.separator())
             add("Get Info", "info.circle", #selector(infoClicked))
             if chosen.count == 1 { add("Rename", "pencil", #selector(renameClicked)) }
             add("Copy \(subject)", "doc.on.doc", #selector(copyNamesClicked))
-            if !files.isEmpty { add("Quick Look \(subject)", "eye", #selector(lookClicked)) }
             menu.addItem(.separator())
-            add("Save to Mac…", "square.and.arrow.down", #selector(copyClicked))
-            if !files.isEmpty { add("Share…", "square.and.arrow.up", #selector(shareClicked)) }
+            add("Delete", "trash", #selector(trashClicked))
             return menu
         }
 
@@ -792,6 +800,7 @@ struct ThumbGrid: NSViewRepresentable {
         @objc private func addClicked() { model.chooseUpload() }
         @objc private func refreshClicked() { model.refresh() }
         @objc private func copyClicked() { model.copyToFolder(selected) }
+        @objc private func transferClicked() { model.transferToFolder(selected) }
         @objc private func trashClicked() { model.moveToTrash(selected) }
         @objc private func shareClicked() { share() }
         @objc private func infoClicked() { model.getInfo() }

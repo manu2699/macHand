@@ -62,6 +62,8 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public let conflict: ConflictPolicy
     /// Mac → phone: `fileId` is the phone folder and `destination` the file on the Mac.
     public var isUpload = false
+    /// A Transfer to Mac: the phone's original goes to its Trash once the copy is verified. nil in older records.
+    public var moves: Bool?
     /// Upload: the path the phone gave the file, which differs from the name sent if that was taken.
     public var landed: String?
     /// Set when part of a folder copy, whose folder dates are set once all of it has arrived.
@@ -76,7 +78,7 @@ public struct Transfer: Codable, Identifiable, Equatable, Sendable {
     public var remainingSeconds: Double? { speed > 0 && state == .running ? Double(size - done) / speed : nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, landed, group, state, done, error, created
+        case id, deviceId, fileId, name, size, modifiedMs, destination, conflict, isUpload, moves, landed, group, state, done, error, created
     }
 }
 
@@ -448,13 +450,17 @@ public actor TransferQueue {
     public func move(_ e: FileEntry, to destination: URL, conflict: ConflictPolicy = .rename,
                      copied: @Sendable (Transfer?) -> Void = { _ in },
                      trash: @Sendable (FileEntry) async -> Bool) async -> Bool {
-        let t = await wait(download(e, to: destination, conflict: conflict))
+        let id = download(e, to: destination, conflict: conflict)
+        markMoves([id])
+        let t = await wait(id)
         copied(t)
         // `done` means the SHA-256 matched the phone's; the file must also still be where it was put.
         guard let t, t.state == .done, t.size == Int64(e.size),
               (try? FileManager.default.attributesOfItem(atPath: t.destination)[.size] as? Int64) == t.size else { return false }
         return await trash(e)
     }
+
+    private func markMoves(_ ids: [String]) { for id in ids { update(id) { $0.moves = true } } }
 
     /// False for temporary and app-private folders, where an app dropped on keeps its own passing copy.
     public static func isLastingPlace(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
@@ -473,6 +479,7 @@ public actor TransferQueue {
                      trash: @Sendable ([FileEntry]) async -> Bool) async -> Bool {
         do { try folder.createFolders() } catch { copied(folder.files.count + 1); return false }
         let ids = download(folder.files.map { ($0.entry, $0.url, ConflictPolicy.rename) }, stamps: folder.folders)
+        markMoves(ids)
         var failed = 0
         for (id, file) in zip(ids, folder.files) {
             let t = await wait(id)

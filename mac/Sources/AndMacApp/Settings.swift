@@ -74,7 +74,7 @@ private struct TransferSettings: View {
 
     var body: some View {
         Form {
-            LabeledContent("Save to:") {
+            LabeledContent("Copy and transfer to:") {
                 HStack(spacing: Space.s) {
                     Image(nsImage: NSWorkspace.shared.icon(for: .folder))
                         .resizable().frame(width: Metric.listIcon, height: Metric.listIcon).accessibilityHidden(true)
@@ -83,14 +83,14 @@ private struct TransferSettings: View {
                     Button("Choose…") { choose() }.formButton()
                 }
             }
-            Toggle("Ask where to save each time", isOn: $ask)
+            Toggle("Ask where to copy each time", isOn: $ask)
             Picker("Dragging to Finder:", selection: $moves) {
-                Text("Moves the files").tag(true)
+                Text("Transfers the files (moves them)").tag(true)
                 Text("Copies the files").tag(false)
             }
             .pickerStyle(.radioGroup)
-            SettingsNote((moves ? "Hold ⌥ while dropping to copy instead. " : "Hold ⌘ while dropping to move instead. ")
-                         + "Moved originals go to the phone’s Trash only after the copy is verified.")
+            SettingsNote((moves ? "Hold ⌥ while dropping to copy instead. " : "Hold ⌘ while dropping to transfer instead. ")
+                         + "Transferred originals go to the phone’s Trash only after the copy is verified.")
         }
         .padding(Space.xl)
     }
@@ -112,7 +112,7 @@ private struct DeleteSettings: View {
 
     var body: some View {
         Form {
-            Toggle("⌫ alone moves files to Trash", isOn: $bareKey)
+            Toggle("⌫ alone deletes files (to the phone’s Trash)", isOn: $bareKey)
             SettingsNote("When off, press ⌘⌫, as in Finder.")
             Toggle("Ask before deleting permanently", isOn: $ask)
             SettingsNote("Emptying the Trash always asks.")

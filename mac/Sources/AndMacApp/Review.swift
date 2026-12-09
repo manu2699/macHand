@@ -49,9 +49,9 @@ extension AppModel {
             }
             undoable = trashIds
             notice = trashIds.isEmpty ? ""
-                : "Moved \(Format.count(trashIds.count, "file")) to “\(folder.lastPathComponent)”. Originals are in the phone’s Trash."
+                : "Transferred \(Format.count(trashIds.count, "file")) to “\(folder.lastPathComponent)”. Originals are in the phone’s Trash."
             if kept > 0 {
-                error = "\(Format.count(kept, "file")) stayed on the phone: not copied, or not moved to Trash."
+                error = "\(Format.count(kept, "file")) stayed on the phone: not copied, or not sent to the Trash."
             }
         }
     }
@@ -330,11 +330,11 @@ private struct ReviewView: View {
         return VStack(spacing: Space.l) {
             Text("\(kept.count) kept, \(rejected.count) rejected, \(rest) left as they are")
                 .font(.title2.weight(.semibold)).monospacedDigit()
-            Button("Move \(Format.count(kept.count, "Kept File")) to Mac…  (\(size(kept)))") { controller.moveKept() }
+            Button("Transfer \(Format.count(kept.count, "Kept File")) to Mac…  (\(size(kept)))") { controller.moveKept() }
                 .controlSize(.large).disabled(kept.isEmpty)
             Text("Each original goes to the phone’s Trash only after its copy has been checked.")
                 .foregroundStyle(.secondary).font(.subheadline)
-            Button("Move \(Format.count(rejected.count, "Rejected File")) to Trash  (\(size(rejected)))") { controller.trashRejected() }
+            Button("Delete \(Format.count(rejected.count, "Rejected File"))  (\(size(rejected)))") { controller.trashRejected() }
                 .controlSize(.large).disabled(rejected.isEmpty)
             Text("You can put them back for 30 days.").foregroundStyle(.secondary).font(.subheadline)
             HStack {

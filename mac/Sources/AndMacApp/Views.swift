@@ -75,15 +75,16 @@ struct BrowserView: View {
 
             Button { model.share() } label: { Label("Share", systemImage: "square.and.arrow.up") }
                 .disabled(model.selectionCount == 0 || inTrash).help("Share")
-            Button { model.moveToTrash(model.selection()) } label: { Label("Move to Trash", systemImage: "trash") }
-                .disabled(model.selectionCount == 0 || inTrash).help("Move to Trash (⌫). You can get it back for 30 days. ⇧⌫ deletes permanently.")
+            Button { model.moveToTrash(model.selection()) } label: { Label("Delete", systemImage: "trash") }
+                .disabled(model.selectionCount == 0 || inTrash).help("Delete (⌫). Goes to the phone’s Trash, where you can get it back for 30 days. ⇧⌫ deletes permanently.")
 
             Menu {
                 Button("Open") { model.openSelection() }.disabled(model.selectionCount == 0)
                 Button("Quick Look") { model.quickLook() }.disabled(model.selectionCount == 0)
                 Button("Get Info") { model.getInfo() }
                 Divider()
-                Button("Save to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
+                Button("Transfer to Mac…") { model.transferToFolder(model.selection()) }.disabled(model.selectionCount == 0)
+                Button("Copy to Mac…") { model.copyToFolder(model.selection()) }.disabled(model.selectionCount == 0)
                 Button("Review Photos and Videos") { model.startReview() }
                 Button("New Folder") { model.newFolder() }.disabled(!model.inFolder)
                 Button("Add to Phone…") { model.chooseUpload() }.disabled(!model.inFolder)
@@ -148,9 +149,12 @@ private struct Sidebar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        SourceList(groups: groups, selection: model.location, drop: drop) { target in
-            // After the table has finished with the click: opening a folder updates this list again.
-            DispatchQueue.main.async { if target != model.location { model.go(target) } }
+        VStack(spacing: 0) {
+            if model.state == .connected { DeviceCard() }
+            SourceList(groups: groups, selection: model.location, drop: drop) { target in
+                // After the table has finished with the click: opening a folder updates this list again.
+                DispatchQueue.main.async { if target != model.location { model.go(target) } }
+            }
         }
     }
 
@@ -191,8 +195,46 @@ private struct Sidebar: View {
         cleanup.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
                              help: "Exact copies, burst shots and similar photos"))
         cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))
-        return (favorites.isEmpty ? [] : [.init(title: "Favorites", rows: favorites)])
-            + [.init(title: "Locations", rows: places), .init(title: "Clean Up", rows: cleanup)]
+        return phone
+            + (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites)])
+            + [.init(title: "Locations", rows: places), .init(title: "Cleanup", rows: cleanup)]
+    }
+
+    /// The Phone group (Notifications, Messages, Clipboard) sits above Files. Empty until those screens exist;
+    /// give each a `Location` case and a row here.
+    private var phone: [SourceList.Group] { [] }
+}
+
+/// The phone at the top of the sidebar: its own name, and how it is doing.
+private struct DeviceCard: View {
+    @EnvironmentObject var model: AppModel
+
+    private var battery: String {
+        let level = model.batteryPercent
+        return level >= 88 ? "battery.100" : level >= 63 ? "battery.75" : level >= 38 ? "battery.50"
+            : level >= 13 ? "battery.25" : "battery.0"
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: Symbol.phone).font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.deviceName).font(.headline).lineLimit(1).truncationMode(.tail)
+                HStack(spacing: Space.xs) {
+                    Text("Connected").lineLimit(1)
+                    if model.batteryPercent > 0 {
+                        Text("·")
+                        Image(systemName: battery).accessibilityHidden(true)
+                        Text("\(model.batteryPercent)%").monospacedDigit()
+                    }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(model.deviceName), connected" + (model.batteryPercent > 0 ? ", battery \(model.batteryPercent) percent" : ""))
     }
 }
 

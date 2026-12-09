@@ -98,7 +98,7 @@ final class DragPromiser: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
 /// "Copy to…": pick a folder, ask about names already taken (skip / keep both / replace, optionally for all).
 @MainActor
 enum CopyPanel {
-    static func chooseFolder() -> URL? {
+    static func chooseFolder(transfer: Bool = false) -> URL? {
         if let dir = ProcessInfo.processInfo.environment["ANDMAC_COPY_TO"] { return URL(fileURLWithPath: dir) }  // dev aid
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -108,8 +108,8 @@ enum CopyPanel {
         // A folder that has since been moved or unplugged is asked about again.
         if !Prefs.asksWhereToSave, (try? usual.checkResourceIsReachable()) == true { return usual }
         panel.directoryURL = usual
-        panel.message = "Choose where to save on this Mac"
-        panel.prompt = "Save Here"
+        panel.message = transfer ? "Choose where to transfer to on this Mac" : "Choose where to copy to on this Mac"
+        panel.prompt = transfer ? "Transfer Here" : "Copy Here"
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -220,7 +220,8 @@ struct TransferPanel: View {
         let active = model.transfers.filter { !$0.state.finished }
         guard !active.isEmpty else { return "Transfers" }
         let speed = model.transferSpeed
-        return "Copying \(Format.count(active.count, "file"))" + (speed > 0 ? " · \(Format.bytes(Int64(speed)))/s" : "")
+        let moving = active.allSatisfy { $0.moves == true }
+        return "\(moving ? "Transferring" : "Copying") \(Format.count(active.count, "file"))" + (speed > 0 ? " · \(Format.bytes(Int64(speed)))/s" : "")
     }
 }
 
@@ -268,7 +269,14 @@ private struct TransferRow: View {
         .imageScale(.large)
     }
 
+    /// "Transfer" moves to the Mac, "Copy" copies; which way is in the row too.
+    private var kind: String { (t.moves == true ? "Transfer" : "Copy") + (t.isUpload ? " · Mac → phone" : " · Phone → Mac") }
+
     private var detail: String {
+        kind + " · " + status
+    }
+
+    private var status: String {
         let amount = "\(Format.bytes(t.done)) of \(Format.bytes(t.size))"
         switch t.state {
         case .queued: return "Waiting to start"
@@ -280,7 +288,7 @@ private struct TransferRow: View {
         case .done:
             let folder = t.isUpload ? model.name(of: t.fileId)
                 : ((t.destination as NSString).deletingLastPathComponent as NSString).lastPathComponent
-            return "\(Format.bytes(t.size)) · \(t.isUpload ? "Added to" : "Saved in") \(folder)"
+            return "\(Format.bytes(t.size)) · \(t.isUpload ? "Added to" : t.moves == true ? "Transferred to" : "Copied to") \(folder) · Verified"
         case .failed: return "Didn’t finish: \(t.error ?? "unknown problem")"
         case .cancelled: return "Cancelled"
         }

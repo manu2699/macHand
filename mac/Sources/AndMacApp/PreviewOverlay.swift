@@ -11,7 +11,7 @@ struct PreviewContext {
 }
 
 /// Quick Look-style popup (CLAUDE.md "Preview"): Space opens, arrows (keys or buttons) move between files,
-/// Space, Esc or the close button closes. Share, Save to Mac and Delete (⌫ or ⌘⌫, undo with ⌘Z; ⇧⌫ permanent, after asking) act on the
+/// Space, Esc or the close button closes. Share, Copy to Mac, Transfer to Mac and Delete (⌫ or ⌘⌫, undo with ⌘Z; ⇧⌫ permanent, after asking) act on the
 /// file shown; after a delete the next one comes up. Images are decoded from the original (T3, 003), video
 /// and audio stream from the phone, and documents are rendered from a temp copy (PDFKit, Quick Look; 002).
 @MainActor
@@ -41,20 +41,31 @@ final class PreviewOverlay: NSVisualEffectView {
     private(set) var isOpen = false
     var current: FileEntry? { isOpen && items.indices.contains(index) ? items[index] : nil }
     private let shareButton = Controls.icon("square.and.arrow.up", "Share")
-    private let saveButton = Controls.icon("square.and.arrow.down", "Save to Mac (⌘S)")
-    private let deleteButton = Controls.icon("trash", "Move to Trash")
+    private let saveButton = Controls.icon("square.and.arrow.down", "Copy to Mac (⌘S)")
+    private let transferButton = Controls.icon("arrow.right.circle", "Transfer to Mac (⇧⌘T)")
+    private let deleteButton = Controls.icon("trash", "Delete")
+    /// macOS's Preview, for what it opens (images, PDFs); hidden for the rest.
+    private let previewAppButton = Controls.icon("eye", "Open in Preview (P)")
+    /// The Mac's default app for this kind of file: its own icon and name, looked up for each file.
+    private let defaultAppButton = Controls.icon("arrow.up.right.square", "Open")
+    private var defaultApp: URL?
+    private var previewApp: URL?
     private let note = NSTextField(labelWithString: "")
     private let undoButton = Controls.secondary("Undo")
     private var sharing: Task<Void, Never>?
     private var deleting = Set<String>()
     private var deleted: (trashId: String, entry: FileEntry, position: Int)?
-    /// Moves the file to Trash; returns the id that restores it, or nil if it could not.
+    /// Deletes the file (to the phone’s Trash); returns the id that restores it, or nil if it could not.
     var onDelete: ((FileEntry) async -> String?)?
     var onRestore: ((String) async -> Bool)?
     /// Asks first, then deletes permanently.
     var onDeleteForGood: ((FileEntry) async -> AppModel.Removal?)?
     /// Asks where and saves; returns the folder's name, or nil if nothing is being saved.
     var onSave: ((FileEntry) -> String?)?
+    /// Asks where, copies, and trashes the phone's original once the copy is verified.
+    var onTransfer: ((FileEntry) -> Void)?
+    /// Opens a copy in the given app.
+    var onOpen: ((FileEntry, URL) -> Void)?
     private var prefetch: [String: Task<Void, Never>] = [:]
     /// The grid keeps its selection in step with what is shown.
     var onShow: ((FileEntry) -> Void)?
@@ -83,8 +94,10 @@ final class PreviewOverlay: NSVisualEffectView {
         position.font = Fonts.caption
         position.textColor = .secondaryLabelColor
         for v in [title, detail, position, message, spinner, previous, following, closer,
-                  shareButton, saveButton, deleteButton, note, undoButton] as [NSView] { addSubview(v) }
+                  shareButton, saveButton, transferButton, deleteButton, previewAppButton, defaultAppButton, note, undoButton] as [NSView] { addSubview(v) }
         for (button, action) in [(shareButton, #selector(shareClicked)), (saveButton, #selector(saveClicked)),
+                                 (transferButton, #selector(transferClicked)), (previewAppButton, #selector(previewAppClicked)),
+                                 (defaultAppButton, #selector(defaultAppClicked)),
                                  (deleteButton, #selector(deleteClicked)), (undoButton, #selector(undoClicked))] {
             button.target = self
             button.action = action
@@ -102,7 +115,45 @@ final class PreviewOverlay: NSVisualEffectView {
 
     @objc private func saveClicked() {
         guard items.indices.contains(index), let folder = onSave?(items[index]) else { return }
-        say("Saving to \(folder)…")
+        say("Copying to \(folder)…")
+    }
+
+    @objc private func transferClicked() {
+        guard items.indices.contains(index) else { return }
+        onTransfer?(items[index])
+    }
+
+    @objc private func previewAppClicked() {
+        guard items.indices.contains(index), let app = previewApp else { return }
+        onOpen?(items[index], app)
+    }
+
+    @objc private func defaultAppClicked() {
+        guard items.indices.contains(index), let app = defaultApp else { return }
+        onOpen?(items[index], app)
+    }
+
+    /// Which apps this file can be opened in, for the two buttons beside Share.
+    private func updateApps() {
+        guard items.indices.contains(index) else { return }
+        let e = items[index]
+        let runnable = OpenedFiles.isRunnable(e.name)
+        let usual = runnable ? nil : Handoff.defaultApp(for: e)
+        defaultApp = usual
+        if let usual {
+            let icon = NSWorkspace.shared.icon(forFile: usual.path)
+            icon.size = NSSize(width: 20, height: 20)
+            defaultAppButton.image = icon
+            let name = Handoff.name(usual)
+            defaultAppButton.toolTip = "Open in \(name) (⌘O)"
+            defaultAppButton.setAccessibilityLabel("Open in \(name)")
+        }
+        defaultAppButton.isHidden = usual == nil
+        let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview")
+        let takes = !runnable && preview.map { p in Handoff.apps(for: e).contains(p) } == true && preview != usual
+        previewApp = takes ? preview : nil
+        previewAppButton.isHidden = !takes
+        needsLayout = true
     }
 
     /// macOS shares files, so the whole file is brought over first.
@@ -159,7 +210,7 @@ final class PreviewOverlay: NSVisualEffectView {
                 index = items.firstIndex { $0.id == current } ?? 0
                 updatePosition()
             }
-            say(trashId == nil ? "Deleted “\(e.name)” permanently" : "Moved “\(e.name)” to Trash", undo: trashId != nil)
+            say(trashId == nil ? "Deleted “\(e.name)” permanently" : "Deleted “\(e.name)”. It is in the phone’s Trash", undo: trashId != nil)
         }
     }
 
@@ -179,6 +230,7 @@ final class PreviewOverlay: NSVisualEffectView {
     }
 
     private func updatePosition() {
+        updateApps()
         title.stringValue = items[index].name
         position.stringValue = "\((index + 1).formatted()) of \(items.count.formatted())"
         previous.isEnabled = index > 0
@@ -201,12 +253,12 @@ final class PreviewOverlay: NSVisualEffectView {
     /// what just happened along the bottom.
     override func layout() {
         super.layout()
-        deleteButton.toolTip = Prefs.bareDeleteKeyTrashes ? "Move to Trash (⌫)" : "Move to Trash (⌘⌫)"
+        deleteButton.toolTip = Prefs.bareDeleteKeyTrashes ? "Delete (⌫)" : "Delete (⌘⌫)"
         let button: CGFloat = 32
         let top = (Self.header - button) / 2
         closer.frame = NSRect(x: Space.m, y: top, width: button, height: button)
         var right = bounds.width - Space.m
-        for b in [deleteButton, saveButton, shareButton] {
+        for b in [deleteButton, transferButton, saveButton, shareButton, previewAppButton, defaultAppButton] where !b.isHidden {
             right -= button
             b.frame = NSRect(x: right, y: top, width: button, height: button)
             right -= Space.xs
@@ -267,6 +319,8 @@ final class PreviewOverlay: NSVisualEffectView {
             switch e.charactersIgnoringModifiers {
             case "z" where deleted != nil: undoDelete()
             case "s": saveClicked()
+            case "T": transferClicked()
+            case "o": defaultAppClicked()
             case "=", "+", "-", "0":
                 guard let zoom = content?.view as? ZoomView else { return false }
                 switch e.charactersIgnoringModifiers {
@@ -279,6 +333,7 @@ final class PreviewOverlay: NSVisualEffectView {
             return true
         }
         switch e.keyCode {
+        case 35 where e.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty: previewAppClicked()   // P
         case 49, 53: close()                    // space, esc
         case 123, 126: move(-1)                 // left, up
         case 124, 125: move(1)                  // right, down
