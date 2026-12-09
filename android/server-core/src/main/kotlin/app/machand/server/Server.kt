@@ -139,19 +139,11 @@ class AndMacServer(
     /** Macs with an event stream open (fingerprint to count): a connected Mac keeps one open all day. */
     val connectedMacs: kotlinx.coroutines.flow.StateFlow<Map<String, Int>> get() = listening
 
-    private val activeStreams = java.util.concurrent.atomic.AtomicInteger()
-    private val _power = kotlinx.coroutines.flow.MutableStateFlow(Power.IDLE)
+    private val powerTracker = PowerTracker { onFirstActive() }
 
     /** ACTIVE while any event stream asked for it or a transfer is moving bytes, else IDLE (008). */
-    val power: kotlinx.coroutines.flow.StateFlow<Power> get() = _power
-    private val firstActive = AtomicBoolean()
+    val power: kotlinx.coroutines.flow.StateFlow<Power> get() = powerTracker.power
     private var powerScope: kotlinx.coroutines.CoroutineScope? = null
-
-    private fun recomputePower() {
-        val now = if (activeStreams.get() > 0 || activity.active.value.isNotEmpty()) Power.ACTIVE else Power.IDLE
-        _power.value = now
-        if (now == Power.ACTIVE && firstActive.compareAndSet(false, true)) runCatching(onFirstActive)
-    }
 
     /** Streams wait here, so that [disconnect] ends an idle one now and not at its next heartbeat. */
     private val wakers = java.util.concurrent.ConcurrentHashMap.newKeySet<Channel<Unit>>()
@@ -211,7 +203,7 @@ class AndMacServer(
         engine = e
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)
         powerScope = scope
-        scope.launch { activity.active.collect { recomputePower() } }
+        scope.launch { activity.active.collect { powerTracker.transfers(it.isNotEmpty()) } }
     }
 
     fun stop() {
@@ -355,7 +347,7 @@ class AndMacServer(
                 // An idle stream watches nothing: no folder, no media index (008).
                 val dir = if (watched.isEmpty() || !active) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
                 val fp = clientFingerprint(call)
-                if (active) { activeStreams.incrementAndGet(); recomputePower() }
+                if (active) powerTracker.activeStream(+1)
                 if (fp != null) {
                     listeningChanged(fp, 1)
                     val addr = call.request.local.remoteHost
@@ -366,7 +358,7 @@ class AndMacServer(
                         events(watched, dir, active, { isDropped(fp) }) { writeFrame(this, Event.ADAPTER.encode(it)) }
                     }
                 } finally {
-                    if (active) { activeStreams.decrementAndGet(); recomputePower() }
+                    if (active) powerTracker.activeStream(-1)
                     if (fp != null) {
                         listeningChanged(fp, -1)
                         if (fp !in listening.value) views.update { it - fp }
