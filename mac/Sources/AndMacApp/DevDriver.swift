@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AndMacCore
+import Darwin.malloc
 
 /// Dev aid for screenshots and smoke runs without a person at the keyboard: with `ANDMAC_DRIVE=1` the app
 /// reads one command per line from standard input (see `docs/design/ux-report.md`). Does nothing otherwise.
@@ -70,6 +71,7 @@ enum DevDriver {
         case "windowid": print("WINDOW \(front?.windowNumber ?? 0)"); fflush(stdout)
         case "mainid": print("WINDOW \(window?.windowNumber ?? 0)"); fflush(stdout)
         case "host": host(argument, model)
+        case "relief": print("RELIEF \(malloc_zone_pressure_relief(nil, 0))"); fflush(stdout)
         case "snap": snap(argument)
         case "menubar-open": openStatusMenu()
         case "menubar-close": press("esc")

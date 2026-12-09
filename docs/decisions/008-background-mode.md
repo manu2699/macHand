@@ -150,11 +150,33 @@ Where building it showed something the text above did not say:
   `menubar-open` + `menubar-dump` list its entries as text); `login item`: `--login-item` or `ANDMAC_LOGIN_ITEM=1`
   starts as a login launch.
 
+## Idle memory after Active
+
+Footprint of the release bundle (`footprint <pid>`), connected to the phone, one trip through a 3,987-item folder
+(`power active`, 20 s, `power idle`, 40 s):
+
+| | Fresh Idle | Active | Idle after the trip |
+|---|---|---|---|
+| Before | 44 MB | 92 MB (peak 95) | 76–86 MB (63 MB after a long wait) |
+| IOSurface cells released | 44 MB | 92 MB | 76 MB (IOSurface 11 MB → 0) |
+| + `MallocSpaceEfficient=1` | 34 MB | 63 MB | **43 MB** (3 min Idle after it: CPU 0.00 %, 0.60 wakeups/s) |
+
+What was retained, found with `footprint`, `vmmap` and `heap -s`:
+- **IOSurfaces (≈ 11 MB), real.** The hidden window's grid and list cells kept their thumbnails as layer contents.
+  `ThumbGrid` now clears the visible cells and re-registers the cell class when the listing is emptied.
+- **Malloc pages (≈ 30 MB), fragmentation rather than a leak.** The live heap grew only 6 MB over the trip (23 → 29 MB)
+  while "Malloc Small" grew 30 → 62 MB: small survivors (SwiftUI property lists, decoded metadata) sit scattered
+  among the freed thumbnail and listing buffers, so no page is empty. `malloc_zone_pressure_relief` returns 0 bytes
+  (kept after `deactivate()` anyway, it is cheap), and GRDB pools, file sessions and the loader were not the cause.
+  `MallocSpaceEfficient=1` packs allocations tighter and fixes it; it is set through `LSEnvironment` in `Info.plist`,
+  so it applies when the system launches the app (login item, Finder, `open`) but not to a binary run from a shell.
+- Not found: retained `ThumbLoader`, caches or `URLSession`s; they are released in `deactivate()`.
+
 ## Budgets (how "minimal" is checked)
 
 | | Budget | How |
 |---|---|---|
-| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; memory ≤ 60 MB (top's MEM, the physical footprint, not `ps` RSS); idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid; IDLEW is a running total, the script takes its rate). Measured 2026-12-09, release bundle, connected to a phone, window closed, 10 min: CPU 0.10 %, MEM 44.4 MB, 0.73 wakeups/s. After one trip through Active (3,987-item folder) the footprint stays about 63 MB: freed memory is not all returned to the system |
+| Mac, Idle, connected, 10 min | CPU ≤ 0.2 % average; memory ≤ 60 MB (top's MEM, the physical footprint, not `ps` RSS); idle wakeups ≤ 5/s | `mac/scripts/idle-budget.sh` (`top -l` samples of `%CPU`, `MEM`, `IDLEW` for the app's pid; IDLEW is a running total, the script takes its rate). Measured 2026-12-09, release bundle, connected to a phone, window closed, 10 min: CPU 0.10 %, MEM 44.4 MB, 0.73 wakeups/s. After one trip through Active (3,987-item folder, `footprint`): see Idle memory after Active below |
 | Mac, Idle, network | only heartbeats and real events | the phone's server log of requests |
 | Phone, Idle, screen off, 1 h | no wake lock and no Wi-Fi lock held by the app; app CPU < 5 s/h; ≤ 40 heartbeats/h | `adb shell dumpsys power`, `dumpsys wifi`, `dumpsys batterystats app.machand.companion` |
 

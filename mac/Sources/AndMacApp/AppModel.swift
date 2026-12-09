@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import IOSurface
+import Darwin.malloc
 import AndMacCore
 
 @MainActor
@@ -652,6 +653,12 @@ final class AppModel: ObservableObject {
         entriesRevision += 1
         listen()                    // the idle stream
         updateEditWatch()
+        // What was freed is not all handed back to the system: ask for it once the views have let go.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard self?.mode == .idle else { return }
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     /// Opens the window on `target`: at once if the explorer is awake, otherwise once it wakes.
