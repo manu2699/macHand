@@ -191,7 +191,9 @@ object ClipboardReader {
 
     /** Reads and sends in one go; the line to show is the result. */
     fun sendCurrent(ctx: Context, source: String): String {
-        return when (val r = current(ctx, source)) {
+        val read = current(ctx, source)
+        android.util.Log.i("andmac-clip", "read for $source: ${read::class.java.simpleName}")
+        return when (val r = read) {
             is Read.Got -> when (val s = ClipboardHub.sendToMac(r.item)) {
                 ClipboardHub.Sent.Ok -> "Sent to your Mac."
                 is ClipboardHub.Sent.Failed -> s.why
