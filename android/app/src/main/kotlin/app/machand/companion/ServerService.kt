@@ -98,6 +98,7 @@ class ServerService : Service() {
                 ),
             )
         }.onFailure {
+            android.util.Log.e("andmac", "server did not start", it)
             ServerState.set(ServerStatus(error = "${it::class.java.simpleName}: ${it.message}"))
             stopSelf()
         }
