@@ -177,8 +177,12 @@ struct NotificationSettings: View {
     @StateObject private var search = Search()
     private final class Search: ObservableObject { @Published var text = "" }
 
+    /// Suggested apps first, then the rest, each by name: the order does not move when a switch is turned.
     private var shownApps: [Andmac_V1_NotificationApp] {
-        search.text.isEmpty ? notes.apps : notes.apps.filter { $0.name.localizedStandardContains(search.text) }
+        let list = search.text.isEmpty ? notes.apps : notes.apps.filter { $0.name.localizedStandardContains(search.text) }
+        return list.sorted { a, b in
+            a.suggested != b.suggested ? a.suggested : a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
     }
 
     var body: some View {
@@ -197,10 +201,24 @@ struct NotificationSettings: View {
             if !notes.capable {
                 SettingsNote("Connect a phone with the macHand app’s latest version to choose apps.")
             } else {
+                if notes.callsCapable {
+                    Toggle("Show calls", isOn: Binding(get: { notes.callsEnabled }, set: { notes.setCallsEnabled($0) }))
+                    SettingsNote("A panel with Decline and Answer on phone appears at the top right while the phone rings. Answering happens on the phone.")
+                    Toggle("Mirror new apps", isOn: Binding(get: { notes.newAppsOn }, set: { notes.setNewAppsOn($0) }))
+                    SettingsNote("Off: only the apps ticked below send notifications to this Mac. Apps you install later stay off until you tick them.")
+                }
                 TextField("Filter apps", text: $search.text).textFieldStyle(.roundedBorder)
                 if !notes.appsLoaded { ProgressView().controlSize(.small) }
                 List(shownApps, id: \.packageName) { app in
-                    Toggle(app.name, isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) }))
+                    Toggle(isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) })) {
+                        HStack(spacing: Space.s) {
+                            Text(app.name)
+                            if app.suggested {
+                                Text("Suggested").font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+                                    .padding(.horizontal, 5).background(Capsule().fill(Theme.separatorSoft))
+                            }
+                        }
+                    }
                 }
                 .frame(height: 180)
                 SettingsNote("Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
