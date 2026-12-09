@@ -63,6 +63,26 @@ class ServerIntegrationTest {
     private lateinit var macIdentity: TlsIdentity
     private lateinit var pairing: PairingManager
     private var now = 1_000_000L
+    /** Stands in for the phone's notifications (006): keeps what it is told to say and what it is asked to do. */
+    private class FakeBridge : NotificationBridge {
+        val listeners = java.util.concurrent.CopyOnWriteArrayList<(Event) -> Unit>()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<app.andmac.proto.NotificationActionRequest>()
+        @Volatile var waiting: Event? = null
+        override fun subscribe(onEvent: (Event) -> Unit): AutoCloseable {
+            waiting?.let(onEvent); waiting = null
+            listeners += onEvent
+            return AutoCloseable { listeners -= onEvent }
+        }
+        override fun state() = app.andmac.proto.NotificationState(mirror_enabled = true)
+        override fun act(request: app.andmac.proto.NotificationActionRequest): List<ItemResult> {
+            asked += request
+            return request.keys.map { ItemResult(id = it) }
+        }
+        override fun apps() = app.andmac.proto.NotificationAppList()
+        override fun setPrefs(request: app.andmac.proto.NotificationPrefsRequest) = app.andmac.proto.NotificationAppList()
+        override fun requestAccess() {}
+    }
+    private val bridge = FakeBridge()
     private val base get() = "https://localhost:${server.boundPort}"
 
     @BeforeTest
@@ -89,6 +109,7 @@ class ServerIntegrationTest {
             },
             trash,
             details = JvmInfoProvider(),
+            notifications = bridge,
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -867,6 +888,44 @@ class ServerIntegrationTest {
             while (summary == null || summary.count == 0) summary = next().trash
             assertEquals(1, summary.count)
         }
+    }
+
+    @Test
+    fun notificationsComeOnTheEventStreamAndActionsGoBack() {
+        val note = app.andmac.proto.PhoneNotification(key = "k1", title = "Ann", text = "hello", can_reply = true)
+        bridge.waiting = Event(notifications_posted = listOf(note.copy(key = "queued", replayed = true)))
+        val body = client.send(req("/events").GET().build(), HttpResponse.BodyHandlers.ofInputStream()).body()
+        body.use { stream ->
+            val input = DataInputStream(stream)
+            fun next(): Event {
+                val frame = ByteArray(input.readInt())
+                input.readFully(frame)
+                return Event.ADAPTER.decode(frame)
+            }
+            // What waited for a Mac is in the first frame, with the state of the volumes.
+            val first = next()
+            assertEquals(listOf("queued"), first.notifications_posted.map { it.key })
+            assertTrue(first.notifications_posted.single().replayed)
+
+            bridge.listeners.forEach { it(Event(notifications_posted = listOf(note))) }
+            var event = next()
+            while (event.notifications_posted.isEmpty()) event = next()
+            assertEquals("hello", event.notifications_posted.single().text)
+
+            bridge.listeners.forEach { it(Event(notifications_removed = listOf("k1"))) }
+            while (event.notifications_removed.isEmpty()) event = next()
+            assertEquals(listOf("k1"), event.notifications_removed)
+        }
+        val ask = app.andmac.proto.NotificationActionRequest(
+            kind = app.andmac.proto.NotificationActionKind.NOTIFICATION_ACTION_REPLY, keys = listOf("k1"), text = "on my way",
+        )
+        val r = client.send(
+            req("/notifications/action").POST(HttpRequest.BodyPublishers.ofByteArray(app.andmac.proto.NotificationActionRequest.ADAPTER.encode(ask))).build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        )
+        assertEquals(200, r.statusCode())
+        assertEquals("", ItemResults.ADAPTER.decode(r.body()).results.single().error)
+        assertEquals("on my way", bridge.asked.single().text)
     }
 
     @Test

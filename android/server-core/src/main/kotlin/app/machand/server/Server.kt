@@ -1,6 +1,8 @@
 package app.machand.server
 
 import app.andmac.proto.FileKind
+import app.andmac.proto.NotificationActionRequest
+import app.andmac.proto.NotificationPrefsRequest
 import app.andmac.proto.Event
 import app.andmac.proto.Volume
 import app.andmac.proto.FileInfo
@@ -113,6 +115,7 @@ class AndMacServer(
     private val ops: FileOps = FileOps({ device.volumes().map { File(it.root_path) } }, trash),
     private val details: InfoProvider = InfoProvider { FileInfo() },
     private val changes: ChangeSource = PollingChangeSource(),
+    private val notifications: NotificationBridge = NoNotifications,
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -218,7 +221,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -324,6 +327,26 @@ class AndMacServer(
                         if (fp !in listening.value) views.update { it - fp }
                     }
                 }
+            }
+            post("/notifications/list") {
+                call.respondBytes(app.andmac.proto.NotificationState.ADAPTER.encode(withContext(Dispatchers.IO) { notifications.state() }), PROTO)
+            }
+            post("/notifications/action") {
+                val req = NotificationActionRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val results = withContext(Dispatchers.IO) { notifications.act(req) }
+                call.respondBytes(ItemResults.ADAPTER.encode(ItemResults(results = results)), PROTO)
+            }
+            post("/notifications/apps") {
+                call.respondBytes(app.andmac.proto.NotificationAppList.ADAPTER.encode(withContext(Dispatchers.IO) { notifications.apps() }), PROTO)
+            }
+            post("/notifications/prefs") {
+                val req = NotificationPrefsRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val list = withContext(Dispatchers.IO) { notifications.setPrefs(req) }
+                call.respondBytes(app.andmac.proto.NotificationAppList.ADAPTER.encode(list), PROTO)
+            }
+            post("/notifications/access") {
+                withContext(Dispatchers.IO) { notifications.requestAccess() }
+                call.respond(HttpStatusCode.OK)
             }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {
@@ -523,6 +546,8 @@ class AndMacServer(
         val folder = AtomicBoolean()
         val library = AtomicBoolean()
         val woken = Channel<Unit>(Channel.CONFLATED)
+        val news = java.util.concurrent.ConcurrentLinkedQueue<Event>()
+        val subscription = notifications.subscribe { news.add(it); woken.trySend(Unit) }
         val watch = changes.watch(
             dir,
             onDir = { folder.set(true); woken.trySend(Unit) },
@@ -533,7 +558,9 @@ class AndMacServer(
         try {
             var volumes = withContext(Dispatchers.IO) { device.volumes() }
             var inTrash = withContext(Dispatchers.IO) { trash.summary() }
-            send(Event(volumes = volumes, trash = inTrash))
+            var first = Event(volumes = volumes, trash = inTrash)
+            while (true) first = first.mergedWith(news.poll() ?: break)
+            send(first)
             var looked = System.nanoTime()
             var trashLooked = looked
             var sent = looked
@@ -544,6 +571,7 @@ class AndMacServer(
                     changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),
                     library_changed = library.getAndSet(false),
                 )
+                while (true) event = event.mergedWith(news.poll() ?: break)
                 val now = System.nanoTime()
                 if (event != Event() || now - looked > 5_000_000_000) {
                     looked = now
@@ -569,6 +597,7 @@ class AndMacServer(
             }
         } finally {
             watch.close()
+            subscription.close()
         }
     }
 

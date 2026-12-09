@@ -31,6 +31,12 @@
 //   POST /storage          StorageRequest-> stream of StorageReport (what a folder's space goes on)
 //   POST /trash/summary    (empty)       -> TrashSummary
 //   GET  /events?watch=<folder id>... -> endless stream of Event (001, layer 6)
+//   Notifications mirror (006):
+//   POST /notifications/list     (empty)  -> NotificationState   (what is on the phone's shade now, and the access state)
+//   POST /notifications/action   NotificationActionRequest -> ItemResults  (dismiss, reply, open on the phone)
+//   POST /notifications/apps     (empty)  -> NotificationAppList
+//   POST /notifications/prefs    NotificationPrefsRequest -> NotificationAppList (per-app rules, mirror on/off)
+//   POST /notifications/access   (empty)  -> 200  (phone posts a tap-to-fix notification for Notification Access)
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -349,4 +355,65 @@ message Event {
   bool library_changed = 2;         // something changed somewhere in the media index
   repeated Volume volumes = 3;      // sent when free space or the set of volumes changes
   TrashSummary trash = 4;           // sent when it changes
+  repeated PhoneNotification notifications_posted = 5;  // new or updated; replayed ones first after a gap (006)
+  repeated string notifications_removed = 6;            // keys cancelled on the phone
+  NotificationAccess notification_access = 7;           // sent first on connect and when it changes; UNKNOWN = no news
+}
+
+// ---- Notifications mirror (docs/decisions/006-notifications.md) ----
+
+enum NotificationAccess {
+  NOTIFICATION_ACCESS_UNKNOWN = 0;
+  NOTIFICATION_ACCESS_GRANTED = 1;
+  NOTIFICATION_ACCESS_REVOKED = 2;   // the owner has not granted it, or turned it off
+}
+
+message PhoneNotification {
+  string key = 1;            // StatusBarNotification.key: stable while the notification is on the phone
+  string package_name = 2;
+  string app_name = 3;
+  string title = 4;
+  string text = 5;
+  int64 posted_ms = 6;
+  string category = 7;       // Notification.category: "msg", "email", "call", ...
+  bool can_reply = 8;        // it has a reply action with a text input
+  string reply_label = 9;    // the action's own label, e.g. "Reply"
+  bool can_open = 10;        // it has a tap action
+  string group_key = 11;     // conversation or notification group: rows of one conversation sit together
+  bool replayed = 12;        // it was queued while the Mac was away
+}
+
+enum NotificationActionKind {
+  NOTIFICATION_ACTION_DISMISS = 0;   // cancels it on the phone
+  NOTIFICATION_ACTION_REPLY = 1;     // fires the reply action with `text`
+  NOTIFICATION_ACTION_OPEN = 2;      // fires the tap action on the phone
+}
+
+message NotificationActionRequest {
+  NotificationActionKind kind = 1;
+  repeated string keys = 2;          // reply and open take one
+  string text = 3;
+}
+
+message NotificationState {
+  NotificationAccess access = 1;
+  bool mirror_enabled = 2;
+  repeated PhoneNotification active = 3;  // what would be mirrored if it arrived now, oldest first
+}
+
+message NotificationApp {
+  string package_name = 1;
+  string name = 2;
+  bool enabled = 3;
+}
+
+message NotificationAppList {
+  bool mirror_enabled = 1;
+  repeated NotificationApp apps = 2;
+}
+
+message NotificationPrefsRequest {
+  bool set_mirror_enabled = 1;       // false: leave mirror_enabled as it is
+  bool mirror_enabled = 2;
+  repeated NotificationApp rules = 3; // only the apps named here change
 }

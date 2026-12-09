@@ -142,6 +142,12 @@ private fun Screen() {
             val simple = hasFiles && status.running && peers.isNotEmpty()
             var more by remember { mutableStateOf(false) }
             androidx.activity.compose.BackHandler(enabled = more) { more = false }
+            var choosingApps by remember { mutableStateOf(false) }
+            androidx.activity.compose.BackHandler(enabled = choosingApps) { choosingApps = false }
+            if (choosingApps) {
+                AppsScreen { choosingApps = false }
+                return@Column
+            }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("macHand", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
@@ -152,10 +158,12 @@ private fun Screen() {
                 if (here.isNotEmpty()) {
                     ConnectedCard(here.first().name, here.size, here.first().fingerprint)
                     TransfersCard()
+                    NotificationsCard { choosingApps = true }
                     StorageCard()
                     Outlined("Disconnect") { ServerState.disconnectAll?.invoke() }
                 } else {
                     Waiting(peers.first().name)
+                    NotificationsCard { choosingApps = true }
                     Primary("Pair a new Mac") { more = true }
                     Outlined("Stop server", turnOff)
                 }
@@ -173,6 +181,7 @@ private fun Screen() {
                 }
                 if (hasFiles) ConnectMac(status)
                 Macs()
+                if (hasFiles) NotificationsCard { choosingApps = true }
                 if (!hasNotif) Card {
                     Title("Know when it is on")
                     Note("Allow a notification that shows while your Mac can connect.")
@@ -201,7 +210,7 @@ private fun Chip(text: String) = Text(
 )
 
 @Composable
-private fun Outlined(text: String, onClick: () -> Unit) = androidx.compose.material3.OutlinedButton(
+internal fun Outlined(text: String, onClick: () -> Unit) = androidx.compose.material3.OutlinedButton(
     onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
 ) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
@@ -488,30 +497,30 @@ private fun Macs() {
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
+internal fun Card(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
 )
 
 @Composable
-private fun Title(text: String) =
+internal fun Title(text: String) =
     Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
 
 @Composable
-private fun Note(text: String, center: Boolean = false) = Text(
+internal fun Note(text: String, center: Boolean = false) = Text(
     text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
     textAlign = if (center) TextAlign.Center else TextAlign.Start, modifier = if (center) Modifier.fillMaxWidth() else Modifier,
 )
 
 @Composable
-private fun Primary(text: String, onClick: () -> Unit) = Button(
+internal fun Primary(text: String, onClick: () -> Unit) = Button(
     onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(44.dp),
     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
 ) { Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
 
 /** Text buttons with the same 12 dp corners as the filled ones, not Material's pill. */
 @Composable
-private fun TextButton(
+internal fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.TextButton(

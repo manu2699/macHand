@@ -116,7 +116,8 @@ class ServerService : Service() {
             kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
             val ops = app.machand.server.FileOps(roots, trash, scan)
-            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
+            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub)
+            NotificationHub.start(this)
             s.start()
             server = s
             ServerState.disconnectAll = { s.disconnectAll() }

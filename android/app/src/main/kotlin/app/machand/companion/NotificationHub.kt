@@ -1,0 +1,392 @@
+package app.machand.companion
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.database.ContentObserver
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationManagerCompat
+import app.andmac.proto.Event
+import app.andmac.proto.ItemResult
+import app.andmac.proto.NotificationAccess
+import app.andmac.proto.NotificationActionKind
+import app.andmac.proto.NotificationActionRequest
+import app.andmac.proto.NotificationApp
+import app.andmac.proto.NotificationAppList
+import app.andmac.proto.NotificationPrefsRequest
+import app.andmac.proto.NotificationState
+import app.andmac.proto.PhoneNotification
+import app.machand.server.NotificationBridge
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The phone's side of the notifications mirror (006): what is worth sending, where it waits while no Mac is
+ * listening, and what the Mac may do with a notification. [PhoneNotificationListener] feeds it; the server reads it.
+ */
+object NotificationHub : NotificationBridge {
+    /** At most this many notifications wait for a Mac, and for this long. */
+    const val QUEUE_MAX = 50
+    const val QUEUE_MS = 10 * 60_000L
+
+    private const val PREFS = "notifications"
+    private const val ATTENTION_CHANNEL = "attention"
+    private const val ATTENTION_ID = 2
+
+    /** Never mirrored unless the owner turns them on: the system's own chatter. */
+    private val quietByDefault = setOf("android", "com.android.systemui")
+
+    private lateinit var app: Context
+    private var started = false
+    private val lock = Any()
+    private val subscribers = LinkedHashSet<(Event) -> Unit>()
+    private class Queued(val note: PhoneNotification, val atMs: Long)
+    private val queue = ArrayDeque<Queued>()
+    private val lastSent = HashMap<String, Int>()
+
+    @Volatile private var listener: NotificationListenerService? = null
+
+    private val _granted = MutableStateFlow(false)
+    /** Whether the owner has given this app Notification Access. */
+    val granted: StateFlow<Boolean> = _granted
+
+    private val _connected = MutableStateFlow(false)
+    /** Whether the system is delivering notifications to the listener right now. */
+    val listening: StateFlow<Boolean> = _connected
+
+    private val _macs = MutableStateFlow(0)
+    /** Macs with an event stream open. */
+    val macs: StateFlow<Int> = _macs
+
+    private val _sentMs = MutableStateFlow(0L)
+    /** When the last notification went to a Mac (0 = none yet). */
+    val lastSentMs: StateFlow<Long> = _sentMs
+
+    private val _queued = MutableStateFlow(0)
+    val queued: StateFlow<Int> = _queued
+
+    private val _enabled = MutableStateFlow(true)
+    val mirrorEnabled: StateFlow<Boolean> = _enabled
+
+    private val _rules = MutableStateFlow(Rules())
+    val rules: StateFlow<Rules> = _rules
+
+    data class Rules(val on: Set<String> = emptySet(), val off: Set<String> = emptySet())
+
+    private val prefs get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Idempotent: called by whoever comes first, the server or the listener. */
+    fun start(context: Context) = synchronized(lock) {
+        if (started) return
+        app = context.applicationContext
+        started = true
+        _enabled.value = prefs.getBoolean("mirror", true)
+        _rules.value = Rules(prefs.getStringSet("on", emptySet())!!.toSet(), prefs.getStringSet("off", emptySet())!!.toSet())
+        _granted.value = hasAccess()
+        app.contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor("enabled_notification_listeners"), false,
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = refreshAccess()
+            },
+        )
+        if (_granted.value) rebind()
+    }
+
+    fun hasAccess(): Boolean = NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
+
+    /** After a reinstall the system may leave the listener unbound until asked. */
+    fun rebind() {
+        runCatching {
+            NotificationListenerService.requestRebind(ComponentName(app, PhoneNotificationListener::class.java))
+        }
+    }
+
+    fun refreshAccess() {
+        val now = hasAccess()
+        val was = _granted.value
+        _granted.value = now
+        if (now == was) return
+        if (now) {
+            prefs.edit().putBoolean("everGranted", true).apply()
+            rebind()
+            cancelAttention()
+        } else {
+            _connected.value = false
+            if (prefs.getBoolean("everGranted", false)) postAttention()
+        }
+        broadcast(Event(notification_access = if (now) NotificationAccess.NOTIFICATION_ACCESS_GRANTED else NotificationAccess.NOTIFICATION_ACCESS_REVOKED))
+    }
+
+    fun connected(service: NotificationListenerService) {
+        listener = service
+        _connected.value = true
+        prefs.edit().putBoolean("everGranted", true).apply()
+        if (!_granted.value) refreshAccess()
+    }
+
+    fun disconnected() {
+        listener = null
+        _connected.value = false
+        refreshAccess()
+    }
+
+    // ---- what the listener sees ----
+
+    fun posted(sbn: StatusBarNotification, importance: Int) {
+        if (!_enabled.value) return
+        val note = describe(sbn, importance) ?: return
+        val digest = listOf(note.title, note.text, note.can_reply).hashCode()
+        synchronized(lock) {
+            if (lastSent[note.key] == digest) return    // an update that changes nothing we show
+            lastSent[note.key] = digest
+            if (lastSent.size > 500) lastSent.keys.drop(250).forEach { lastSent.remove(it) }
+        }
+        deliver(note)
+    }
+
+    fun removed(key: String) {
+        synchronized(lock) {
+            lastSent.remove(key)
+            if (subscribers.isEmpty()) {
+                queue.removeAll { it.note.key == key }
+                _queued.value = queue.size
+                return
+            }
+        }
+        broadcast(Event(notifications_removed = listOf(key)))
+    }
+
+    private fun deliver(note: PhoneNotification) {
+        val live = synchronized(lock) {
+            if (subscribers.isEmpty()) {
+                purge()
+                queue.removeAll { it.note.key == note.key }
+                queue.addLast(Queued(note, System.currentTimeMillis()))
+                while (queue.size > QUEUE_MAX) queue.removeFirst()
+                _queued.value = queue.size
+                false
+            } else true
+        }
+        if (live) {
+            _sentMs.value = System.currentTimeMillis()
+            broadcast(Event(notifications_posted = listOf(note)))
+        }
+    }
+
+    private fun purge() {
+        val cutoff = System.currentTimeMillis() - QUEUE_MS
+        queue.removeAll { it.atMs < cutoff }
+    }
+
+    private fun broadcast(event: Event) {
+        val targets = synchronized(lock) { subscribers.toList() }
+        targets.forEach { it(event) }
+    }
+
+    /** Whether it is worth the Mac's attention: skips ongoing, silent, grouped summaries and media controls. */
+    private fun describe(sbn: StatusBarNotification, importance: Int): PhoneNotification? {
+        val pkg = sbn.packageName
+        if (pkg == app.packageName || !allows(pkg)) return null
+        val n = sbn.notification
+        if (importance < NotificationManager.IMPORTANCE_DEFAULT) return null
+        val skipFlags = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY
+        if (n.flags and skipFlags != 0) return null
+        if (n.category in skipCategories) return null
+        val extras = n.extras
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString()
+        val text = bodyOf(extras)
+        if (title.isBlank() && text.isBlank()) return null
+        val reply = replyAction(n)
+        return PhoneNotification(
+            key = sbn.key, package_name = pkg, app_name = labelOf(pkg),
+            title = title.take(300), text = text.take(2000), posted_ms = sbn.postTime,
+            category = n.category.orEmpty(),
+            can_reply = reply != null, reply_label = reply?.title?.toString().orEmpty(),
+            can_open = n.contentIntent != null,
+            group_key = n.group.orEmpty(),
+        )
+    }
+
+    private val skipCategories = setOf(
+        Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE,
+        Notification.CATEGORY_SYSTEM, Notification.CATEGORY_STATUS, Notification.CATEGORY_NAVIGATION,
+    )
+
+    @Suppress("DEPRECATION")
+    private fun bodyOf(extras: Bundle): String {
+        // A conversation: the newest line, with who said it.
+        val lines = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val last = lines?.lastOrNull() as? Bundle
+        if (last != null) {
+            val said = last.getCharSequence("text")?.toString().orEmpty()
+            val who = (last.getCharSequence("sender") ?: (last.get("sender_person") as? android.app.Person)?.name)?.toString().orEmpty()
+            val group = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null
+            if (said.isNotBlank()) return if (group && who.isNotBlank()) "$who: $said" else said
+        }
+        return (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString()
+    }
+
+    private val labels = HashMap<String, String>()
+    private fun labelOf(pkg: String): String = labels.getOrPut(pkg) {
+        runCatching { app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    }
+
+    private fun replyAction(n: Notification): Notification.Action? =
+        n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
+
+    fun allows(pkg: String): Boolean {
+        val r = _rules.value
+        return pkg in r.on || (pkg !in r.off && pkg !in quietByDefault)
+    }
+
+    // ---- NotificationBridge ----
+
+    override fun subscribe(onEvent: (Event) -> Unit): AutoCloseable {
+        val first: Event
+        synchronized(lock) {
+            purge()
+            first = Event(
+                notifications_posted = queue.map { it.note.copy(replayed = true) },
+                notification_access = accessNow(),
+            )
+            queue.clear()
+            _queued.value = 0
+            subscribers += onEvent
+            _macs.value = subscribers.size
+        }
+        onEvent(first)
+        if (first.notifications_posted.isNotEmpty()) _sentMs.value = System.currentTimeMillis()
+        return AutoCloseable {
+            synchronized(lock) { subscribers -= onEvent; _macs.value = subscribers.size }
+        }
+    }
+
+    private fun accessNow() =
+        if (_granted.value) NotificationAccess.NOTIFICATION_ACCESS_GRANTED else NotificationAccess.NOTIFICATION_ACCESS_REVOKED
+
+    override fun state(): NotificationState {
+        val service = listener
+        val active = if (service == null || !_enabled.value) emptyList() else runCatching {
+            val ranking = service.currentRanking
+            val info = android.service.notification.NotificationListenerService.RankingMap::class.java
+            service.activeNotifications.orEmpty().mapNotNull { sbn ->
+                val r = NotificationListenerService.Ranking()
+                val importance = if (ranking.getRanking(sbn.key, r)) r.importance else NotificationManager.IMPORTANCE_DEFAULT
+                describe(sbn, importance)
+            }.sortedBy { it.posted_ms }
+        }.getOrDefault(emptyList())
+        return NotificationState(access = accessNow(), mirror_enabled = _enabled.value, active = active)
+    }
+
+    override fun act(request: NotificationActionRequest): List<ItemResult> {
+        val service = listener ?: return request.keys.map { ItemResult(id = it, error = "Notification Access is off on the phone") }
+        return request.keys.map { key ->
+            runCatching {
+                when (request.kind) {
+                    NotificationActionKind.NOTIFICATION_ACTION_DISMISS -> service.cancelNotification(key)
+                    NotificationActionKind.NOTIFICATION_ACTION_REPLY -> reply(service, key, request.text)
+                    NotificationActionKind.NOTIFICATION_ACTION_OPEN -> open(service, key)
+                }
+                ItemResult(id = key)
+            }.getOrElse { ItemResult(id = key, error = it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    private fun find(service: NotificationListenerService, key: String): StatusBarNotification =
+        service.getActiveNotifications(arrayOf(key)).firstOrNull() ?: error("That notification is gone from the phone")
+
+    private fun reply(service: NotificationListenerService, key: String, text: String) {
+        val action = replyAction(find(service, key).notification) ?: error("This notification can't be replied to")
+        val inputs = action.remoteInputs.filter { it.allowFreeFormInput }.toTypedArray()
+        val results = Bundle()
+        inputs.forEach { results.putCharSequence(it.resultKey, text) }
+        val fill = Intent()
+        RemoteInput.addResultsToIntent(inputs, fill, results)
+        RemoteInput.setResultsSource(fill, RemoteInput.SOURCE_FREE_FORM_INPUT)
+        action.actionIntent.send(app, 0, fill)
+    }
+
+    private fun open(service: NotificationListenerService, key: String) {
+        val intent = find(service, key).notification.contentIntent ?: error("This notification has nothing to open")
+        val options = android.app.ActivityOptions.makeBasic().apply {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            }
+        }
+        intent.send(app, 0, null, null, null, null, options.toBundle())
+    }
+
+    override fun apps(): NotificationAppList {
+        val pm = app.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val list = pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }.filter { it.first != app.packageName }
+            .sortedBy { it.second.lowercase() }
+            .map { (pkg, name) -> NotificationApp(package_name = pkg, name = name, enabled = allows(pkg)) }
+        return NotificationAppList(mirror_enabled = _enabled.value, apps = list)
+    }
+
+    override fun setPrefs(request: NotificationPrefsRequest): NotificationAppList {
+        if (request.set_mirror_enabled) setMirrorEnabled(request.mirror_enabled)
+        if (request.rules.isNotEmpty()) {
+            var r = _rules.value
+            for (rule in request.rules) {
+                r = if (rule.enabled) r.copy(on = r.on + rule.package_name, off = r.off - rule.package_name)
+                else r.copy(on = r.on - rule.package_name, off = r.off + rule.package_name)
+            }
+            _rules.value = r
+            prefs.edit().putStringSet("on", r.on).putStringSet("off", r.off).apply()
+        }
+        return apps()
+    }
+
+    fun setMirrorEnabled(on: Boolean) {
+        _enabled.value = on
+        prefs.edit().putBoolean("mirror", on).apply()
+    }
+
+    fun setRule(pkg: String, enabled: Boolean) {
+        setPrefs(NotificationPrefsRequest(rules = listOf(NotificationApp(package_name = pkg, enabled = enabled))))
+    }
+
+    // ---- the owner ----
+
+    override fun requestAccess() = postAttention()
+
+    fun accessSettingsIntent(): Intent =
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(app, PhoneNotificationListener::class.java).flattenToString())
+        } else Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+
+    /** A notification the owner can tap to land on the right system screen, which an app cannot open from the background. */
+    private fun postAttention() {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(ATTENTION_CHANNEL, "Needs attention", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            app, 0, accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        nm.notify(
+            ATTENTION_ID,
+            Notification.Builder(app, ATTENTION_CHANNEL)
+                .setContentTitle("Notification mirror stopped")
+                .setContentText("Notification Access is off. Tap to turn it on for macHand.")
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentIntent(open).setAutoCancel(true).build(),
+        )
+    }
+
+    private fun cancelAttention() {
+        app.getSystemService(NotificationManager::class.java).cancel(ATTENTION_ID)
+    }
+}
