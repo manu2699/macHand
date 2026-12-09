@@ -81,7 +81,9 @@ class TestNotifyReceiver : BroadcastReceiver() {
         val b = Notification.Builder(context, NotificationHub.TEST_CHANNEL).setSmallIcon(android.R.drawable.sym_action_call)
             .setCategory(Notification.CATEGORY_CALL).setOngoing(true)
         if (ringing) b.setFullScreenIntent(self("_FULL"), true)
-        if (callStyle && android.os.Build.VERSION.SDK_INT >= 31) {
+        // Android 14+ refuses a CallStyle notification that is neither a foreground service's nor has a fullScreenIntent, so
+        // the ongoing fake (no fullScreenIntent) uses the category form even when `style callstyle` was asked for.
+        if (callStyle && ringing && android.os.Build.VERSION.SDK_INT >= 31) {
             val person = android.app.Person.Builder().setName(caller).setImportant(true).build()
             b.setStyle(
                 if (ringing) Notification.CallStyle.forIncomingCall(person, self("_DECLINE"), self("_ANSWER"))
