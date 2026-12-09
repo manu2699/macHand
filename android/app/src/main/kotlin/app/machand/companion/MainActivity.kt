@@ -134,7 +134,7 @@ private fun Root(preview: String?) {
     var page by remember { mutableStateOf(Page.None) }
     var adding by remember { mutableStateOf(preview == "pair-dialog" || preview == "show-code") }
 
-    LaunchedEffect(Unit) { NotificationHub.start(ctx); NotificationHub.refreshAccess() }
+    LaunchedEffect(Unit) { NotificationHub.start(ctx); ClipboardHub.start(ctx); NotificationHub.refreshAccess() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasPlaces = allowed(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION)
         hasFiles = Environment.isExternalStorageManager()
@@ -192,8 +192,9 @@ private fun Root(preview: String?) {
                         page == Page.PairedMacs -> PairedMacsPage(peers, preview, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
                         page == Page.Background -> BackgroundPage { page = Page.None }
                         tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }) { filesSkipped = false; skipped = emptySet() }
+                        tab == Tab.Clipboard -> ClipboardTab(preview)
                         tab == Tab.Apps -> AppsTab { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }, { tab = Tab.Apps }) { a ->
+                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }, { tab = Tab.Apps }, { tab = Tab.Clipboard }) { a ->
                             when (a) {
                                 "files" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                                 "access" -> ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -210,6 +211,7 @@ private fun Root(preview: String?) {
     LaunchedEffect(preview) {
         when (preview) {
             "apps" -> tab = Tab.Apps
+            "clipboard" -> tab = Tab.Clipboard
             "settings" -> tab = Tab.Settings
             "paired-macs", "forget-dialog" -> page = Page.PairedMacs
             "background" -> page = Page.Background
@@ -622,7 +624,7 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
 @Composable
 private fun SettingsTab(
     hasFiles: Boolean, hasNotif: Boolean, hasPlaces: Boolean, access: Boolean, macs: Int,
-    open: (Page) -> Unit, openApps: () -> Unit, act: (String) -> Unit,
+    open: (Page) -> Unit, openApps: () -> Unit, openClipboard: () -> Unit, act: (String) -> Unit,
 ) {
     Text("Settings", Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp), style = Type.ScreenTitle, color = Design.t.text)
     SectionLabel("Mac and storage")
@@ -638,6 +640,8 @@ private fun SettingsTab(
         Column(Modifier.padding(horizontal = 12.dp)) {
             val rules by NotificationHub.rules.collectAsState()
             SettingsRow("Notifications", if (rules.off.isEmpty()) "Mirror apps to your Mac" else "${rules.off.size} apps off", onClick = openApps)
+            val apply by ClipboardHub.applyFromMac.collectAsState()
+            SettingsRow("Clipboard", "Mac to phone: ${if (apply) "auto" else "off"}", onClick = openClipboard)
         }
     }
     SectionLabel("Permissions")

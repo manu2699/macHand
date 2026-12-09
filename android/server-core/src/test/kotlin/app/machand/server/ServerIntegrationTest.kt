@@ -83,6 +83,15 @@ class ServerIntegrationTest {
         override fun requestAccess() {}
     }
     private val bridge = FakeBridge()
+    /** Stands in for the phone's clipboard (007). */
+    private class FakeClipboard : app.machand.server.ClipboardBridge {
+        val listeners = java.util.concurrent.CopyOnWriteArrayList<(Event) -> Unit>()
+        val received = java.util.concurrent.CopyOnWriteArrayList<app.andmac.proto.ClipItem>()
+        override fun subscribe(onEvent: (Event) -> Unit): AutoCloseable { listeners += onEvent; return AutoCloseable { listeners -= onEvent } }
+        override fun state() = app.andmac.proto.ClipboardState(apply_from_mac = true)
+        override fun receive(item: app.andmac.proto.ClipItem): app.andmac.proto.ClipResult { received += item; return app.andmac.proto.ClipResult(ok = true) }
+    }
+    private val clipboard = FakeClipboard()
     private val base get() = "https://localhost:${server.boundPort}"
 
     @BeforeTest
@@ -110,6 +119,7 @@ class ServerIntegrationTest {
             trash,
             details = JvmInfoProvider(),
             notifications = bridge,
+            clipboard = clipboard,
         )
         server.start()
         client = pinnedClient(identity.fingerprintHex)
@@ -926,6 +936,40 @@ class ServerIntegrationTest {
         assertEquals(200, r.statusCode())
         assertEquals("", ItemResults.ADAPTER.decode(r.body()).results.single().error)
         assertEquals("on my way", bridge.asked.single().text)
+    }
+
+    @Test
+    fun clipboardClipsComeOnTheEventStreamAndGoBackByPost() {
+        val hello = client.send(req("/hello").GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+        assertTrue("clipboard" in app.andmac.proto.HelloResponse.ADAPTER.decode(hello.body()).capabilities)
+        val clip = app.andmac.proto.ClipItem(id = "c1", text = "from the phone", source = "share")
+        val body = client.send(req("/events").GET().build(), HttpResponse.BodyHandlers.ofInputStream()).body()
+        body.use { stream ->
+            val input = DataInputStream(stream)
+            fun next(): Event {
+                val frame = ByteArray(input.readInt())
+                input.readFully(frame)
+                return Event.ADAPTER.decode(frame)
+            }
+            next()   // the state now
+            clipboard.listeners.forEach { it(Event(clipboard = listOf(clip))) }
+            var event = next()
+            while (event.clipboard.isEmpty()) event = next()
+            assertEquals("from the phone", event.clipboard.single().text)
+        }
+        fun set(item: app.andmac.proto.ClipItem) = app.andmac.proto.ClipResult.ADAPTER.decode(client.send(
+            req("/clipboard/set").POST(HttpRequest.BodyPublishers.ofByteArray(app.andmac.proto.ClipItem.ADAPTER.encode(item))).build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        ).body())
+        assertTrue(set(app.andmac.proto.ClipItem(id = "m1", text = "from the Mac", source = "mac")).ok)
+        assertEquals("from the Mac", clipboard.received.single().text)
+        // The server refuses what the policy refuses, before it reaches the phone's clipboard.
+        assertEquals("empty", set(app.andmac.proto.ClipItem(id = "m2")).error)
+        assertEquals(1, clipboard.received.size)
+        val state = app.andmac.proto.ClipboardState.ADAPTER.decode(client.send(
+            req("/clipboard/state").POST(HttpRequest.BodyPublishers.ofByteArray(ByteArray(0))).build(), HttpResponse.BodyHandlers.ofByteArray(),
+        ).body())
+        assertTrue(state.apply_from_mac)
     }
 
     @Test
