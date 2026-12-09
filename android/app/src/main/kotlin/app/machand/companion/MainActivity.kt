@@ -141,6 +141,7 @@ private fun Screen() {
 
             if (hasFiles && status.running && here.isNotEmpty()) {
                 ConnectedCard(here.first().name, here.size)
+                TransfersCard()
                 StorageCard()
                 Outlined("Disconnect", turnOff)
                 Macs()
@@ -223,6 +224,36 @@ private fun Waiting(name: String) = Column(
     Note("Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.", center = true)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Server running"); Chip("Paired: $name") }
 }
+
+@Composable
+private fun TransfersCard() {
+    val list by ServerState.transfers.collectAsState()
+    if (list.isEmpty()) return
+    val done = list.sumOf { it.done }
+    val total = list.sumOf { it.total }
+    val toPhone = list.all { it.toPhone }
+    val what = if (list.size == 1) "1 file" else "${list.size} files"
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFFFF9F0A)), contentAlignment = Alignment.Center) {
+                Text(if (toPhone) "↓" else "↑", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Title("Transfers")
+                Note("${if (toPhone) "Receiving $what from" else "Sending $what to"} your Mac · ${mb(done)} of ${mb(total)}")
+            }
+        }
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { if (total > 0) done.toFloat() / total else 0f },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.outlineVariant,
+            gapSize = 0.dp, drawStopIndicator = {},
+        )
+    }
+}
+
+private fun mb(bytes: Long) = if (bytes >= 1_000_000_000L) "%.1f GB".format(bytes / 1e9) else "%.0f MB".format(bytes / 1e6)
 
 private fun volumesOf(ctx: Context): List<Triple<String, Long, Long>> =
     ctx.getSystemService(android.os.storage.StorageManager::class.java).storageVolumes.mapNotNull { v ->

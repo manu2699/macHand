@@ -33,6 +33,9 @@ import app.andmac.proto.SortKey
 import app.andmac.proto.StatRequest
 import app.andmac.proto.ThumbBatchRequest
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.defaultForFile
+import io.ktor.http.toHttpDate
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -109,6 +112,9 @@ class AndMacServer(
     private val changes: ChangeSource = PollingChangeSource(),
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
+
+    /** Files being copied to or from a Mac right now. */
+    val activity = TransferActivity()
 
     private val listening = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>>(emptyMap())
 
@@ -373,8 +379,9 @@ class AndMacServer(
                     ?.groupValues?.get(1)?.toLong() ?: 0L
                 // All of it arrived last time but the answer did not: do not store it twice.
                 uploads.finished(upload)?.let { return@put call.respondBytes(UploadResult.ADAPTER.encode(it), PROTO) }
+                val tracked = activity.begin(name, toPhone = true, total = size, done = start)
                 try {
-                    val received = withContext(Dispatchers.IO) { uploads.append(dir, upload, start, size, call.receiveChannel()) }
+                    val received = withContext(Dispatchers.IO) { uploads.append(dir, upload, start, size, call.receiveChannel(), tracked::progress) }
                     if (received < size) {
                         call.response.header(UPLOAD_OFFSET, received.toString())
                         return@put call.respond(HttpStatusCode.Accepted)
@@ -388,6 +395,8 @@ class AndMacServer(
                     call.respond(HttpStatusCode.Conflict)
                 } catch (e: Uploads.Corrupt) {
                     call.respond(HttpStatusCode.UnprocessableEntity)
+                } finally {
+                    tracked.finish()
                 }
             }
             post("/list") {
@@ -433,7 +442,37 @@ class AndMacServer(
             get("/file") {
                 val id = call.request.queryParameters["id"] ?: return@get call.respond(HttpStatusCode.BadRequest)
                 val f: File = files.resolveFile(id) ?: return@get call.respond(HttpStatusCode.NotFound)
-                call.respondFile(f)
+                // A copy asks for the whole file, or the rest of it after a pause; previews ask for a piece.
+                val range = call.request.headers["Range"]
+                val from = if (range == null) 0L else Regex("^bytes=(\\d+)-$").find(range)?.groupValues?.get(1)?.toLongOrNull()
+                val total = f.length()
+                if (from == null || from >= total) return@get call.respondFile(f)
+                val tracked = activity.begin(f.name, toPhone = false, total = total, done = from)
+                try {
+                    call.response.header(HttpHeaders.AcceptRanges, "bytes")
+                    call.response.header(HttpHeaders.LastModified, io.ktor.util.date.GMTDate(f.lastModified()).toHttpDate())
+                    if (range != null) call.response.header(HttpHeaders.ContentRange, "bytes $from-${total - 1}/$total")
+                    call.respondBytesWriter(
+                        ContentType.defaultForFile(f), if (range != null) HttpStatusCode.PartialContent else HttpStatusCode.OK, total - from,
+                    ) {
+                        withContext(Dispatchers.IO) {
+                            java.io.RandomAccessFile(f, "r").use { raf ->
+                                raf.seek(from)
+                                val buffer = ByteArray(1 shl 18)
+                                var at = from
+                                while (true) {
+                                    val n = raf.read(buffer)
+                                    if (n < 0) break
+                                    writeFully(buffer, 0, n)
+                                    at += n
+                                    tracked.progress(at)
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    tracked.finish()
+                }
             }
             get("/debug/protocol") {
                 call.respondBytes(call.request.httpVersion.toByteArray(), ContentType.Text.Plain)

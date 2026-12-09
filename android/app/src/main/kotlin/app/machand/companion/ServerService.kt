@@ -39,6 +39,11 @@ object ServerState {
     /** Fingerprints of the Macs connected right now. */
     val connected: StateFlow<Set<String>> = _connected
     internal fun setConnected(fps: Set<String>) { _connected.value = fps }
+
+    private val _transfers = MutableStateFlow<List<app.machand.server.ActiveTransfer>>(emptyList())
+    /** Files being copied to or from a Mac right now. */
+    val transfers: StateFlow<List<app.machand.server.ActiveTransfer>> = _transfers
+    internal fun setTransfers(l: List<app.machand.server.ActiveTransfer>) { _transfers.value = l }
 }
 
 /** Foreground service (type connectedDevice, 001) hosting the HTTPS/HTTP2 server. */
@@ -96,9 +101,9 @@ class ServerService : Service() {
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this))
             s.start()
             server = s
-            watcher = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-                s.connectedMacs.collect { ServerState.setConnected(it.keys) }
-            }
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+            scope.launch { s.activity.active.collect { ServerState.setTransfers(it) } }
+            watcher = scope.launch { s.connectedMacs.collect { ServerState.setConnected(it.keys) } }
             advertiser = Advertiser(this).also { it.start(ids.deviceId, s.boundPort) }
             ServerState.set(
                 ServerStatus(
@@ -132,6 +137,7 @@ class ServerService : Service() {
 
     override fun onDestroy() {
         watcher?.cancel(); watcher = null
+        ServerState.setTransfers(emptyList())
         ServerState.setConnected(emptySet())
         advertiser?.stop(); advertiser = null
         server?.stop(); server = null

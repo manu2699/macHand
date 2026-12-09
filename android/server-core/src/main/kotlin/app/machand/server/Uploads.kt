@@ -36,7 +36,7 @@ class Uploads(private val trash: Trash, private val scan: (File) -> Unit = {}) {
     }
 
     /** Appends [body] at [start]. Returns the length now on disk (kept if the connection drops). */
-    suspend fun append(dir: File, uploadId: String, start: Long, size: Long, body: ByteReadChannel): Long {
+    suspend fun append(dir: File, uploadId: String, start: Long, size: Long, body: ByteReadChannel, progress: (Long) -> Unit = {}): Long {
         val part = part(dir, uploadId)
         // A dropped request may still be draining when the sender is back.
         if (!busy.add(part.path)) throw Conflict(part.length())
@@ -52,6 +52,7 @@ class Uploads(private val trash: Trash, private val scan: (File) -> Unit = {}) {
                     require(at + n <= size) { "more bytes than announced" }
                     out.write(buffer, 0, n)
                     at += n
+                    progress(at)
                 }
                 return at
             }
