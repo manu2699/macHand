@@ -146,6 +146,10 @@ kbd { display: inline-block; font: 600 13px/1 -apple-system, BlinkMacSystemFont,
 .phones { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 28px; align-items: start; }
 .phone { border-radius: 26px; overflow: hidden; box-shadow: 0 0 0 1px var(--glass-edge), var(--glass-shadow); background: var(--glass); }
 .phone img { aspect-ratio: 540 / 1114; object-fit: cover; object-position: top; }
+.clip { display: grid; grid-template-columns: 4fr 7fr; gap: 48px; align-items: start; }
+.clip > figure { max-width: 320px; }
+.clip .strip { margin-bottom: 0; }
+.clip dl { margin-top: 32px; }
 .strip { border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
 .phones .info { align-self: center; }
 .phones .info > * + * { margin-top: 28px; }
@@ -183,6 +187,7 @@ footer { margin-top: 128px; border-top: 1px solid var(--line); background: var(-
 @media (max-width: 900px) {
   .notes { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .cols { grid-template-columns: minmax(0, 1fr); }
+  .clip { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .cols > div:nth-child(2) { padding-top: 14px; border-top: 1px solid var(--line); }
   .phones { grid-template-columns: 1fr 1fr; }
   .phones .info { grid-column: 1 / -1; }

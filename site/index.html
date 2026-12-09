@@ -16,6 +16,7 @@
     <a class="brand" href="./"><img src="img/icon.png" alt="" width="28" height="28">macHand</a>
     <nav aria-label="Main">
       <a class="hide-narrow" href="#notifications">Notifications</a>
+      <a class="hide-narrow" href="#clipboard">Clipboard</a>
       <a class="hide-narrow" href="#phone">Phone app</a>
       <a href="#setup">Setup</a>
       <a href="#faq">Questions</a>
@@ -29,7 +30,7 @@
   <div class="intro">
     <h1>Your Android, on your Mac</h1>
     <div>
-      <p class="lead">Files, previews and notifications from your phone, over your own Wi‑Fi or a USB cable.</p>
+      <p class="lead">Files, previews, notifications and clipboard from your phone, over your own Wi‑Fi or a USB cable.</p>
       <div class="buttons">
         <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
         <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
@@ -74,6 +75,34 @@
       <div><dt>Keep it private</dt><dd>Hide message text in banners, so they say only who it is from.</dd></div>
     </dl>
   </figure>
+</section>
+
+<section id="clipboard" class="wrap">
+  <div class="head">
+    <h2>Copy on one, paste on the other</h2>
+    <p>Anything you copy on the Mac is on the phone’s clipboard too. Going the other way takes one tap.</p>
+  </div>
+  <div class="clip">
+    <figure>
+      <div class="phone"><img src="img/android-clipboard-dark.webp" width="540" height="1114" loading="lazy" alt="The phone’s Clipboard tab: a Mac to phone switch, three ways to send to the Mac, and recent items"></div>
+    </figure>
+    <div>
+      <figure>
+        <div class="strip"><picture>
+          <source srcset="img/mac-clipboard-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/mac-clipboard-light.webp" width="1758" height="525" loading="lazy" alt="The Mac’s clipboard history, with Send again and Copy again beside each item">
+        </picture></div>
+        <figcaption>History on the Mac, with Send again and Copy again.</figcaption>
+      </figure>
+      <dl>
+        <div><dt>Mac to phone</dt><dd>Automatic. Copy on the Mac and the phone’s clipboard updates.</dd></div>
+        <div><dt>Phone to Mac</dt><dd>Share, then Send to Mac. Or the Quick Settings tile, or the button in the phone app.</dd></div>
+        <div><dt>Arrives with Copy</dt><dd>A clip from the phone waits for you to press Copy. Auto-apply is optional.</dd></div>
+        <div><dt>Never passwords</dt><dd>Passwords and other sensitive items are not sent, in either direction.</dd></div>
+        <div><dt>No history unless you ask</dt><dd>The list is forgotten when macHand quits, unless you turn history on.</dd></div>
+      </dl>
+    </div>
+  </div>
 </section>
 
 <section class="wrap">
@@ -174,8 +203,7 @@
   <div class="split">
     <h2>Next</h2>
     <dl class="next">
-      <div><dt>Clipboard</dt><dd>Copy on one, paste on the other.</dd><span class="chip">Coming soon</span></div>
-      <div><dt>Messages</dt><dd>Read and reply to texts from the Mac.</dd><span class="chip">Coming soon</span></div>
+      <div><dt>Messages</dt><dd>Read and reply to SMS texts from the Mac.</dd><span class="chip">Coming soon</span></div>
       <div><dt>Finder</dt><dd>The phone as a drive in Finder’s sidebar. Not built yet.</dd><span class="chip later">Later</span></div>
     </dl>
   </div>
@@ -214,6 +242,12 @@
     </details>
     <details><summary>Which notifications show up?</summary>
       <p>The ones that make a sound or alert. Silent, ongoing, media and progress notifications, and macHand’s own, are left out. Dismissing on the Mac also dismisses on the phone unless you turn that off.</p>
+    </details>
+    <details><summary>How do I send my phone’s clipboard to the Mac?</summary>
+      <p>Android doesn’t let apps read the clipboard in the background, so it takes one action: Share and choose <strong>Send to Mac</strong>, tap the <strong>Send clipboard</strong> tile in Quick Settings (add it from the tile editor), or use the button on the Clipboard tab. On the Mac the clip waits with a <strong>Copy</strong> button.</p>
+    </details>
+    <details><summary>Is my clipboard safe?</summary>
+      <p>Passwords and items marked sensitive, such as those from password managers, are never sent, in either direction. A clip is never held for a Mac that is away. History stays in memory unless you turn it on in Settings.</p>
     </details>
     <details><summary>Why All files access?</summary>
       <p>To show and manage every folder, not only photos.</p>
