@@ -431,11 +431,14 @@ object NotificationHub : NotificationBridge {
             if (before == event) return
             tracked[sbn.key] = Tracked(event, answer, decline, hangUp)
         }
+        // The state and the app, never the caller: logs stay free of who rings.
+        android.util.Log.i("andmac", "call ${event.state} from ${event.package_name} answer=${event.can_answer} decline=${event.can_decline}")
         broadcast(Event(calls = listOf(event)))
     }
 
     private fun callRemoved(key: String) {
         val gone = synchronized(lock) { tracked.remove(key) } ?: return
+        android.util.Log.i("andmac", "call ENDED from ${gone.call.package_name}")
         broadcast(Event(calls = listOf(gone.call.copy(state = CallState.CALL_STATE_ENDED, can_answer = false, can_decline = false))))
     }
 

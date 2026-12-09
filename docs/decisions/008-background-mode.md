@@ -131,6 +131,32 @@
 | Mac, Idle, network | only heartbeats and real events | the phone's server log of requests |
 | Phone, Idle, screen off, 1 h | no wake lock and no Wi-Fi lock held by the app; app CPU < 5 s/h; ≤ 40 heartbeats/h | `adb shell dumpsys power`, `dumpsys wifi`, `dumpsys batterystats app.machand.companion` |
 
+## Android implementation notes
+
+Where reality (or testing) made the Android side differ from, or add to, the text above.
+
+- **Suggested apps are a default, not a stored rule.** An app is mirrored if it is on, or on the suggested list and
+  not explicitly off, or (with `new_apps_on`) any app but `android` / `systemui`. So a suggested app installed later
+  is on without another migration. The migration (`NotificationRules.migrate`, `rulesVersion` = 1) still writes the
+  suggested installed apps into `on`, as above.
+- **Idle stream first frame** carries `battery_percent` and the queued notifications / access state, but no `volumes`
+  or `trash`: an idle Mac does not show them.
+- **Calls skip the event debounce** (200 ms) that batches notification bursts.
+- **A disconnect** (`AndMacServer.disconnect`) wakes idle streams at once instead of at their next heartbeat.
+- **Power** is recomputed when a stream opens or closes and when a transfer starts or ends. A stream that the Mac
+  dropped without a clean close is only noticed at its next write, so the phone can stay ACTIVE for up to one
+  heartbeat (10 s active, 90 s idle) after a Mac vanishes; the locks go 15 s after that.
+- **Lazy parts:** `ThumbService` and the MediaStore enricher are built on first use; the trash purge thread starts the
+  first time the phone goes ACTIVE (`PurgeWorker` still runs on its own schedule).
+- **Testing aids (debug build / dev server):**
+  - Fake calls on the phone, no real call: `adb shell am broadcast -n app.machand.companion/.TestNotifyReceiver -a app.machand.companion.TEST_CALL --es caller "Ann Lee" --es state ringing --es style category`
+    (`--es style callstyle` for a real `Notification.CallStyle`, `--es state ongoing` for an ongoing call);
+    `-a app.machand.companion.TEST_CALL_END` ends it. Answer / Decline / Hang up from the Mac (or the notification) are
+    logged under tag `andmac-test`.
+  - JVM dev server (`./gradlew :server-core:runDevServer`): type commands on its stdin, or append lines to
+    `$TMPDIR/andmac-dev-commands`: `call ring [name]`, `call ongoing`, `call end`, `battery N`, `notify title | text`,
+    `power`. Answer / Decline / Hang up requests change the fake call and are printed (`CALL ACTION ...`).
+
 ## Known limits
 
 - Phone → Mac clipboard still needs a tap or a share (007).
@@ -139,3 +165,7 @@
 - OEM battery managers (Samsung) can still stop the service if the owner does not lift battery optimization.
 - The login item needs the bundled app (`mac/build-app.sh`); a bare `swift run` does not register.
 - On a ringing call, Wi-Fi power save on the phone can delay the Mac's panel by a few hundred milliseconds.
+- The S23 (One UI) lists the `background` channel at importance LOW (2) although MIN was requested, so the idle
+  notification may still show a small status-bar icon; the owner can lower it in the app's notification settings.
+- Samsung's in-call UI (`com.samsung.android.incallui`) posts its ongoing-call notification as `category=call` with one
+  action and no CallStyle extras; it is read through the category and action-title fallbacks.
