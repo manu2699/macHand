@@ -56,7 +56,7 @@ internal fun ClipboardTab() {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var live by remember { mutableStateOf<ClipboardReader.Read?>(null) }
     var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     // The window needs focus before Android answers; give it a moment after the tab or the app comes up.
     LaunchedEffect(tick) { delay(400); live = ClipboardReader.current(ctx, "tab") }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }

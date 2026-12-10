@@ -205,10 +205,14 @@ class AndroidDeviceProvider(private val context: Context, private val deviceId: 
         battery_percent = batteryPercent(),
     )
 
-    /** 1-100, or 0 when the phone will not say. */
-    private fun batteryPercent(): Int =
-        context.getSystemService(android.os.BatteryManager::class.java)
-            ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 1..100 } ?: 0
+
+    /** 1-100, or 0 when the phone will not say. The sticky broadcast: nothing is registered, nothing wakes us (008). */
+    override fun batteryPercent(): Int {
+        val sticky = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val level = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        return if (level >= 0 && scale > 0) (level * 100 / scale).takeIf { it in 1..100 } ?: 0 else 0
+    }
 
     override fun volumes(): List<Volume> {
         val sm = context.getSystemService(StorageManager::class.java)
@@ -228,3 +232,11 @@ class AndroidDeviceProvider(private val context: Context, private val deviceId: 
 }
 
 object BuildConfigCompat { const val VERSION = "0.0.1-p0" }
+
+/** Built when first asked: an idle phone never lists a folder (008). */
+class LazyEnricher(factory: () -> MetaEnricher) : MetaEnricher {
+    private val inner by lazy(factory)
+    override fun enrich(dir: File) = inner.enrich(dir)
+    override fun pathOf(stableId: String) = inner.pathOf(stableId)
+    override fun search(query: String, under: File, kinds: Set<FileKind>, filter: SearchFilter) = inner.search(query, under, kinds, filter)
+}

@@ -16,7 +16,11 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import app.andmac.proto.CallAction
+import app.andmac.proto.CallActionRequest
+import app.andmac.proto.CallState
 import app.andmac.proto.Event
+import app.andmac.proto.PhoneCall
 import app.andmac.proto.ItemResult
 import app.andmac.proto.NotificationAccess
 import app.andmac.proto.NotificationActionKind
@@ -26,7 +30,9 @@ import app.andmac.proto.NotificationAppList
 import app.andmac.proto.NotificationPrefsRequest
 import app.andmac.proto.NotificationState
 import app.andmac.proto.PhoneNotification
+import app.machand.server.CallLogic
 import app.machand.server.NotificationBridge
+import app.machand.server.NotificationRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -45,9 +51,6 @@ object NotificationHub : NotificationBridge {
     private const val PREFS = "notifications"
     private const val ATTENTION_CHANNEL = "attention"
     private const val ATTENTION_ID = 2
-
-    /** Never mirrored unless the owner turns them on: the system's own chatter. */
-    private val quietByDefault = setOf("android", "com.android.systemui")
 
     private lateinit var app: Context
     private var started = false
@@ -81,10 +84,17 @@ object NotificationHub : NotificationBridge {
     private val _enabled = MutableStateFlow(true)
     val mirrorEnabled: StateFlow<Boolean> = _enabled
 
-    private val _rules = MutableStateFlow(Rules())
-    val rules: StateFlow<Rules> = _rules
+    private val _rules = MutableStateFlow(NotificationRules())
+    val rules: StateFlow<NotificationRules> = _rules
 
-    data class Rules(val on: Set<String> = emptySet(), val off: Set<String> = emptySet())
+    /** Every app the owner could choose: those with a launcher icon, apart from this one. */
+    private fun installedApps(): List<Pair<String, String>> {
+        val pm = app.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }.filter { it.first != app.packageName }
+            .sortedBy { it.second.lowercase() }
+    }
 
     private val prefs get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -94,7 +104,7 @@ object NotificationHub : NotificationBridge {
         app = context.applicationContext
         started = true
         _enabled.value = prefs.getBoolean("mirror", true)
-        _rules.value = Rules(prefs.getStringSet("on", emptySet())!!.toSet(), prefs.getStringSet("off", emptySet())!!.toSet())
+        loadRules()
         _granted.value = hasAccess()
         app.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor("enabled_notification_listeners"), false,
@@ -103,6 +113,25 @@ object NotificationHub : NotificationBridge {
             },
         )
         if (_granted.value) rebind()
+    }
+
+    /** 006 mirrored everything unless switched off; the first start of 008 moves what the owner chose to "only chosen apps". */
+    private fun loadRules() {
+        val on = prefs.getStringSet("on", emptySet())!!.toSet()
+        val off = prefs.getStringSet("off", emptySet())!!.toSet()
+        val calls = prefs.getBoolean("calls", true)
+        if (prefs.getInt("rulesVersion", 0) < NotificationRules.VERSION) {
+            val migrated = NotificationRules.migrate(on, off, installedApps().mapTo(HashSet()) { it.first }, calls)
+            _rules.value = migrated
+            saveRules(migrated)
+        } else {
+            _rules.value = NotificationRules(on, off, prefs.getBoolean("newAppsOn", false), calls)
+        }
+    }
+
+    private fun saveRules(r: NotificationRules) {
+        prefs.edit().putStringSet("on", r.on).putStringSet("off", r.off).putBoolean("newAppsOn", r.newAppsOn)
+            .putBoolean("calls", r.callsEnabled).putInt("rulesVersion", NotificationRules.VERSION).apply()
     }
 
     fun hasAccess(): Boolean = NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
@@ -135,6 +164,8 @@ object NotificationHub : NotificationBridge {
         _connected.value = true
         prefs.edit().putBoolean("everGranted", true).apply()
         if (!_granted.value) refreshAccess()
+        // A call already on screen when the listener (re)connects.
+        runCatching { service.activeNotifications.orEmpty().filter(::isCall).forEach(::callPosted) }
     }
 
     fun disconnected() {
@@ -146,6 +177,8 @@ object NotificationHub : NotificationBridge {
     // ---- what the listener sees ----
 
     fun posted(sbn: StatusBarNotification, importance: Int) {
+        // A call is not an ordinary notification: it skips the exclusions, the per-app rules and the queue (008).
+        if (isCall(sbn)) return callPosted(sbn)
         if (!_enabled.value) return
         val note = describe(sbn, importance) ?: return
         val digest = listOf(note.title, note.text, note.can_reply).hashCode()
@@ -158,6 +191,7 @@ object NotificationHub : NotificationBridge {
     }
 
     fun removed(key: String) {
+        callRemoved(key)
         synchronized(lock) {
             lastSent.remove(key)
             if (subscribers.isEmpty()) {
@@ -247,10 +281,7 @@ object NotificationHub : NotificationBridge {
     private fun replyAction(n: Notification): Notification.Action? =
         n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
 
-    fun allows(pkg: String): Boolean {
-        val r = _rules.value
-        return pkg in r.on || (pkg !in r.off && pkg !in quietByDefault)
-    }
+    fun allows(pkg: String): Boolean = _rules.value.allows(pkg)
 
     // ---- NotificationBridge ----
 
@@ -287,7 +318,7 @@ object NotificationHub : NotificationBridge {
                 describe(sbn, importance)
             }.sortedBy { it.posted_ms }
         }.getOrDefault(emptyList())
-        return NotificationState(access = accessNow(), mirror_enabled = _enabled.value, active = active)
+        return NotificationState(access = accessNow(), mirror_enabled = _enabled.value, active = active, calls = currentCalls())
     }
 
     override fun act(request: NotificationActionRequest): List<ItemResult> {
@@ -328,26 +359,14 @@ object NotificationHub : NotificationBridge {
         intent.send(app, 0, null, null, null, null, options.toBundle())
     }
 
-    override fun apps(): NotificationAppList {
-        val pm = app.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val list = pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }.filter { it.first != app.packageName }
-            .sortedBy { it.second.lowercase() }
-            .map { (pkg, name) -> NotificationApp(package_name = pkg, name = name, enabled = allows(pkg)) }
-        return NotificationAppList(mirror_enabled = _enabled.value, apps = list)
-    }
+    override fun apps(): NotificationAppList = _rules.value.list(installedApps(), _enabled.value)
 
     override fun setPrefs(request: NotificationPrefsRequest): NotificationAppList {
         if (request.set_mirror_enabled) setMirrorEnabled(request.mirror_enabled)
-        if (request.rules.isNotEmpty()) {
-            var r = _rules.value
-            for (rule in request.rules) {
-                r = if (rule.enabled) r.copy(on = r.on + rule.package_name, off = r.off - rule.package_name)
-                else r.copy(on = r.on - rule.package_name, off = r.off + rule.package_name)
-            }
+        val r = _rules.value.apply(request)
+        if (r != _rules.value) {
             _rules.value = r
-            prefs.edit().putStringSet("on", r.on).putStringSet("off", r.off).apply()
+            saveRules(r)
         }
         return apps()
     }
@@ -357,8 +376,101 @@ object NotificationHub : NotificationBridge {
         prefs.edit().putBoolean("mirror", on).apply()
     }
 
+    fun setCallsEnabled(on: Boolean) {
+        setPrefs(NotificationPrefsRequest(set_calls_enabled = true, calls_enabled = on))
+    }
+
     fun setRule(pkg: String, enabled: Boolean) {
         setPrefs(NotificationPrefsRequest(rules = listOf(NotificationApp(package_name = pkg, enabled = enabled))))
+    }
+
+
+    // ---- calls (008) ----
+
+    private class Tracked(
+        val call: PhoneCall, val answer: PendingIntent?, val decline: PendingIntent?, val hangUp: PendingIntent?,
+    )
+    private val tracked = LinkedHashMap<String, Tracked>()
+
+    private fun isCall(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        if (sbn.packageName == app.packageName && n.channelId != TEST_CHANNEL) return false
+        return n.category == Notification.CATEGORY_CALL ||
+            n.extras.getString(Notification.EXTRA_TEMPLATE) == "android.app.Notification\$CallStyle"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun callPosted(sbn: StatusBarNotification) {
+        if (!_rules.value.callsEnabled) return
+        val n = sbn.notification
+        val extras = n.extras
+        val sdk31 = android.os.Build.VERSION.SDK_INT >= 31
+        val type = if (sdk31) extras.getInt(Notification.EXTRA_CALL_TYPE, 0) else 0
+        val person = if (sdk31) extras.getParcelable<android.app.Person>(Notification.EXTRA_CALL_PERSON) else null
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString()
+        val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString()
+        val caller = CallLogic.callerOf(person?.name?.toString(), title)
+        val state = CallLogic.stateOf(type, n.fullScreenIntent != null)
+        val answer = (if (sdk31) extras.getParcelable<PendingIntent>(Notification.EXTRA_ANSWER_INTENT) else null)
+            ?: actionIntent(n, CallAction.CALL_ACTION_ANSWER)
+        val decline = (if (sdk31) extras.getParcelable<PendingIntent>(Notification.EXTRA_DECLINE_INTENT) else null)
+            ?: actionIntent(n, CallAction.CALL_ACTION_DECLINE)
+        val hangUp = (if (sdk31) extras.getParcelable<PendingIntent>(Notification.EXTRA_HANG_UP_INTENT) else null)
+            ?: actionIntent(n, CallAction.CALL_ACTION_HANG_UP)
+        val event: PhoneCall
+        synchronized(lock) {
+            val before = tracked[sbn.key]?.call
+            val ringing = state == CallState.CALL_STATE_RINGING
+            event = PhoneCall(
+                key = sbn.key, state = state, caller = caller, number = CallLogic.numberIn(caller, text, title),
+                package_name = sbn.packageName, app_name = labelOf(sbn.packageName),
+                since_ms = if (before != null && before.state == state) before.since_ms else System.currentTimeMillis(),
+                can_answer = ringing && answer != null,
+                can_decline = (if (ringing) decline else hangUp ?: decline) != null,
+            )
+            if (before == event) return
+            tracked[sbn.key] = Tracked(event, answer, decline, hangUp)
+        }
+        // The state and the app, never the caller: logs stay free of who rings.
+        android.util.Log.i("andmac", "call ${event.state} from ${event.package_name} answer=${event.can_answer} decline=${event.can_decline}")
+        broadcast(Event(calls = listOf(event)))
+    }
+
+    private fun callRemoved(key: String) {
+        val gone = synchronized(lock) { tracked.remove(key) } ?: return
+        android.util.Log.i("andmac", "call ENDED from ${gone.call.package_name}")
+        broadcast(Event(calls = listOf(gone.call.copy(state = CallState.CALL_STATE_ENDED, can_answer = false, can_decline = false))))
+    }
+
+    private fun currentCalls(): List<PhoneCall> =
+        if (!_rules.value.callsEnabled) emptyList() else synchronized(lock) { tracked.values.map { it.call } }
+
+    /** The notification's own action for [what]: by semantic action first, then by its title. */
+    private fun actionIntent(n: Notification, what: CallAction): PendingIntent? {
+        val actions = n.actions.orEmpty()
+        if (what == CallAction.CALL_ACTION_ANSWER) {
+            actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_CALL }?.let { return it.actionIntent }
+        }
+        return actions.firstOrNull { CallLogic.matchesTitle(what, it.title?.toString().orEmpty()) }?.actionIntent
+    }
+
+    override fun callAction(request: CallActionRequest): ItemResult {
+        val t = synchronized(lock) { tracked[request.key] } ?: return ItemResult(id = request.key, error = "That call is over")
+        val intent = when (request.action) {
+            CallAction.CALL_ACTION_ANSWER -> t.answer
+            CallAction.CALL_ACTION_DECLINE -> t.decline
+            CallAction.CALL_ACTION_HANG_UP -> t.hangUp ?: t.decline
+            else -> null
+        } ?: return ItemResult(id = request.key, error = "This call cannot be ${if (request.action == CallAction.CALL_ACTION_ANSWER) "answered" else "ended"} from the Mac")
+        return runCatching {
+            val options = android.app.ActivityOptions.makeBasic().apply {
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                }
+            }
+            intent.send(app, 0, null, null, null, null, options.toBundle())
+            ItemResult(id = request.key)
+        }.getOrElse { ItemResult(id = request.key, error = it.message ?: it.javaClass.simpleName) }
     }
 
     // ---- the owner ----

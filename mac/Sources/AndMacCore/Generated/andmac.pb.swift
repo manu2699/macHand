@@ -51,6 +51,10 @@
 ///   POST /clipboard/set          ClipItem -> ClipResult      (Mac -> phone: put this on the phone's clipboard)
 ///   POST /clipboard/state        (empty)  -> ClipboardState  (the phone's switches and its recent items, no content)
 ///   Phone -> Mac clips travel on /events as Event.clipboard.
+///   Background mode (008):
+///   GET  /events?watch=<folder id>&mode=idle|active   (mode missing = active, as older Macs ask)
+///   POST /calls/action           CallActionRequest -> ItemResult  (answer / decline / hang up, on the phone)
+///   Calls travel on /events as Event.calls; the calls ringing now are in NotificationState.calls.
 ///   macDrop (009, capability `macdrop`): phone -> Mac is an Event.drops_offered the Mac pulls with GET /file?id=<offer id>
 ///   (+ POST /hash); Mac -> phone files use /upload, then /drop/received.
 ///   POST /drop/ack        DropAck      -> 200  (Mac: an offer was received, failed or declined)
@@ -450,6 +454,104 @@ public nonisolated enum Andmac_V1_DropStatus: SwiftProtobuf.Enum, Swift.CaseIter
     .received,
     .failed,
     .declined,
+  ]
+
+}
+
+public nonisolated enum Andmac_V1_CallState: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+
+  /// incoming, not answered yet
+  case ringing // = 1
+
+  /// answered (or outgoing)
+  case ongoing // = 2
+
+  /// the call notification left the phone: hung up, declined or missed
+  case ended // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .ringing
+    case 2: self = .ongoing
+    case 3: self = .ended
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .ringing: return 1
+    case .ongoing: return 2
+    case .ended: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Andmac_V1_CallState] = [
+    .unknown,
+    .ringing,
+    .ongoing,
+    .ended,
+  ]
+
+}
+
+public nonisolated enum Andmac_V1_CallAction: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// refused: a request that names no action does nothing
+  case unknown // = 0
+
+  /// answers on the phone (audio stays on the phone)
+  case answer // = 1
+
+  /// ringing: decline
+  case decline // = 2
+
+  /// ongoing: end it
+  case hangUp // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .answer
+    case 2: self = .decline
+    case 3: self = .hangUp
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .answer: return 1
+    case .decline: return 2
+    case .hangUp: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Andmac_V1_CallAction] = [
+    .unknown,
+    .answer,
+    .decline,
+    .hangUp,
   ]
 
 }
@@ -1295,6 +1397,12 @@ public nonisolated struct Andmac_V1_Event: Sendable {
   /// phone -> Mac clips, sent by the owner on purpose (007); never queued
   public var clipboard: [Andmac_V1_ClipItem] = []
 
+  /// 1-100: in the first frame and when it changes (008); 0 = no news
+  public var batteryPercent: UInt32 = 0
+
+  /// a call started, changed state or ended (008); never queued
+  public var calls: [Andmac_V1_PhoneCall] = []
+
   /// macDrop (009): things the phone wants the Mac to take
   public var dropsOffered: [Andmac_V1_DropOffer] = []
 
@@ -1378,6 +1486,9 @@ public nonisolated struct Andmac_V1_NotificationState: Sendable {
   /// what would be mirrored if it arrived now, oldest first
   public var active: [Andmac_V1_PhoneNotification] = []
 
+  /// calls ringing or under way now (008), when calls are shown
+  public var calls: [Andmac_V1_PhoneCall] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1394,6 +1505,9 @@ public nonisolated struct Andmac_V1_NotificationApp: Sendable {
 
   public var enabled: Bool = false
 
+  /// on the phone's built-in list of apps that matter (messaging, mail, phone) (008)
+  public var suggested: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1407,6 +1521,12 @@ public nonisolated struct Andmac_V1_NotificationAppList: Sendable {
   public var mirrorEnabled: Bool = false
 
   public var apps: [Andmac_V1_NotificationApp] = []
+
+  /// an app with no rule of its own is mirrored (008: false, only chosen apps)
+  public var newAppsOn: Bool = false
+
+  /// calls are shown on the Mac (008); not subject to the per-app rules
+  public var callsEnabled: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1425,6 +1545,16 @@ public nonisolated struct Andmac_V1_NotificationPrefsRequest: Sendable {
 
   /// only the apps named here change
   public var rules: [Andmac_V1_NotificationApp] = []
+
+  /// false: leave new_apps_on as it is
+  public var setNewAppsOn: Bool = false
+
+  public var newAppsOn: Bool = false
+
+  /// false: leave calls_enabled as it is
+  public var setCallsEnabled: Bool = false
+
+  public var callsEnabled: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1599,6 +1729,54 @@ public nonisolated struct Andmac_V1_DropReceived: Sendable {
   public init() {}
 }
 
+public nonisolated struct Andmac_V1_PhoneCall: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// StatusBarNotification.key of the call notification: identity of the call
+  public var key: String = String()
+
+  public var state: Andmac_V1_CallState = .unknown
+
+  /// what the phone shows: contact name, or the number
+  public var caller: String = String()
+
+  /// when the phone knows it separately from caller; may be empty
+  public var number: String = String()
+
+  /// the dialer, or a VoIP app (WhatsApp, Signal, ...)
+  public var packageName: String = String()
+
+  public var appName: String = String()
+
+  /// when it started ringing / was answered (phone clock)
+  public var sinceMs: Int64 = 0
+
+  public var canAnswer: Bool = false
+
+  /// ringing: decline; ongoing: hang up
+  public var canDecline: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_CallActionRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var key: String = String()
+
+  public var action: Andmac_V1_CallAction = .unknown
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "andmac.v1"
@@ -1637,6 +1815,14 @@ nonisolated extension Andmac_V1_DropKind: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Andmac_V1_DropStatus: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DROP_STATUS_RECEIVED\0\u{1}DROP_STATUS_FAILED\0\u{1}DROP_STATUS_DECLINED\0")
+}
+
+nonisolated extension Andmac_V1_CallState: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CALL_STATE_UNKNOWN\0\u{1}CALL_STATE_RINGING\0\u{1}CALL_STATE_ONGOING\0\u{1}CALL_STATE_ENDED\0")
+}
+
+nonisolated extension Andmac_V1_CallAction: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CALL_ACTION_UNKNOWN\0\u{1}CALL_ACTION_ANSWER\0\u{1}CALL_ACTION_DECLINE\0\u{1}CALL_ACTION_HANG_UP\0")
 }
 
 nonisolated extension Andmac_V1_PairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -3340,7 +3526,7 @@ nonisolated extension Andmac_V1_FileInfo: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0\u{1}clipboard\0\u{4}\u{3}drops_offered\0\u{3}drops_withdrawn\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0\u{1}clipboard\0\u{3}battery_percent\0\u{1}calls\0\u{3}drops_offered\0\u{3}drops_withdrawn\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3356,6 +3542,8 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.notificationsRemoved) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self.notificationAccess) }()
       case 8: try { try decoder.decodeRepeatedMessageField(value: &self.clipboard) }()
+      case 9: try { try decoder.decodeSingularUInt32Field(value: &self.batteryPercent) }()
+      case 10: try { try decoder.decodeRepeatedMessageField(value: &self.calls) }()
       case 11: try { try decoder.decodeRepeatedMessageField(value: &self.dropsOffered) }()
       case 12: try { try decoder.decodeRepeatedStringField(value: &self.dropsWithdrawn) }()
       default: break
@@ -3392,6 +3580,12 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if !self.clipboard.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.clipboard, fieldNumber: 8)
     }
+    if self.batteryPercent != 0 {
+      try visitor.visitSingularUInt32Field(value: self.batteryPercent, fieldNumber: 9)
+    }
+    if !self.calls.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.calls, fieldNumber: 10)
+    }
     if !self.dropsOffered.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.dropsOffered, fieldNumber: 11)
     }
@@ -3410,6 +3604,8 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.notificationsRemoved != rhs.notificationsRemoved {return false}
     if lhs.notificationAccess != rhs.notificationAccess {return false}
     if lhs.clipboard != rhs.clipboard {return false}
+    if lhs.batteryPercent != rhs.batteryPercent {return false}
+    if lhs.calls != rhs.calls {return false}
     if lhs.dropsOffered != rhs.dropsOffered {return false}
     if lhs.dropsWithdrawn != rhs.dropsWithdrawn {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -3544,7 +3740,7 @@ nonisolated extension Andmac_V1_NotificationActionRequest: SwiftProtobuf.Message
 
 nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NotificationState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}access\0\u{3}mirror_enabled\0\u{1}active\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}access\0\u{3}mirror_enabled\0\u{1}active\0\u{1}calls\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3555,6 +3751,7 @@ nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftP
       case 1: try { try decoder.decodeSingularEnumField(value: &self.access) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.mirrorEnabled) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.active) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.calls) }()
       default: break
       }
     }
@@ -3570,6 +3767,9 @@ nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftP
     if !self.active.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.active, fieldNumber: 3)
     }
+    if !self.calls.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.calls, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3577,6 +3777,7 @@ nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftP
     if lhs.access != rhs.access {return false}
     if lhs.mirrorEnabled != rhs.mirrorEnabled {return false}
     if lhs.active != rhs.active {return false}
+    if lhs.calls != rhs.calls {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3584,7 +3785,7 @@ nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NotificationApp"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}package_name\0\u{1}name\0\u{1}enabled\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}package_name\0\u{1}name\0\u{1}enabled\0\u{1}suggested\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3595,6 +3796,7 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
       case 1: try { try decoder.decodeSingularStringField(value: &self.packageName) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.suggested) }()
       default: break
       }
     }
@@ -3610,6 +3812,9 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
     if self.enabled != false {
       try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 3)
     }
+    if self.suggested != false {
+      try visitor.visitSingularBoolField(value: self.suggested, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3617,6 +3822,7 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
     if lhs.packageName != rhs.packageName {return false}
     if lhs.name != rhs.name {return false}
     if lhs.enabled != rhs.enabled {return false}
+    if lhs.suggested != rhs.suggested {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3624,7 +3830,7 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Andmac_V1_NotificationAppList: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NotificationAppList"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}mirror_enabled\0\u{1}apps\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}mirror_enabled\0\u{1}apps\0\u{3}new_apps_on\0\u{3}calls_enabled\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3634,6 +3840,8 @@ nonisolated extension Andmac_V1_NotificationAppList: SwiftProtobuf.Message, Swif
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self.mirrorEnabled) }()
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.apps) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.newAppsOn) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.callsEnabled) }()
       default: break
       }
     }
@@ -3646,12 +3854,20 @@ nonisolated extension Andmac_V1_NotificationAppList: SwiftProtobuf.Message, Swif
     if !self.apps.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.apps, fieldNumber: 2)
     }
+    if self.newAppsOn != false {
+      try visitor.visitSingularBoolField(value: self.newAppsOn, fieldNumber: 3)
+    }
+    if self.callsEnabled != false {
+      try visitor.visitSingularBoolField(value: self.callsEnabled, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Andmac_V1_NotificationAppList, rhs: Andmac_V1_NotificationAppList) -> Bool {
     if lhs.mirrorEnabled != rhs.mirrorEnabled {return false}
     if lhs.apps != rhs.apps {return false}
+    if lhs.newAppsOn != rhs.newAppsOn {return false}
+    if lhs.callsEnabled != rhs.callsEnabled {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3659,7 +3875,7 @@ nonisolated extension Andmac_V1_NotificationAppList: SwiftProtobuf.Message, Swif
 
 nonisolated extension Andmac_V1_NotificationPrefsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NotificationPrefsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_mirror_enabled\0\u{3}mirror_enabled\0\u{1}rules\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_mirror_enabled\0\u{3}mirror_enabled\0\u{1}rules\0\u{3}set_new_apps_on\0\u{3}new_apps_on\0\u{3}set_calls_enabled\0\u{3}calls_enabled\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3670,6 +3886,10 @@ nonisolated extension Andmac_V1_NotificationPrefsRequest: SwiftProtobuf.Message,
       case 1: try { try decoder.decodeSingularBoolField(value: &self.setMirrorEnabled) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.mirrorEnabled) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.rules) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.setNewAppsOn) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.newAppsOn) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.setCallsEnabled) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.callsEnabled) }()
       default: break
       }
     }
@@ -3685,6 +3905,18 @@ nonisolated extension Andmac_V1_NotificationPrefsRequest: SwiftProtobuf.Message,
     if !self.rules.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.rules, fieldNumber: 3)
     }
+    if self.setNewAppsOn != false {
+      try visitor.visitSingularBoolField(value: self.setNewAppsOn, fieldNumber: 4)
+    }
+    if self.newAppsOn != false {
+      try visitor.visitSingularBoolField(value: self.newAppsOn, fieldNumber: 5)
+    }
+    if self.setCallsEnabled != false {
+      try visitor.visitSingularBoolField(value: self.setCallsEnabled, fieldNumber: 6)
+    }
+    if self.callsEnabled != false {
+      try visitor.visitSingularBoolField(value: self.callsEnabled, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3692,6 +3924,10 @@ nonisolated extension Andmac_V1_NotificationPrefsRequest: SwiftProtobuf.Message,
     if lhs.setMirrorEnabled != rhs.setMirrorEnabled {return false}
     if lhs.mirrorEnabled != rhs.mirrorEnabled {return false}
     if lhs.rules != rhs.rules {return false}
+    if lhs.setNewAppsOn != rhs.setNewAppsOn {return false}
+    if lhs.newAppsOn != rhs.newAppsOn {return false}
+    if lhs.setCallsEnabled != rhs.setCallsEnabled {return false}
+    if lhs.callsEnabled != rhs.callsEnabled {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4067,6 +4303,111 @@ nonisolated extension Andmac_V1_DropReceived: SwiftProtobuf.Message, SwiftProtob
   public static func ==(lhs: Andmac_V1_DropReceived, rhs: Andmac_V1_DropReceived) -> Bool {
     if lhs.files != rhs.files {return false}
     if lhs.from != rhs.from {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_PhoneCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PhoneCall"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}state\0\u{1}caller\0\u{1}number\0\u{3}package_name\0\u{3}app_name\0\u{3}since_ms\0\u{3}can_answer\0\u{3}can_decline\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.state) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.caller) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.number) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.packageName) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.appName) }()
+      case 7: try { try decoder.decodeSingularInt64Field(value: &self.sinceMs) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.canAnswer) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.canDecline) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
+    }
+    if self.state != .unknown {
+      try visitor.visitSingularEnumField(value: self.state, fieldNumber: 2)
+    }
+    if !self.caller.isEmpty {
+      try visitor.visitSingularStringField(value: self.caller, fieldNumber: 3)
+    }
+    if !self.number.isEmpty {
+      try visitor.visitSingularStringField(value: self.number, fieldNumber: 4)
+    }
+    if !self.packageName.isEmpty {
+      try visitor.visitSingularStringField(value: self.packageName, fieldNumber: 5)
+    }
+    if !self.appName.isEmpty {
+      try visitor.visitSingularStringField(value: self.appName, fieldNumber: 6)
+    }
+    if self.sinceMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.sinceMs, fieldNumber: 7)
+    }
+    if self.canAnswer != false {
+      try visitor.visitSingularBoolField(value: self.canAnswer, fieldNumber: 8)
+    }
+    if self.canDecline != false {
+      try visitor.visitSingularBoolField(value: self.canDecline, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_PhoneCall, rhs: Andmac_V1_PhoneCall) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.state != rhs.state {return false}
+    if lhs.caller != rhs.caller {return false}
+    if lhs.number != rhs.number {return false}
+    if lhs.packageName != rhs.packageName {return false}
+    if lhs.appName != rhs.appName {return false}
+    if lhs.sinceMs != rhs.sinceMs {return false}
+    if lhs.canAnswer != rhs.canAnswer {return false}
+    if lhs.canDecline != rhs.canDecline {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_CallActionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CallActionRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}action\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
+    }
+    if self.action != .unknown {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_CallActionRequest, rhs: Andmac_V1_CallActionRequest) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.action != rhs.action {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

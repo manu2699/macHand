@@ -3,13 +3,15 @@ import AppKit
 
 @main
 struct AndMacApp: App {
-    @StateObject private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = AppModel.shared
 
     init() {
         Prefs.register()
         PhoneNotifications.register()
         PhoneClipboard.register()
-        // Running as a bare SwiftPM executable (no app bundle): become a regular foreground app.
+        // A normal launch is a regular foreground app (also as a bare SwiftPM executable); a login launch
+        // becomes an accessory in `Lifecycle.launched()`.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
         NSWindow.allowsAutomaticWindowTabbing = false
@@ -19,6 +21,11 @@ struct AndMacApp: App {
         // One window: there is one phone and one selection.
         Window("Phone", id: "main") {
             RootView().environmentObject(model).environmentObject(model.notifications).environmentObject(model.phoneClip).frame(minWidth: 860, minHeight: 520)
+                .background(WindowAccessor { window in
+                    // Attached first, so the hide below is seen as the window leaving.
+                    model.mainWindow.attach(window)
+                    _ = Lifecycle.consumeStartHidden(window)
+                })
                 .onAppear { DevDriver.start(model) }
                 .onOpenURL { model.drop.handle(url: $0) }
         }
@@ -26,6 +33,12 @@ struct AndMacApp: App {
         .defaultSize(width: 1100, height: 720)
         .commands { Menus(model: model) }
         Settings { SettingsView(model: model) }
+        MenuBarExtra {
+            MenuBarMenu(model: model, notes: model.notifications, clip: model.phoneClip, calls: model.calls)
+        } label: {
+            MenuBarLabel(model: model, notes: model.notifications, calls: model.calls)
+        }
+        .menuBarExtraStyle(.menu)
     }
 }
 

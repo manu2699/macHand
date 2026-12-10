@@ -74,7 +74,7 @@ internal fun MacDropCard(open: () -> Unit) {
     remember { MacDrop.init(ctx) }
     val history by MacDrop.history.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     val last = history.firstOrNull()
     val waiting = history.count { it.state == MacDrop.State.Waiting }
     val line = if (last == null) "Share anything and pick macHand to send it to your Mac" else listOfNotNull(
@@ -98,7 +98,7 @@ internal fun MacDropPage(back: () -> Unit) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var listening by remember { mutableStateOf(hub.listening) }
     var pending by remember { mutableStateOf(hub.pending.size) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); listening = hub.listening; pending = hub.pending.size; delay(2_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); listening = hub.listening; pending = hub.pending.size; delay(2_000) } }
     fun sendUris(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         if (Pairings.get(ctx).peers().isEmpty()) {

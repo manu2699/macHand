@@ -75,7 +75,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.update
@@ -103,12 +105,19 @@ class ServerConfig(
     /** Which client certificates may connect (001: mutual pinning). */
     val pairing: PairingManager,
     val host: String = "0.0.0.0",
+    /** How often an idle event stream says it is alive (008). Tests shorten it. */
+    val idleHeartbeatMs: Long = IDLE_HEARTBEAT_MS,
+    /** How often an active stream sends an empty frame when there is no news. */
+    val activeHeartbeatMs: Long = 10_000,
+    /** Told every request's method and path (the idle budget is checked against this log, 008). Null = no log. */
+    val onRequest: ((String) -> Unit)? = null,
 )
 
 class AndMacServer(
     private val config: ServerConfig,
     private val files: FileSource,
-    private val thumbs: ThumbService,
+    /** Created on the first thumbnail request: an idle phone never builds it (008). */
+    private val thumbs: Lazy<ThumbService>,
     private val device: DeviceProvider,
     private val trash: Trash,
     private val uploads: Uploads = Uploads(trash),
@@ -118,6 +127,8 @@ class AndMacServer(
     private val notifications: NotificationBridge = NoNotifications,
     private val clipboard: ClipboardBridge = NoClipboard,
     private val drops: DropBridge = NoDrops,
+    /** Called once, the first time the phone goes ACTIVE: where the heavy parts (trash purge, ...) are started (008). */
+    private val onFirstActive: () -> Unit = {},
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -128,6 +139,15 @@ class AndMacServer(
 
     /** Macs with an event stream open (fingerprint to count): a connected Mac keeps one open all day. */
     val connectedMacs: kotlinx.coroutines.flow.StateFlow<Map<String, Int>> get() = listening
+
+    private val powerTracker = PowerTracker { onFirstActive() }
+
+    /** ACTIVE while any event stream asked for it or a transfer is moving bytes, else IDLE (008). */
+    val power: kotlinx.coroutines.flow.StateFlow<Power> get() = powerTracker.power
+    private var powerScope: kotlinx.coroutines.CoroutineScope? = null
+
+    /** Streams wait here, so that [disconnect] ends an idle one now and not at its next heartbeat. */
+    private val wakers = java.util.concurrent.ConcurrentHashMap.newKeySet<Channel<Unit>>()
 
     private val views = kotlinx.coroutines.flow.MutableStateFlow<Map<String, MacView>>(emptyMap())
 
@@ -144,6 +164,7 @@ class AndMacServer(
     /** Turns [fp] away for [forMs]: its open streams and downloads end, and new requests are refused. It stays paired. */
     fun disconnect(fp: String, forMs: Long = DISCONNECT_MS) {
         dropped[fp] = System.currentTimeMillis() + forMs
+        wakers.forEach { it.trySend(Unit) }
     }
 
     /** Ends every connected Mac's session at once. */
@@ -163,6 +184,10 @@ class AndMacServer(
     fun start() {
         val tls = MutualTls(config.identity, config.pairing)
         val e = embeddedServer(Netty, configure = {
+            // Small and fixed: the phone serves one Mac (008).
+            connectionGroupSize = 1
+            workerGroupSize = 2
+            callGroupSize = 4
             configureBootstrap = { tls.install(this) }
             sslConnector(
                 keyStore = config.identity.keyStore,
@@ -177,9 +202,13 @@ class AndMacServer(
         e.start(wait = false)
         boundPort = runBlocking { e.engine.resolvedConnectors().first().port }
         engine = e
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)
+        powerScope = scope
+        scope.launch { activity.active.collect { powerTracker.transfers(it.isNotEmpty()) } }
     }
 
     fun stop() {
+        powerScope?.cancel(); powerScope = null
         engine?.stop(200, 1000)
         engine = null
     }
@@ -190,6 +219,7 @@ class AndMacServer(
         install(createApplicationPlugin("PinnedClientAuth") {
             onCall { call ->
                 // Checked per request, not just at handshake: unpairing takes effect on open connections.
+                config.onRequest?.invoke("${call.request.local.method.value} ${call.request.path()}")
                 val fp = clientFingerprint(call)
                 val allowed = fp != null && (call.request.path() in UNPAIRED_PATHS || config.pairing.isPaired(fp))
                 if (!allowed) call.respond(HttpStatusCode.Unauthorized)
@@ -223,7 +253,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard", "macdrop"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard", "background", "calls", "macdrop"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -314,16 +344,22 @@ class AndMacServer(
             }
             get("/events") {
                 val watched = call.request.queryParameters["watch"].orEmpty()
-                val dir = if (watched.isEmpty()) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
+                val active = streamIsActive(call.request.queryParameters["mode"])
+                // An idle stream watches nothing: no folder, no media index (008).
+                val dir = if (watched.isEmpty() || !active) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
                 val fp = clientFingerprint(call)
+                if (active) powerTracker.activeStream(+1)
                 if (fp != null) {
                     listeningChanged(fp, 1)
                     val addr = call.request.local.remoteHost
                     views.update { it + (fp to MacView(dir, usb = addr == "127.0.0.1" || addr == "::1" || addr == "localhost")) }
                 }
                 try {
-                    call.respondBytesWriter(PROTO_STREAM) { events(watched, dir, { isDropped(fp) }) { writeFrame(this, Event.ADAPTER.encode(it)) } }
+                    call.respondBytesWriter(PROTO_STREAM) {
+                        events(watched, dir, active, { isDropped(fp) }) { writeFrame(this, Event.ADAPTER.encode(it)) }
+                    }
                 } finally {
+                    if (active) powerTracker.activeStream(-1)
                     if (fp != null) {
                         listeningChanged(fp, -1)
                         if (fp !in listening.value) views.update { it - fp }
@@ -349,6 +385,15 @@ class AndMacServer(
             post("/notifications/access") {
                 withContext(Dispatchers.IO) { notifications.requestAccess() }
                 call.respond(HttpStatusCode.OK)
+            }
+            post("/calls/action") {
+                val req = app.andmac.proto.CallActionRequest.ADAPTER.decode(call.receive<ByteArray>())
+                val result = if (req.action == app.andmac.proto.CallAction.CALL_ACTION_UNKNOWN) {
+                    ItemResult(id = req.key, error = "no action named")
+                } else {
+                    withContext(Dispatchers.IO) { notifications.callAction(req) }
+                }
+                call.respondBytes(ItemResult.ADAPTER.encode(result), PROTO)
             }
             post("/clipboard/state") {
                 call.respondBytes(app.andmac.proto.ClipboardState.ADAPTER.encode(clipboard.state()), PROTO)
@@ -516,7 +561,7 @@ class AndMacServer(
                 val req = ThumbBatchRequest.ADAPTER.decode(call.receive<ByteArray>())
                 call.respondBytesWriter(PROTO_STREAM) {
                     // collect throws if the client closes the stream, cancelling pending generation.
-                    thumbs.stream(req.items).collect { frame ->
+                    thumbs.value.stream(req.items).collect { frame ->
                         writeFrame(this, app.andmac.proto.ThumbFrame.ADAPTER.encode(frame))
                     }
                 }
@@ -567,63 +612,88 @@ class AndMacServer(
     /**
      * What changed, until the Mac stops listening. The first event is the state now, so a Mac that reconnects
      * misses nothing; an empty one now and then keeps the stream open and notices that nobody is there.
+     * An [active] stream watches folders and polls volumes and trash; an idle one only passes news on (008).
      */
-    private suspend fun events(watched: String, dir: File?, ended: () -> Boolean, send: suspend (Event) -> Unit) {
+    private suspend fun events(watched: String, dir: File?, active: Boolean, ended: () -> Boolean, send: suspend (Event) -> Unit) {
         val folder = AtomicBoolean()
         val library = AtomicBoolean()
         val woken = Channel<Unit>(Channel.CONFLATED)
+        wakers += woken
         val news = java.util.concurrent.ConcurrentLinkedQueue<Event>()
         val subscription = notifications.subscribe { news.add(it); woken.trySend(Unit) }
         val clipSubscription = clipboard.subscribe { news.add(it); woken.trySend(Unit) }
         val dropSubscription = drops.subscribe { news.add(it); woken.trySend(Unit) }
-        val watch = changes.watch(
+        val watch = if (active) changes.watch(
             dir,
             onDir = { folder.set(true); woken.trySend(Unit) },
             onLibrary = { library.set(true); woken.trySend(Unit) },
-        )
+        ) else AutoCloseable { }
         // Rounded, or free space would be news every few seconds on a phone in use.
         fun shape(volumes: List<Volume>) = volumes.map { Triple(it.id, it.total_bytes, it.free_bytes / FREE_SPACE_STEP) }
         try {
-            var volumes = withContext(Dispatchers.IO) { device.volumes() }
-            var inTrash = withContext(Dispatchers.IO) { trash.summary() }
-            var first = Event(volumes = volumes, trash = inTrash)
+            var battery = withContext(Dispatchers.IO) { device.batteryPercent() }
+            var first = Event(battery_percent = battery)
+            var volumes = emptyList<Volume>()
+            var inTrash = TrashSummary()
+            if (active) {
+                volumes = withContext(Dispatchers.IO) { device.volumes() }
+                inTrash = withContext(Dispatchers.IO) { trash.summary() }
+                first = first.copy(volumes = volumes, trash = inTrash)
+            }
             while (true) first = first.mergedWith(news.poll() ?: break)
             send(first)
             var looked = System.nanoTime()
             var trashLooked = looked
             var sent = looked
+            val heartbeatNs = config.idleHeartbeatMs * 1_000_000
             while (true) {
                 if (ended()) return
-                if (withTimeoutOrNull(1_000) { woken.receive() } != null) delay(EVENT_DEBOUNCE_MS)
+                val waitMs = if (active) 1_000L else maxOf(1L, config.idleHeartbeatMs - (System.nanoTime() - sent) / 1_000_000)
+                // A ringing phone is not made to wait for the debounce that batches notification bursts.
+                if (withTimeoutOrNull(waitMs) { woken.receive() } != null && news.none { it.calls.isNotEmpty() }) delay(EVENT_DEBOUNCE_MS)
+                if (ended()) return
                 var event = Event(
                     changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),
                     library_changed = library.getAndSet(false),
                 )
                 while (true) event = event.mergedWith(news.poll() ?: break)
                 val now = System.nanoTime()
-                if (event != Event() || now - looked > 5_000_000_000) {
-                    looked = now
-                    val volumesNow = withContext(Dispatchers.IO) { device.volumes() }
-                    if (shape(volumesNow) != shape(volumes)) {
-                        volumes = volumesNow
-                        event = event.copy(volumes = volumesNow)
-                    }
-                    // Adding up the trash means a database query: only when files changed, or now and then.
-                    if (event.changed_dirs.isNotEmpty() || event.library_changed || now - trashLooked > 30_000_000_000) {
-                        trashLooked = now
-                        val trashNow = withContext(Dispatchers.IO) { trash.summary() }
-                        if (trashNow != inTrash) {
-                            inTrash = trashNow
-                            event = event.copy(trash = trashNow)
+                if (active) {
+                    if (event != Event() || now - looked > 5_000_000_000) {
+                        looked = now
+                        val volumesNow = withContext(Dispatchers.IO) { device.volumes() }
+                        if (shape(volumesNow) != shape(volumes)) {
+                            volumes = volumesNow
+                            event = event.copy(volumes = volumesNow)
+                        }
+                        val level = withContext(Dispatchers.IO) { device.batteryPercent() }
+                        if (level != battery) { battery = level; event = event.copy(battery_percent = level) }
+                        // Adding up the trash means a database query: only when files changed, or now and then.
+                        if (event.changed_dirs.isNotEmpty() || event.library_changed || now - trashLooked > 30_000_000_000) {
+                            trashLooked = now
+                            val trashNow = withContext(Dispatchers.IO) { trash.summary() }
+                            if (trashNow != inTrash) {
+                                inTrash = trashNow
+                                event = event.copy(trash = trashNow)
+                            }
                         }
                     }
-                }
-                if (event != Event() || now - sent > 10_000_000_000) {
+                    if (event != Event() || now - sent > config.activeHeartbeatMs * 1_000_000) {
+                        send(event)
+                        sent = now
+                    }
+                } else if (event != Event() || now - sent >= heartbeatNs) {
+                    // The heartbeat is also when an idle phone looks at its battery (the sticky broadcast: no receiver).
+                    if (now - sent >= heartbeatNs) {
+                        val level = withContext(Dispatchers.IO) { device.batteryPercent() }
+                        if (level != battery) { battery = level; event = event.copy(battery_percent = level) }
+                    }
                     send(event)
                     sent = now
                 }
             }
         } finally {
+            wakers -= woken
             watch.close()
             subscription.close()
             clipSubscription.close()

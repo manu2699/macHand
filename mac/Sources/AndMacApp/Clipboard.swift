@@ -79,9 +79,21 @@ final class PhoneClipboard: ObservableObject {
         timer?.invalidate(); timer = nil
     }
 
+    /// 008: the pasteboard has no change notification, so it is looked at: every 0.5 s while the window is open and
+    /// every second otherwise, on a timer that lets the system gather its wakeups with others (50% tolerance).
+    private var interval = 1.0
+
+    func setMode(_ mode: PowerMode) {
+        let wanted = mode == .active ? 0.5 : 1.0
+        guard wanted != interval else { return }
+        interval = wanted
+        if timer != nil { startWatching() }
+    }
+
     private func startWatching() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        t.tolerance = interval * 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }

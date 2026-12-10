@@ -162,7 +162,7 @@ private fun Root(preview: String?) {
 
     val pairing = remember { Pairings.get(ctx) }
     var peers by remember { mutableStateOf(pairing.peers()) }
-    LaunchedEffect(Unit) { while (true) { peers = pairing.peers(); delay(1000) } }
+    LaunchedWhileStarted { while (true) { peers = pairing.peers(); delay(1000) } }
 
     Backdrop {
         if (step != null) {
@@ -339,6 +339,7 @@ private fun HomeTab(
             ConnectedCard(here.first().name, here.size, here.first().fingerprint, preview)
             TransfersCard(preview)
             FeatureRows(preview, open)
+            BatteryCard(preview)
             Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
         }
         else -> {
@@ -346,6 +347,7 @@ private fun HomeTab(
                 Chip("Server running"); Chip("Paired: ${peers.firstOrNull()?.name ?: "MacBook"}")
             }
             FeatureRows(preview, open)
+            BatteryCard(preview)
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton("Pair a new Mac", icon = Icons.Laptop) { setAdding(true) }
                 OutlinedButton("Stop server", onClick = turnOff)
@@ -368,7 +370,7 @@ private fun FeatureRows(preview: String?, open: (Page) -> Unit) {
 private fun FilesCard(preview: String?, open: () -> Unit) {
     val ctx = LocalContext.current
     var vols by remember { mutableStateOf(volumesOf(ctx)) }
-    LaunchedEffect(Unit) { while (true) { vols = volumesOf(ctx); delay(5000) } }
+    LaunchedWhileStarted { while (true) { vols = volumesOf(ctx); delay(5000) } }
     val used = vols.sumOf { it.third }
     val total = vols.sumOf { it.second }
     Glass(onClick = open) {
@@ -473,7 +475,7 @@ private fun volumesOf(ctx: Context): List<Triple<String, Long, Long>> =
 private fun StorageCard() {
     val ctx = LocalContext.current
     var vols by remember { mutableStateOf(volumesOf(ctx)) }
-    LaunchedEffect(Unit) { while (true) { vols = volumesOf(ctx); delay(5000) } }
+    LaunchedWhileStarted { while (true) { vols = volumesOf(ctx); delay(5000) } }
     if (vols.isEmpty()) return
     Glass {
         Text("Storage", style = Type.Title, color = Design.t.text)

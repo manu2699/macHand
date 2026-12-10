@@ -28,6 +28,11 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     @Published private(set) var capable = false
     @Published private(set) var apps: [Andmac_V1_NotificationApp] = []
     @Published private(set) var appsLoaded = false
+    /// 008: apps nobody chose are mirrored (off: only the chosen ones), and calls are shown. As the phone last said.
+    @Published private(set) var newAppsOn = false
+    @Published private(set) var callsEnabled = true
+    /// The phone knows about the call panel and the allow-list.
+    @Published private(set) var callsCapable = false
     /// A reply or action that did not get through, for the row to say.
     @Published var problem = ""
     /// Whether macOS lets this app show banners: nil until asked.
@@ -41,6 +46,8 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     /// The panel is open and the window is in front: a banner would only say what is on screen.
     var panelVisible: () -> Bool = { false }
     var openPanel: () -> Void = {}
+    /// The calls on the phone when it connected (`NotificationState.calls`), for `PhoneCalls`.
+    var callsSnapshot: ([PhoneCall]) -> Void = { _ in }
     /// A tap on a clipboard banner or its Copy button (007): the clip's id and the action.
     var clipAction: (String, String) -> Void = { _, _ in }
 
@@ -83,10 +90,12 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     func attach(_ client: AndMacClient, capabilities: Set<String>) {
         self.client = client
         capable = capabilities.contains("notifications")
+        callsCapable = capabilities.contains("calls")
         guard capable else { return }
         Task {
             guard let state = try? await client.notificationState() else { return }
             access = state.access
+            callsSnapshot(state.calls)
             phoneMirrors = state.mirrorEnabled
             let (gone, found) = log.reconcile(with: state.active, quiet: log.items.isEmpty || !enabled)
             gone.forEach(Self.clearBanner)
@@ -102,6 +111,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         capable = false
         access = .unknown
         apps = []; appsLoaded = false
+        callsCapable = false
     }
 
     /// News from the event stream.
@@ -195,6 +205,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
             guard let list = try? await client.notificationApps() else { return }
             apps = list.apps
             phoneMirrors = list.mirrorEnabled
+            if callsCapable { newAppsOn = list.newAppsOn; callsEnabled = list.callsEnabled }
             appsLoaded = true
         }
     }
@@ -203,6 +214,18 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         guard let client else { return }
         if let at = apps.firstIndex(where: { $0.packageName == package }) { apps[at].enabled = enabled }
         Task { _ = try? await client.notificationPrefs(rules: [(package, enabled)]) }
+    }
+
+    func setNewAppsOn(_ on: Bool) {
+        guard let client else { return }
+        newAppsOn = on
+        Task { if let list = try? await client.notificationPrefs(newAppsOn: on) { newAppsOn = list.newAppsOn } }
+    }
+
+    func setCallsEnabled(_ on: Bool) {
+        guard let client else { return }
+        callsEnabled = on
+        Task { if let list = try? await client.notificationPrefs(callsEnabled: on) { callsEnabled = list.callsEnabled } }
     }
 
     /// The Mac's switch for the whole mirror, passed on so the phone stops sending.

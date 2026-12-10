@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <application>
         <!-- Debug builds only: posts a notification with a reply action, for testing the mirror end to end. -->
         <receiver android:name=".TestNotifyReceiver" android:exported="true">
@@ -7,6 +8,11 @@
                 <action android:name="app.machand.companion.TEST_NOTIFY" />
                 <action android:name="app.machand.companion.TEST_REPLY" />
                 <action android:name="app.machand.companion.TEST_CANCEL" />
+                <action android:name="app.machand.companion.TEST_CALL" />
+                <action android:name="app.machand.companion.TEST_CALL_END" />
+                <action android:name="app.machand.companion.TEST_CALL_ANSWER" />
+                <action android:name="app.machand.companion.TEST_CALL_DECLINE" />
+                <action android:name="app.machand.companion.TEST_CALL_HANGUP" />
             </intent-filter>
         </receiver>
         <receiver android:name=".TestClipReceiver" android:exported="true">

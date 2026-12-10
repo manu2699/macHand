@@ -2,7 +2,9 @@ package app.machand.server
 
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.channel.Channel
+import io.netty.channel.ChannelDuplexHandler
 import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelPromise
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.handler.codec.http2.Http2CodecUtil
 import io.netty.handler.codec.http2.Http2ConnectionHandler
@@ -14,7 +16,6 @@ import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.ssl.SslHandler
 import io.netty.handler.ssl.SslProvider
-import io.netty.util.concurrent.ScheduledFuture
 import java.security.PrivateKey
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -76,40 +77,41 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
     /**
      * Ktor 3.0.3 over HTTP/2 can leave a response written but not flushed when it races the end of a read:
      * the bytes then sit until the client happens to send something else (seen as a 15 s stall on a 2-byte
-     * range read). A flush from the tail of the connection's pipeline releases them; with nothing pending
-     * it does nothing.
+     * range read). So every write is followed, [FLUSH_MS] later, by a flush from the tail of the connection's
+     * pipeline; with nothing pending it does nothing.
      *
-     * It is quick only while the client is talking. A connected Mac keeps an event stream open all day, and
-     * a timer that never slows down is the phone waking 40 times a second for nothing.
+     * This used to be a timer (every 25 ms while the client talked, every 250 ms otherwise). A connected Mac
+     * keeps an event stream open all day, so an idle phone woke four times a second per connection for
+     * nothing (measured on the S23: 3.6 wakeups/s, about 19 CPU-s/h). Now an idle connection has no timer at
+     * all; a heartbeat or a call event is a write, and flushes itself.
      */
     private fun keepFlushing(channel: Channel) {
         var widened = false
-        var heard = System.nanoTime()
-        var next: ScheduledFuture<*>? = null
-        var slow = false
-        lateinit var tick: Runnable
-        fun schedule(ms: Long) {
-            slow = ms == QUIET_FLUSH_MS
-            next = channel.eventLoop().schedule(tick, ms, TimeUnit.MILLISECONDS)
-        }
-        tick = Runnable {
+        var scheduled = false
+        val flush = Runnable {
+            scheduled = false
             if (!channel.isActive) return@Runnable
             if (!widened) widened = widenReceiveWindow(channel)
             channel.flush()
-            schedule(if (System.nanoTime() - heard < BUSY_NS) FLUSH_MS else QUIET_FLUSH_MS)
         }
-        channel.pipeline().addAfter("ssl", "andmac-heard", object : ChannelInboundHandlerAdapter() {
+        fun soon() {
+            if (scheduled) return
+            scheduled = true
+            channel.eventLoop().schedule(flush, FLUSH_MS, TimeUnit.MILLISECONDS)
+        }
+        channel.pipeline().addAfter("ssl", "andmac-flush", object : ChannelDuplexHandler() {
             override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
-                heard = System.nanoTime()
-                if (slow) {
-                    next?.cancel(false)
-                    schedule(FLUSH_MS)
-                }
+                // The codec exists once ALPN is done; the window is widened on the first read that finds it.
+                if (!widened) soon()
                 ctx.fireChannelRead(msg)
             }
+
+            override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
+                ctx.write(msg, promise)
+                soon()
+            }
         })
-        schedule(FLUSH_MS)
-        channel.closeFuture().addListener { next?.cancel(false) }
+        soon()
     }
 
     /**
@@ -131,8 +133,6 @@ internal class MutualTls(identity: TlsIdentity, pairing: PairingManager) {
         private const val STREAM_WINDOW = 2 shl 20
         private const val CONNECTION_WINDOW = 8 shl 20
         private const val FLUSH_MS = 25L
-        private const val QUIET_FLUSH_MS = 250L
-        private const val BUSY_NS = 1_000_000_000L
 
         /** SHA-256 of the client's certificate on this connection (HTTP/2 streams live on child channels). */
         fun peerFingerprint(channel: Channel): String? {

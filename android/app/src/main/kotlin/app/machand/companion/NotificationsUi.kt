@@ -61,7 +61,7 @@ internal fun NotificationsCard(preview: String? = null, open: () -> Unit) {
     val sent by NotificationHub.lastSentMs.collectAsState()
     val rules by NotificationHub.rules.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     if (!granted) {
         val was = notificationAccessEverGranted(ctx) || preview == "home-revoked"
@@ -123,7 +123,7 @@ internal fun NotificationsPage(preview: String?, back: () -> Unit, chooseApps: (
         apps = withContext(Dispatchers.IO) { runCatching { NotificationHub.apps().apps.let { l -> l.count { it.enabled } to l.size } }.getOrNull() }
     }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
+    LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     PageHeader("Notification sync", back)
     Glass {
@@ -169,6 +169,16 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
     LaunchedEffect(rules) { apps = withContext(Dispatchers.IO) { NotificationHub.apps().apps } }
 
     PageHeader("Choose apps", back)
+    Text(
+        "Only the apps you choose below are synced to your Mac. Messaging, mail and phone apps are suggested.",
+        style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+    )
+    val callsOn = rules.callsEnabled
+    Glass {
+        TileRow(Icons.Bell, "Calls", if (callsOn) "Incoming calls appear on your Mac" else "Off", tileColor = Design.Grey) {
+            Switch(callsOn, { NotificationHub.setCallsEnabled(it) })
+        }
+    }
 
     if (!granted) {
         ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
@@ -206,7 +216,10 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
                         Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(TILES[(a.package_name.hashCode() and 0x7fffffff) % TILES.size]),
                         contentAlignment = Alignment.Center,
                     ) { Text(a.name.firstOrNull()?.uppercase() ?: "?", style = Type.Title.copy(fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Color.White) }
-                    Text(a.name, Modifier.weight(1f), style = Type.Row, color = Design.t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name, style = Type.Row, color = Design.t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (a.suggested) Text("Suggested", style = Type.Note, color = Design.t.secondary)
+                    }
                     Switch(a.enabled, { NotificationHub.setRule(a.package_name, it) })
                 }
             }
@@ -214,7 +227,7 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
         }
     }
     Text(
-        "Silent and ongoing notifications are skipped.", style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        "Silent and ongoing notifications are skipped. Calls are not affected by these switches.", style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
         color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
     )
 }

@@ -133,7 +133,11 @@ before working on that area.
 - [006 — Notification sync](docs/decisions/006-notifications.md) (file name and wire names keep "mirror"): NotificationListenerService on the
   phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
 - [007 — Clipboard sharing](docs/decisions/007-clipboard.md): Mac→phone automatic, phone→Mac by share sheet /
-  Quick Settings tile / button (Android blocks background reads), no queue, secrets never shared.
+  Quick Settings tile / button, or automatically on the owner's phone via an opt-in adb-granted READ_LOGS
+  watcher (Android blocks plain background reads); no queue, secrets never shared.
+- [008 — Background mode](docs/decisions/008-background-mode.md): both apps always on; Idle = menu-bar agent,
+  no phone locks, one quiet stream for clipboard, chosen apps' notifications and calls; Active = full explorer
+  while the window is open.
 - [009 — macDrop](docs/decisions/009-macdrop.md): AirDrop-like quick send from the system share menu on
   both sides; phone → Mac is an offer on the event stream that the Mac pulls, Mac → phone reuses upload.
 
