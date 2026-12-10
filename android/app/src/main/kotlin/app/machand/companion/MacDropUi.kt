@@ -42,7 +42,9 @@ import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Glyph
 import app.machand.companion.ui.Icons
 import app.machand.companion.ui.InfoBanner
+import androidx.compose.ui.graphics.graphicsLayer
 import app.machand.companion.ui.PageHeader
+import app.machand.companion.ui.SettingsGear
 import app.machand.companion.ui.SectionLabel
 import app.machand.companion.ui.StatusBanner
 import app.machand.companion.ui.TextAction
@@ -77,7 +79,7 @@ internal fun MacDropCard(open: () -> Unit) {
     LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     val last = history.firstOrNull()
     val waiting = history.count { it.state == MacDrop.State.Waiting }
-    val line = if (last == null) "Share anything and pick macHand to send it to your Mac" else listOfNotNull(
+    val line = if (last == null) "Share files, photos or links to your Mac" else listOfNotNull(
         "${describe(last)} · ${ago(now - last.atMs)}",
         if (waiting > 0) "$waiting waiting" else null,
     ).joinToString(" · ")
@@ -91,7 +93,7 @@ internal fun MacDropCard(open: () -> Unit) {
  * both share menus, what moved lately, and where received files go. History keeps names and times, never contents.
  */
 @Composable
-internal fun MacDropPage(back: () -> Unit) {
+internal fun MacDropPage(openSettings: () -> Unit) {
     val ctx = LocalContext.current
     val hub = remember { MacDrop.hub(ctx) }
     val history by MacDrop.history.collectAsState()
@@ -117,19 +119,16 @@ internal fun MacDropPage(back: () -> Unit) {
     val mac = MacDrop.macName(ctx)
     val items = "$pending item${if (pending == 1) "" else "s"}"
 
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(Icons.ChevronLeft, Design.t.secondary, 22.dp, Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClick = back).padding(end = 8.dp))
-        Text("macDrop", style = Type.Note, color = Design.t.secondary)
-    }
+    PageHeader("macDrop", trailing = { SettingsGear(openSettings) })
     if (listening > 0) {
-        StatusBanner(if (pending > 0) "$mac is connected · sending $items" else "$mac is connected · ready to send and receive")
+        StatusBanner(if (pending > 0) "Sending $items to $mac" else "Connected to $mac")
     } else {
         StatusBanner(
-            if (pending > 0) "$mac is not connected · $items will go when it is (up to 15 min)"
-            else "$mac is not connected · you can still queue items for 15 minutes",
+            if (pending > 0) "$items waiting for $mac · up to 15 min" else "$mac isn’t connected · items wait up to 15 min",
             ok = false,
         )
     }
+    SectionLabel("Send")
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SendTile("Files", Icons.Folder, Modifier.weight(1f)) { filePicker.launch("*/*") }
@@ -139,20 +138,24 @@ internal fun MacDropPage(back: () -> Unit) {
 
     Glass(onClick = { guideOpen = !guideOpen }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Quick guide: how to send", Modifier.weight(1f), style = Type.Body, color = Design.t.text)
-            Glyph(if (guideOpen) Icons.ArrowUp else Icons.ArrowDown, Design.t.secondary, 18.dp)
+            Text("How to share from other apps", Modifier.weight(1f), style = Type.Body, color = Design.t.text)
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (guideOpen) 90f else 0f, label = "guide-chevron")
+            Glyph(Icons.ChevronRight, Design.t.secondary, 18.dp, Modifier.graphicsLayer { rotationZ = turn })
         }
     }
-    if (guideOpen) {
+    androidx.compose.animation.AnimatedVisibility(
+        guideOpen,
+        enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Step(1, "From any phone app", "Tap Share, then your Mac in the top row, or macHand in the app list.") {
+            Step(1, "On this phone", "Tap Share, then $mac in the top row or macHand in the list.") {
                 ShareMock(listOf(mac to true, "macHand" to true, "Nearby Share" to false, "Copy" to false), "Android share sheet")
             }
-            Step(2, "From your Mac", "Choose Share, then macHand, in Finder or any app.") {
+            Step(2, "On your Mac", "Choose Share › macHand in Finder or any app.") {
                 ShareMock(listOf("macHand" to true, "AirDrop" to false, "Messages" to false), "Mac Share menu")
             }
-            Step(3, "Mac away?", "Items wait up to 15 minutes. Files go to Downloads, text to the clipboard, links show a banner.")
-            Step(4, "Received here", "Saved in ${MacDrop.FOLDER}. Tap an item below to open it.")
+            Step(3, "Where it lands", "On your Mac: files in Downloads, text on the clipboard, links as a banner.")
         }
     }
     if (typing) TextDropDialog(onDismiss = { typing = false }) { text ->
@@ -162,24 +165,24 @@ internal fun MacDropPage(back: () -> Unit) {
         thread(name = "macdrop-text") { MacDrop.send(app, listOf(MacDrop.Item.Words(text))) }
     }
 
-    SectionLabel("Recent activity")
+    SectionLabel("Recent")
     Glass(padding = 4.dp) {
         if (history.isEmpty()) {
-            Text("Nothing sent or received yet.", style = Type.Body, color = Design.t.secondary, modifier = Modifier.padding(16.dp))
+            Text("Nothing yet.", style = Type.Body, color = Design.t.secondary, modifier = Modifier.padding(16.dp))
         } else {
             Column(Modifier.padding(horizontal = 12.dp)) {
                 history.take(15).forEach { ActivityRow(it, now) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextAction("Clear history") { MacDrop.clearHistory() }
+                    TextAction("Clear") { MacDrop.clearHistory() }
                 }
             }
         }
     }
-    Text("Only names and times are kept, never contents. The last 50 items.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 4.dp))
+    Text("Only names and times are kept, never contents.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 4.dp))
 
     SectionLabel("On this phone")
     Glass(onClick = { openFolder(ctx) }) {
-        TileRow(Icons.Folder, MacDrop.FOLDER, "Files from your Mac are saved here. Tap to open it.") {
+        TileRow(Icons.Folder, MacDrop.FOLDER, "Files from your Mac land here") {
             Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp)
         }
     }

@@ -14,8 +14,11 @@ public enum ClientError: Error, CustomStringConvertible {
     case pinMismatch
     /// The phone answered, but disconnected this Mac for a few minutes.
     case turnedAway
+    /// The owner turned File sharing off on the phone: every file call is refused until they turn it back on.
+    case fileSharingOff
     public var description: String {
         switch self {
+        case .fileSharingOff: return "file sharing is off on the phone"
         case .http(let c): return "HTTP \(c)"
         case .server(let m): return "server error: \(m)"
         case .pinMismatch: return "certificate pin mismatch"
@@ -37,6 +40,8 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     private var session: URLSession!
     private var fileSessions: [FileChannel: URLSession] = [:]
     private let lock = NSLock()
+    /// Called (on any thread) when the phone refuses a file call because File sharing is off.
+    public var onFileSharingOff: (@Sendable () -> Void)?
     private var streams: [TaskKey: StreamState] = [:]
     private var _protocols: [String] = []
 
@@ -53,6 +58,7 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         let accepts: (Int) -> Bool
         var status = 200
         var refused = false
+        var sharingOff = false
         init(accepts: @escaping (Int) -> Bool = { (200..<300).contains($0) },
              onData: @escaping (Data) -> Void, onDone: @escaping (Error?) -> Void) {
             self.accepts = accepts; self.onData = onData; self.onDone = onDone
@@ -132,9 +138,16 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return r
     }
 
+    /// 403 with `File-Sharing: off` is the owner's switch, not a disconnect; anything else is just the status.
+    private func failure(_ h: HTTPURLResponse) -> ClientError {
+        guard h.statusCode == 403, h.value(forHTTPHeaderField: "File-Sharing") == "off" else { return .http(h.statusCode) }
+        onFileSharingOff?()
+        return .fileSharingOff
+    }
+
     private func unary(_ req: URLRequest) async throws -> Data {
         let (data, resp) = try await session.data(for: req)
-        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw ClientError.http(h.statusCode) }
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw failure(h) }
         return data
     }
 
@@ -271,7 +284,7 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     private func upload(_ req: URLRequest, from data: Data, channel: FileChannel) async throws -> (Data, HTTPURLResponse) {
         let (body, response) = try await fileSession(channel).upload(for: req, from: data)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else { throw ClientError.http(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else { throw failure(http) }
         return (body, http)
     }
 
@@ -521,7 +534,10 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
                            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         if let h = response as? HTTPURLResponse {
             lock.lock()
-            if let s = streams[TaskKey(session, dataTask)] { s.status = h.statusCode; s.refused = !s.accepts(h.statusCode) }
+            if let s = streams[TaskKey(session, dataTask)] {
+                s.status = h.statusCode; s.refused = !s.accepts(h.statusCode)
+                s.sharingOff = h.statusCode == 403 && h.value(forHTTPHeaderField: "File-Sharing") == "off"
+            }
             lock.unlock()
         }
         completionHandler(.allow)
@@ -536,7 +552,8 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock(); let s = streams.removeValue(forKey: TaskKey(session, task)); lock.unlock()
         guard let s else { return }
-        s.onDone(s.refused ? ClientError.http(s.status) : error)
+        if s.refused && s.sharingOff { onFileSharingOff?() }
+        s.onDone(s.refused ? (s.sharingOff ? ClientError.fileSharingOff : ClientError.http(s.status)) : error)
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {

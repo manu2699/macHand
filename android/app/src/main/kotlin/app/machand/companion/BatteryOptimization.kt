@@ -40,10 +40,10 @@ internal fun BatteryCard(preview: String? = null) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { exempt = ignoringBatteryOptimizations(ctx) }
     if (exempt && preview != "home-battery") return
     Glass {
-        Text("Let macHand run in the background", style = Type.Title, color = Design.t.text)
+        Text("Stay connected when the screen is off", style = Type.Title, color = Design.t.text)
         Text(
-            "So your Mac keeps getting your clipboard, notifications and calls while the phone is idle. This costs almost no battery." +
-                if (isSamsung()) " On Samsung, also open Battery settings for macHand and choose Unrestricted." else "",
+            "Clipboard, notifications and calls keep reaching your Mac. Uses almost no battery." +
+                if (isSamsung()) " On Samsung, also set Battery to Unrestricted." else "",
             style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
         )
         PrimaryButton("Allow") {

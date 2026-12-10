@@ -88,6 +88,17 @@ class ServerIntegrationTest {
         }
     }
     private val bridge = FakeBridge()
+    private val sharing = FileSharingSwitch()
+    /** A staged macDrop offer `drop:one` backed by [dropFile]; everything else is ignored. */
+    private class FakeDrops(val file: () -> File) : DropBridge {
+        val texts = java.util.concurrent.CopyOnWriteArrayList<app.andmac.proto.DropText>()
+        override fun subscribe(onEvent: (Event) -> Unit) = AutoCloseable { }
+        override fun resolveFile(id: String): File? = if (id == "drop:one") file() else null
+        override fun ack(ack: app.andmac.proto.DropAck) {}
+        override fun text(text: app.andmac.proto.DropText) { texts += text }
+        override fun received(received: app.andmac.proto.DropReceived) {}
+    }
+    private val drops = FakeDrops { File(root, "staged-drop.txt") }
     /** Stands in for the phone's clipboard (007). */
     private class FakeClipboard : app.machand.server.ClipboardBridge {
         val listeners = java.util.concurrent.CopyOnWriteArrayList<(Event) -> Unit>()
@@ -119,7 +130,7 @@ class ServerIntegrationTest {
         pairing.redeem(pairing.startPairing(), macIdentity.fingerprintHex, "test mac")   // most tests: already paired
         val thumbs = ThumbService(source, JvmThumbGenerator(), ThumbDiskCache(File(root.parentFile, "tc-${root.name}")))
         server = AndMacServer(
-            ServerConfig(identity, 0, pairing, idleHeartbeatMs = 400, activeHeartbeatMs = 300), source, lazyOf(thumbs),
+            ServerConfig(identity, 0, pairing, idleHeartbeatMs = 400, activeHeartbeatMs = 300, fileSharing = sharing), source, lazyOf(thumbs),
             object : DeviceProvider {
                 override fun info() = DeviceInfo(device_id = "d1", name = "test")
                 override fun batteryPercent() = battery.get()
@@ -129,6 +140,7 @@ class ServerIntegrationTest {
             details = JvmInfoProvider(),
             notifications = bridge,
             clipboard = clipboard,
+            drops = drops,
             changes = object : ChangeSource {
                 private val polling = PollingChangeSource()
                 override fun watch(dir: File?, onDir: () -> Unit, onLibrary: () -> Unit): AutoCloseable {
@@ -1204,5 +1216,123 @@ class ServerIntegrationTest {
         // A request that names no action does nothing.
         assertNotEquals("", act("c1", app.andmac.proto.CallAction.CALL_ACTION_UNKNOWN).error)
         assertEquals(2, bridge.calls.size)
+    }
+
+    // ---- File sharing switch ----
+
+    private fun send(path: String, body: ByteArray? = null, method: String = "POST"): HttpResponse<ByteArray> {
+        val publisher = if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofByteArray(body)
+        return client.send(req(path).method(method, publisher).build(), HttpResponse.BodyHandlers.ofByteArray())
+    }
+
+    private fun assertRefused(r: HttpResponse<ByteArray>, what: String) {
+        assertEquals(403, r.statusCode(), what)
+        assertEquals("off", r.headers().firstValue(FILE_SHARING_HEADER).orElse(null), what)
+        assertEquals(FILE_SHARING_OFF, String(r.body()), what)
+    }
+
+    @Test
+    fun fileSharingOffRefusesEveryFileRouteAndOnAllowsThem() {
+        val enc = { id: String -> URLEncoder.encode(id, "UTF-8") }
+        val file = File(root, "notes.txt")
+        val routes = listOf(
+            "/stat" to app.andmac.proto.StatRequest.ADAPTER.encode(app.andmac.proto.StatRequest(id = file.path)),
+            "/hash" to app.andmac.proto.HashRequest.ADAPTER.encode(app.andmac.proto.HashRequest(id = file.path)),
+            "/trash" to TrashRequest.ADAPTER.encode(TrashRequest(listOf(TrashTarget(id = File(root, "img0.jpg").path, size = 1)))),
+            "/tree" to TreeRequest.ADAPTER.encode(TreeRequest(id = root.path)),
+            "/search" to SearchRequest.ADAPTER.encode(SearchRequest(query = "img", scope = root.path)),
+            "/storage" to ByteArray(0),
+            "/info" to InfoRequest.ADAPTER.encode(InfoRequest(ids = listOf(file.path))),
+            "/list" to ListDirRequest.ADAPTER.encode(ListDirRequest(id = root.path)),
+            "/thumbs" to ThumbBatchRequest.ADAPTER.encode(ThumbBatchRequest(items = emptyList())),
+            "/rename" to RenameRequest.ADAPTER.encode(RenameRequest(id = File(root, "img1.jpg").path, name = "renamed.jpg")),
+            "/mkdir" to MakeFolderRequest.ADAPTER.encode(MakeFolderRequest(dir = root.path, name = "made")),
+            "/move" to MoveRequest.ADAPTER.encode(MoveRequest(ids = listOf(File(root, "img2.jpg").path), dir = File(root, "sub").path)),
+            "/trash/list" to ByteArray(0),
+            "/trash/summary" to ByteArray(0),
+            "/trash/restore" to RestoreRequest.ADAPTER.encode(RestoreRequest(trash_ids = listOf("x"))),
+            "/trash/delete" to TrashDeleteRequest.ADAPTER.encode(TrashDeleteRequest(trash_ids = listOf("x"))),
+        )
+        val gets = listOf(
+            "/file?id=${enc(file.path)}", "/upload?dir=${enc(root.path)}&upload=test-upload-9",
+        )
+
+        sharing.set(false)
+        routes.forEach { (path, body) -> assertRefused(send(path, body), path) }
+        gets.forEach { assertRefused(send(it, method = "GET"), it) }
+        assertRefused(put(ByteArray(10) { 1 }, 0, 10, "blocked.bin"), "PUT /upload")
+        // Refused means nothing happened.
+        assertTrue(File(root, "img1.jpg").exists() && !File(root, "renamed.jpg").exists(), "rename ran")
+        assertTrue(!File(root, "made").exists(), "mkdir ran")
+        assertTrue(File(root, "img0.jpg").exists() && File(root, "img2.jpg").exists(), "trash or move ran")
+        assertTrue(!File(root, "blocked.bin").exists(), "upload ran")
+
+        sharing.set(true)
+        assertEquals(200, send("/stat", routes[0].second).statusCode())
+        assertEquals(200, send("/hash", routes[1].second).statusCode())
+        assertEquals(200, send("/list", routes.first { it.first == "/list" }.second).statusCode())
+        assertEquals(200, send(gets[0], method = "GET").statusCode())
+        assertEquals(200, send("/trash/summary", ByteArray(0)).statusCode())
+    }
+
+    @Test
+    fun fileSharingOffKeepsHelloEventsMacDropClipboardAndCallsWorking() {
+        File(root, "staged-drop.txt").writeText("dropped")
+        sharing.set(false)
+        // /hello says so up front.
+        val hello = HelloResponse.ADAPTER.decode(send("/hello", method = "GET").body())
+        assertEquals(app.andmac.proto.FileSharingState.FILE_SHARING_OFF, hello.file_sharing)
+        // A staged offer is still readable and hashable; so is its text and ack.
+        val offer = send("/file?id=${URLEncoder.encode("drop:one", "UTF-8")}", method = "GET")
+        assertEquals(200, offer.statusCode())
+        assertEquals("dropped", String(offer.body()))
+        assertEquals(200, send("/hash", app.andmac.proto.HashRequest.ADAPTER.encode(app.andmac.proto.HashRequest(id = "drop:one"))).statusCode())
+        assertEquals(200, send("/drop/text", app.andmac.proto.DropText.ADAPTER.encode(app.andmac.proto.DropText(text = "hi"))).statusCode())
+        assertEquals(1, drops.texts.size)
+        assertEquals(200, send("/drop/ack", app.andmac.proto.DropAck.ADAPTER.encode(app.andmac.proto.DropAck(ids = listOf("drop:one")))).statusCode())
+        assertEquals(200, send("/drop/received", app.andmac.proto.DropReceived.ADAPTER.encode(app.andmac.proto.DropReceived(from = "Mac"))).statusCode())
+        // Mac -> phone drops: only Download and Download/MacHand can be made and uploaded into.
+        val ok = ItemResult.ADAPTER.decode(send("/mkdir", MakeFolderRequest.ADAPTER.encode(MakeFolderRequest(dir = root.path, name = "Download", existing_ok = true))).body())
+        assertEquals("", ok.error)
+        val download = File(root, "Download")
+        val dropDir = ItemResult.ADAPTER.decode(send("/mkdir", MakeFolderRequest.ADAPTER.encode(MakeFolderRequest(dir = download.path, name = "MacHand", existing_ok = true))).body())
+        assertEquals("", dropDir.error)
+        val content = ByteArray(64) { it.toByte() }
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        val up = send(
+            "/upload?dir=${URLEncoder.encode(File(download, "MacHand").path, "UTF-8")}&upload=drop-upload-1&name=a.bin&size=${content.size}&sha256=$sha",
+            content, "PUT",
+        )
+        assertEquals(200, up.statusCode())
+        assertTrue(File(download, "MacHand/a.bin").exists())
+        assertRefused(send("/mkdir", MakeFolderRequest.ADAPTER.encode(MakeFolderRequest(dir = root.path, name = "elsewhere"))), "mkdir outside macDrop")
+        assertRefused(send("/hash", app.andmac.proto.HashRequest.ADAPTER.encode(app.andmac.proto.HashRequest(id = File(root, "notes.txt").path))), "hash of a real file")
+        // Clipboard and calls are not files.
+        assertEquals(200, send("/clipboard/state", ByteArray(0)).statusCode())
+        assertEquals(200, send("/calls/action", app.andmac.proto.CallActionRequest.ADAPTER.encode(app.andmac.proto.CallActionRequest(key = "c1", action = app.andmac.proto.CallAction.CALL_ACTION_ANSWER))).statusCode())
+        assertEquals(200, send("/notifications/state".let { "/notifications/list" }, ByteArray(0)).statusCode())
+    }
+
+    @Test
+    fun theEventStreamSaysWhenFileSharingFlips() {
+        events().use { s ->
+            val first = s.next()
+            assertEquals(app.andmac.proto.FileSharingState.FILE_SHARING_ON, first.file_sharing)
+            sharing.set(false)
+            var e = s.next()
+            while (e.file_sharing == app.andmac.proto.FileSharingState.FILE_SHARING_UNKNOWN) e = s.next()
+            assertEquals(app.andmac.proto.FileSharingState.FILE_SHARING_OFF, e.file_sharing)
+            sharing.set(true)
+            e = s.next()
+            while (e.file_sharing == app.andmac.proto.FileSharingState.FILE_SHARING_UNKNOWN) e = s.next()
+            assertEquals(app.andmac.proto.FileSharingState.FILE_SHARING_ON, e.file_sharing)
+        }
+        // A stream opened while off starts off, and watches nothing.
+        sharing.set(false)
+        val before = watches.get()
+        events("?watch=${URLEncoder.encode(root.path, "UTF-8")}").use { s ->
+            assertEquals(app.andmac.proto.FileSharingState.FILE_SHARING_OFF, s.next().file_sharing)
+        }
+        assertTrue(watches.get() >= before)
     }
 }

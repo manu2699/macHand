@@ -49,14 +49,18 @@ struct BrowserView: View {
         HStack(spacing: 0) {
             Sidebar().frame(width: Theme.Size.sidebarWidth)
             VStack(spacing: 0) {
-                ToolbarBar()
+                ToolbarBar().disabled(model.filesOff)
                 if model.isSearching && model.inFolder {
                     SearchBar()
                 }
                 ZStack {
                     // Stays alive behind Trash and Storage, so coming back is instant.
-                    ThumbGrid().opacity(inTrash ? 0 : 1).accessibilityHidden(inTrash)
-                    if model.location == .trash { TrashView() }
+                    ThumbGrid().opacity(inTrash || model.filesOff ? 0 : 1).accessibilityHidden(inTrash || model.filesOff)
+                    if model.filesOff {
+                        StateView(symbol: "lock", title: "File sharing is off on \(model.deviceName)",
+                                  message: "Turn it on in macHand on your phone.")
+                    }
+                    else if model.location == .trash { TrashView() }
                     else if model.location == .storage { StorageView() }
                     else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
                     else if model.location == .notifications { NotificationsView() }
@@ -66,7 +70,7 @@ struct BrowserView: View {
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
                 .overlay(alignment: .bottom) { VStack(spacing: 0) { ClipToast(); Toast() } }
-                if !model.coversFiles { PathBar() }
+                if !model.coversFiles && !model.filesOff { PathBar() }
                 StatusBar()
             }
             .background(Glass(tint: Theme.windowGlass))
@@ -274,6 +278,8 @@ struct Sidebar: View {
     }
 
     private var groups: [SourceList.Group] {
+        // File sharing off: no volumes, no folders, no cleanup tools; the phone's card above keeps its other rows.
+        if !model.filesShared { return [] }
         let favorites = model.favorites.map {
             SourceList.Row(title: $0.name, symbol: $0.symbol, location: .folder($0.path))
         }

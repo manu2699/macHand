@@ -76,15 +76,15 @@ internal fun NotificationsCard(preview: String? = null, open: () -> Unit) {
     if (!granted) {
         val was = notificationAccessEverGranted(ctx) || preview == "home-revoked"
         if (was) {
-            ErrorCard("Notification sync stopped", "Notification access was turned off, so nothing reaches your Mac.") {
-                PrimaryButton("Grant access") { openAccessSettings(ctx) }
+            ErrorCard("Notification sync stopped", "Notification access was turned off.") {
+                PrimaryButton("Turn it back on") { openAccessSettings(ctx) }
             }
+            return
         }
         Glass(onClick = open) {
-            TileRow(
-                Icons.Bell, "Notification sync", if (was) "Needs attention" else "Off · needs notification access",
-                tileColor = Design.Grey, subtitleColor = Design.t.amber,
-            ) { if (was) Switch(false, null, enabled = false) else Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp) }
+            TileRow(Icons.Bell, "Notification sync", "Needs notification access", tileColor = Design.Grey, subtitleColor = Design.t.amber) {
+                Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp)
+            }
         }
         return
     }
@@ -97,12 +97,12 @@ internal fun NotificationsCard(preview: String? = null, open: () -> Unit) {
         TileRow(
             Icons.Bell, "Notification sync",
             when {
-                !enabled -> "Off · notifications stay on this phone"
+                !enabled -> "Off"
                 else -> listOfNotNull(
                     count?.let { "$it apps" },
                     if (last >= 0) "last sent ${ago(last)}" else null,
                     if (macs == 0 && queued > 0) "$queued waiting" else null,
-                ).joinToString(" · ").ifEmpty { "Active" }
+                ).joinToString(" · ").ifEmpty { "On" }
             },
             onClick = open,
         ) { Switch(enabled, { NotificationHub.setMirrorEnabled(it) }) }
@@ -135,32 +135,34 @@ internal fun NotificationsPage(preview: String?, back: () -> Unit, chooseApps: (
     LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
     PageHeader("Notification sync", back)
+    if (!granted) ErrorCard("Needs notification access", "Android has to let macHand read notifications first.") {
+        PrimaryButton("Allow access") { openAccessSettings(ctx) }
+    }
     Glass {
-        TileRow(Icons.Bell, "Send notifications to Mac", if (enabled) "Phone notifications appear on your Mac" else "Off · they stay on this phone") {
-            Switch(enabled, { NotificationHub.setMirrorEnabled(it) }, enabled = granted)
+        TileRow(
+            Icons.Bell, "Show on your Mac",
+            when {
+                !enabled -> "Off · notifications stay on this phone"
+                else -> listOfNotNull(
+                    if (sent > 0) "Last sent ${ago(now - sent)}" else "On",
+                    if (macs == 0 && queued > 0) "$queued waiting for your Mac" else null,
+                ).joinToString(" · ")
+            },
+        ) { Switch(enabled, { NotificationHub.setMirrorEnabled(it) }, enabled = granted) }
+    }
+    val callsOn = rules.callsEnabled
+    Glass {
+        TileRow(Icons.Bell, "Calls", if (callsOn) "Answer or decline from your Mac" else "Off", tileColor = Design.Grey) {
+            Switch(callsOn, { NotificationHub.setCallsEnabled(it) })
         }
     }
-    when {
-        !granted -> ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
-            PrimaryButton("Grant access") { openAccessSettings(ctx) }
-        }
-        !enabled -> StatusBanner("Off · nothing is sent to your Mac", ok = false)
-        else -> StatusBanner(
-            listOfNotNull(
-                apps?.let { (on, all) -> "Active · $on of $all apps" } ?: "Active",
-                if (sent > 0) "last sent ${ago(now - sent)}" else null,
-                if (macs == 0 && queued > 0) "$queued waiting for your Mac" else null,
-            ).joinToString(" · "),
-        )
-    }
-    SectionLabel("Apps")
     Glass(onClick = chooseApps) {
-        TileRow(Icons.Grid, "Choose apps", apps?.let { (on, all) -> "$on of $all apps send notifications" } ?: "Pick which apps send") {
+        TileRow(Icons.Grid, "Choose apps", apps?.let { (on, all) -> "$on of $all on" } ?: "Pick which apps send") {
             Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp)
         }
     }
     Text(
-        "Silent and ongoing notifications are skipped. Notifications go only to your paired Mac, encrypted, and are not stored in the cloud.",
+        "Silent and ongoing notifications are skipped. Encrypted, sent only to your paired Mac.",
         style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
     )
 }
@@ -192,8 +194,18 @@ private fun countApps(n: Int) = if (n == 1) "1 app" else "$n apps"
 @Composable
 internal fun AppsUndoBar() {
     val u by AppsUndo.pending.collectAsState()
-    val shown = u ?: return
-    LaunchedEffect(shown) { delay(6_000); if (AppsUndo.pending.value === shown) AppsUndo.pending.value = null }
+    var last by remember { mutableStateOf<RulesUndo?>(null) }
+    if (u != null) last = u
+    LaunchedEffect(u) { val now = u ?: return@LaunchedEffect; delay(6_000); if (AppsUndo.pending.value === now) AppsUndo.pending.value = null }
+    androidx.compose.animation.AnimatedVisibility(
+        u != null,
+        enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = .8f)) { it * 2 } + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically { it * 2 } + androidx.compose.animation.fadeOut(),
+    ) { last?.let { UndoBarBody(it) } }
+}
+
+@Composable
+private fun UndoBarBody(shown: RulesUndo) {
     val t = Design.t
     val bg = if (t.dark) Color(0xFFE6E6EA) else Color(0xFF2F3036)
     val fg = if (t.dark) Color(0xFF1B1B1F) else Color(0xFFE6E6EA)
@@ -247,20 +259,9 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
     DisposableEffect(Unit) { onDispose { AppsUndo.pending.value = null } }
 
     PageHeader("Choose apps", back)
-    Text(
-        "Only the apps you choose below are synced to your Mac.",
-        style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
-    )
-    val callsOn = rules.callsEnabled
-    Glass {
-        TileRow(Icons.Bell, "Calls", if (callsOn) "Incoming calls appear on your Mac" else "Off", tileColor = Design.Grey) {
-            Switch(callsOn, { NotificationHub.setCallsEnabled(it) })
-        }
-    }
-
     if (!granted) {
-        ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
-            PrimaryButton("Grant access", onClick = grant)
+        ErrorCard("Needs notification access", "Android has to let macHand read notifications first.") {
+            PrimaryButton("Allow access", onClick = grant)
         }
     }
     val list = apps
@@ -268,25 +269,20 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
         Text("Loading apps…", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(4.dp))
         return
     }
-    val on = list.count { it.enabled }
-    val now = System.currentTimeMillis()
-    StatusBanner(
-        if (!enabled) "Sync is off · nothing is sent to your Mac" else "Active · $on of ${list.size} apps" + if (sent > 0) " · last sent ${ago(now - sent)}" else "",
-        ok = enabled,
-    )
+    if (!enabled) StatusBanner("Notification sync is off, so nothing is sent yet", ok = false)
 
     val essentials = list.filter { it.essential.isNotEmpty() }
     if (essentials.isNotEmpty()) {
         val off = essentials.count { !it.enabled }
         Glass {
             if (off == 0) {
-                TileRow(Icons.Check, "Essentials are on", "${countApps(essentials.size)} you are likely to want on your Mac", tileColor = Design.t.primary) {
+                TileRow(Icons.Check, "Essentials are on", countApps(essentials.size), tileColor = Design.t.primary) {
                     TextAction("See which") { tab = ESSENTIALS; query = "" }
                 }
             } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TileRow(
-                    Icons.Bell, "Recommended: ${countApps(essentials.size)}",
-                    "Messaging, calls, email and calendar · $off ${if (off == 1) "is" else "are"} off", tileColor = Design.t.primary,
+                    Icons.Bell, "Essentials · ${countApps(essentials.size)}",
+                    "Messaging, calls, email, calendar · $off off", tileColor = Design.t.primary,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TonalButton("Turn on essentials", Modifier.weight(1f)) { AppsUndo.bulk(essentials, true) { "Turned on ${countApps(it)}" } }
@@ -340,8 +336,7 @@ internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
         }
     }
     Text(
-        if (tab == ESSENTIALS) "Picked from what the app is (messaging, calls, email, calendar, banking) and whether it sent a notification this week. Silent and ongoing notifications are skipped."
-        else "Select all and Deselect all change only the apps in this tab. Silent and ongoing notifications are skipped. Calls are not affected by these switches.",
+        if (tab == ESSENTIALS) "Chosen by kind of app and whether it notified you this week." else "Select all and Deselect all apply to this tab only.",
         style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
         color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
     )

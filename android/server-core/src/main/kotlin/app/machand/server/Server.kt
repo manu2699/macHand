@@ -40,6 +40,7 @@ import io.ktor.http.defaultForFile
 import io.ktor.http.toHttpDate
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.createApplicationPlugin
@@ -61,6 +62,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondFile
+import io.ktor.server.response.respondText
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
 import io.ktor.server.routing.delete
@@ -98,6 +100,9 @@ const val DEFAULT_SEARCH_LIMIT = 5_000
 const val MAX_SEARCH_LIMIT = 100_000
 const val UPLOAD_OFFSET = "Upload-Offset"
 const val PAIR_PROOF = "Pair-Proof"
+/** Header (and body) of the 403 a file route gives while File sharing is off. */
+const val FILE_SHARING_HEADER = "File-Sharing"
+const val FILE_SHARING_OFF = "file-sharing-off"
 
 class ServerConfig(
     val identity: TlsIdentity,
@@ -111,6 +116,8 @@ class ServerConfig(
     val activeHeartbeatMs: Long = 10_000,
     /** Told every request's method and path (the idle budget is checked against this log, 008). Null = no log. */
     val onRequest: ((String) -> Unit)? = null,
+    /** The owner's File sharing switch: while off, file routes answer 403 [FILE_SHARING_OFF]. */
+    val fileSharing: FileSharingSwitch = FileSharingSwitch(),
 )
 
 class AndMacServer(
@@ -227,6 +234,13 @@ class AndMacServer(
             }
         })
         routing {
+            // File sharing off: refuse before any file route runs (macDrop's own files and folder stay reachable).
+            intercept(ApplicationCallPipeline.Plugins) {
+                if (!config.fileSharing.on && isFileRoute(call)) {
+                    refuseFiles(call)
+                    finish()
+                }
+            }
             post("/pair") {
                 if (call.response.status() != null) return@post
                 val req = PairRequest.ADAPTER.decode(call.receive<ByteArray>())
@@ -253,6 +267,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
+                    file_sharing = sharingState(config.fileSharing.on),
                     capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard", "background", "calls", "macdrop"),
                     volumes = device.volumes(),
                 )
@@ -266,7 +281,9 @@ class AndMacServer(
             }
             post("/hash") {
                 val req = HashRequest.ADAPTER.decode(call.receive<ByteArray>())
-                val f = drops.resolveFile(req.id) ?: files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
+                val drop = drops.resolveFile(req.id)
+                if (drop == null && !config.fileSharing.on) return@post refuseFiles(call)
+                val f = drop ?: files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
                 val body = withContext(Dispatchers.IO) { hashOf(f) }
                 call.respondBytes(HashResponse.ADAPTER.encode(body), PROTO)
             }
@@ -346,7 +363,7 @@ class AndMacServer(
                 val watched = call.request.queryParameters["watch"].orEmpty()
                 val active = streamIsActive(call.request.queryParameters["mode"])
                 // An idle stream watches nothing: no folder, no media index (008).
-                val dir = if (watched.isEmpty() || !active) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
+                val dir = if (watched.isEmpty() || !active || !config.fileSharing.on) null else withContext(Dispatchers.IO) { files.resolveDirectory(watched) }
                 val fp = clientFingerprint(call)
                 if (active) powerTracker.activeStream(+1)
                 if (fp != null) {
@@ -461,6 +478,13 @@ class AndMacServer(
             }
             post("/mkdir") {
                 val req = MakeFolderRequest.ADAPTER.decode(call.receive<ByteArray>())
+                if (!config.fileSharing.on) {
+                    // Off: only the folders macDrop's own uploads need (Download, Download/MacHand, below it).
+                    val parent = withContext(Dispatchers.IO) { files.resolveDirectory(req.dir) }
+                    val volumeRoots = device.volumes().map { File(it.root_path).canonicalPath }
+                    val downloads = req.name == "Download" && parent?.canonicalPath in volumeRoots
+                    if (parent == null || !(downloads || isDropFolder(File(parent, req.name)))) return@post refuseFiles(call)
+                }
                 val result = withContext(Dispatchers.IO) {
                     attempt(req.dir) {
                         val parent = checkNotNull(files.resolveDirectory(req.dir)) { "not found" }
@@ -623,6 +647,10 @@ class AndMacServer(
         val subscription = notifications.subscribe { news.add(it); woken.trySend(Unit) }
         val clipSubscription = clipboard.subscribe { news.add(it); woken.trySend(Unit) }
         val dropSubscription = drops.subscribe { news.add(it); woken.trySend(Unit) }
+        val sharingSubscription = config.fileSharing.subscribe { on ->
+            news.add(Event(file_sharing = sharingState(on)))
+            woken.trySend(Unit)
+        }
         val watch = if (active) changes.watch(
             dir,
             onDir = { folder.set(true); woken.trySend(Unit) },
@@ -632,7 +660,7 @@ class AndMacServer(
         fun shape(volumes: List<Volume>) = volumes.map { Triple(it.id, it.total_bytes, it.free_bytes / FREE_SPACE_STEP) }
         try {
             var battery = withContext(Dispatchers.IO) { device.batteryPercent() }
-            var first = Event(battery_percent = battery)
+            var first = Event(battery_percent = battery, file_sharing = sharingState(config.fileSharing.on))
             var volumes = emptyList<Volume>()
             var inTrash = TrashSummary()
             if (active) {
@@ -652,9 +680,13 @@ class AndMacServer(
                 // A ringing phone is not made to wait for the debounce that batches notification bursts.
                 if (withTimeoutOrNull(waitMs) { woken.receive() } != null && news.none { it.calls.isNotEmpty() }) delay(EVENT_DEBOUNCE_MS)
                 if (ended()) return
+                // Nothing about files is news while File sharing is off.
+                val sharing = config.fileSharing.on
+                val folderNews = folder.getAndSet(false) && sharing
+                val libraryNews = library.getAndSet(false) && sharing
                 var event = Event(
-                    changed_dirs = if (folder.getAndSet(false)) listOf(watched) else emptyList(),
-                    library_changed = library.getAndSet(false),
+                    changed_dirs = if (folderNews) listOf(watched) else emptyList(),
+                    library_changed = libraryNews,
                 )
                 while (true) event = event.mergedWith(news.poll() ?: break)
                 val now = System.nanoTime()
@@ -698,6 +730,7 @@ class AndMacServer(
             subscription.close()
             clipSubscription.close()
             dropSubscription.close()
+            sharingSubscription.close()
         }
     }
 
@@ -746,6 +779,36 @@ class AndMacServer(
     }
 
     private val UNPAIRED_PATHS = setOf("/pair", "/pair/scanned")
+
+    private fun sharingState(on: Boolean) =
+        if (on) app.andmac.proto.FileSharingState.FILE_SHARING_ON else app.andmac.proto.FileSharingState.FILE_SHARING_OFF
+
+    private suspend fun refuseFiles(call: ApplicationCall) {
+        call.response.header(FILE_SHARING_HEADER, "off")
+        call.respondText(FILE_SHARING_OFF, status = HttpStatusCode.Forbidden)
+    }
+
+    /**
+     * Whether [call] touches the phone's files (so File sharing off refuses it). macDrop keeps its own: a staged
+     * offer through /file, and uploads into Download/MacHand. /hash and /mkdir decide for themselves (their ids are in the body).
+     */
+    private fun isFileRoute(call: ApplicationCall): Boolean {
+        val path = call.request.path()
+        return when {
+            path == "/file" -> call.request.queryParameters["id"]?.let { drops.resolveFile(it) } == null
+            path == "/upload" -> call.request.queryParameters["dir"]?.let { files.resolveDirectory(it) }?.let { isDropFolder(it) } != true
+            path == "/hash" || path == "/mkdir" -> false
+            else -> path in FILE_PATHS || path.startsWith("/trash/")
+        }
+    }
+
+    /** macDrop's folder on the phone: Download/MacHand and below. */
+    private fun isDropFolder(dir: File): Boolean =
+        Regex(".*/Download/MacHand(/.*)?").matches(dir.path.replace('\\', '/').trimEnd('/'))
+
+    private val FILE_PATHS = setOf(
+        "/stat", "/trash", "/tree", "/search", "/storage", "/info", "/list", "/thumbs", "/rename", "/move",
+    )
 
     private suspend fun uploadTarget(call: ApplicationCall): Pair<File, String>? {
         val dir = call.request.queryParameters["dir"]?.let { files.resolveDirectory(it) }

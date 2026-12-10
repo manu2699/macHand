@@ -8,6 +8,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -61,6 +64,25 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -223,14 +245,17 @@ fun Glass(
     padding: Dp = 16.dp, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = Design.t
+    val source = remember { MutableInteractionSource() }
     val base = modifier
+        .staggered()
         .fillMaxWidth()
+        .then(if (onClick != null) Modifier.pressScale(source) else Modifier)
         .shadow(30.dp, shape, ambientColor = t.glassShadow, spotColor = t.glassShadow)
         .clip(shape)
         .background(t.glassFill)
         .border(1.dp, t.glassBorder, shape)
-    val m = if (onClick != null) base.clickable(onClick = onClick) else base
-    Column(m.padding(padding), content = content)
+    val m = if (onClick != null) base.clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick) else base
+    Column(m.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)).padding(padding), content = content)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -312,10 +337,12 @@ private fun ButtonBase(
     text: String, onClick: () -> Unit, modifier: Modifier, icon: ImageVector?, fg: Color,
     bg: Modifier, border: BorderStroke? = null, enabled: Boolean = true,
 ) {
+    val source = remember { MutableInteractionSource() }
     Row(
-        modifier.height(44.dp).clip(Design.ButtonShape).then(bg)
+        modifier.pressScale(source, .96f).height(44.dp).clip(Design.ButtonShape).then(bg)
             .then(if (border != null) Modifier.border(border, Design.ButtonShape) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
+            .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Glyph(icon, fg, 18.dp)
@@ -347,12 +374,14 @@ fun TextAction(text: String, modifier: Modifier = Modifier, color: Color = Desig
 fun Switch(checked: Boolean, onChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
     val t = Design.t
     val shape = RoundedCornerShape(16.dp)
+    val track by animateColorAsState(if (checked) t.switchOn else t.switchOff, tween(220), label = "switch-track")
+    val x by animateDpAsState(if (checked) 22.dp else 2.dp, spring(dampingRatio = .62f, stiffness = Spring.StiffnessMediumLow), label = "switch-thumb")
     Box(
-        Modifier.alpha(if (enabled) 1f else .5f).size(51.dp, 31.dp).clip(shape).background(if (checked) t.switchOn else t.switchOff)
+        Modifier.alpha(if (enabled) 1f else .5f).size(51.dp, 31.dp).clip(shape).background(track)
             .then(if (onChange != null && enabled) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) } else Modifier),
     ) {
         Box(
-            Modifier.padding(start = if (checked) 22.dp else 2.dp, top = 2.dp).size(27.dp)
+            Modifier.padding(start = x, top = 2.dp).size(27.dp)
                 .shadow(2.dp, CircleShape, ambientColor = Color.Black.copy(alpha = .25f), spotColor = Color.Black.copy(alpha = .25f))
                 .clip(CircleShape).background(Color(0xFFFEFEFE)),
         )
@@ -362,8 +391,9 @@ fun Switch(checked: Boolean, onChange: ((Boolean) -> Unit)?, enabled: Boolean = 
 @Composable
 fun ProgressBar(fraction: Float, color: Color = Design.t.primary, modifier: Modifier = Modifier) {
     val t = Design.t
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600, easing = FastOutSlowInEasing), label = "progress")
     Box(modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(t.track)) {
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(color, size = size.copy(width = size.width * fraction.coerceIn(0f, 1f))) })
+        Box(Modifier.fillMaxSize().drawBehind { drawRoundRect(color, size = size.copy(width = size.width * f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())) })
     }
 }
 
@@ -372,7 +402,7 @@ fun ProgressBar(fraction: Float, color: Color = Design.t.primary, modifier: Modi
 fun InfoBanner(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier) {
     val t = Design.t
     Row(
-        modifier.fillMaxWidth().clip(Design.CardShape).background(t.infoBg).padding(14.dp),
+        modifier.staggered().fillMaxWidth().clip(Design.CardShape).background(t.infoBg).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top,
     ) {
         if (icon != null) Glyph(icon, t.primary, 20.dp)
@@ -384,7 +414,7 @@ fun InfoBanner(text: String, icon: ImageVector? = null, modifier: Modifier = Mod
 @Composable
 fun ErrorCard(title: String, text: String, content: @Composable ColumnScope.() -> Unit = {}) {
     val t = Design.t
-    Column(Modifier.fillMaxWidth().clip(Design.ListCardShape).background(t.errBg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.staggered().fillMaxWidth().clip(Design.ListCardShape).background(t.errBg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Glyph(Icons.Warning, t.errFg, 22.dp)
             Column {
@@ -403,7 +433,7 @@ fun StatusBanner(text: String, ok: Boolean = true) {
     val bg = if (ok) t.okBg else t.idleBg
     val fg = if (ok) t.okFg else t.idleFg
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.staggered().fillMaxWidth().animateContentSize().clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (ok) Glyph(Icons.Check, fg, 16.dp)
@@ -446,10 +476,9 @@ fun Checklist(items: List<String>) {
 fun PagerDots(count: Int, active: Int) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         repeat(count) {
-            Box(
-                Modifier.size(if (it == active) 24.dp else 8.dp, 8.dp).clip(RoundedCornerShape(4.dp))
-                    .background(if (it == active) Design.t.primary else Design.t.dotInactive),
-            )
+            val w by animateDpAsState(if (it == active) 24.dp else 8.dp, spring(dampingRatio = .7f, stiffness = Spring.StiffnessLow), label = "dot")
+            val c by animateColorAsState(if (it == active) Design.t.primary else Design.t.dotInactive, tween(300), label = "dot-color")
+            Box(Modifier.size(w, 8.dp).clip(RoundedCornerShape(4.dp)).background(c))
         }
     }
 }
@@ -463,7 +492,7 @@ fun StepBadge(n: Int) {
 
 @Composable
 fun SectionLabel(text: String) =
-    Text(text.uppercase(), style = Type.Section, color = Design.t.secondary, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
+    Text(text.uppercase(), style = Type.Section, color = Design.t.secondary, modifier = Modifier.staggered().padding(start = 4.dp, top = 10.dp))
 
 /** Back arrow and title, used by pushed pages. */
 @Composable
@@ -503,27 +532,68 @@ fun SearchPill(value: String, onChange: (String) -> Unit) {
     }
 }
 
-enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), Clipboard("Clipboard", Icons.Clipboard), Settings("Settings", Icons.Gear) }
+enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), MacDrop("macDrop", Icons.Send), Clipboard("Clipboard", Icons.Clipboard) }
 
+/** Height of the floating [TabBar] plus the gap below it: content scrolls this far clear of it (the nav bar is added). */
+val TabBarClearance = 72.dp + 12.dp
+
+/**
+ * A floating pill, inset from the screen edges: translucent glass, hairline border, soft shadow. The selected tab
+ * sits in its own inner pill, which springs from tab to tab.
+ */
 @Composable
 fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val t = Design.t
-    Row(
-        Modifier.fillMaxWidth().background(t.glassFill.compositeOver(t.backdropBase)).drawBehind {
-            drawLine(t.tabBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-        }.windowInsetsPadding(WindowInsets.navigationBars).height(64.dp).padding(horizontal = 8.dp, vertical = 9.dp),
+    val outer = RoundedCornerShape(36.dp)
+    val inner = RoundedCornerShape(28.dp)
+    val index = Tab.entries.indexOf(selected)
+    // The bar is a touch more opaque than a card: it floats over scrolling content.
+    val fill = if (t.dark) Color(0xFF1C1C21).copy(alpha = .95f) else Color.White.copy(alpha = .96f)
+    val pillFill = if (t.dark) Color.White.copy(alpha = .13f) else Color.White
+    val pillBorder = if (t.dark) Color.White.copy(alpha = .10f) else Color(0xFF3C468C).copy(alpha = .06f)
+    Box(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            .shadow(28.dp, outer, ambientColor = t.glassShadow, spotColor = t.glassShadow)
+            .clip(outer).background(fill).border(1.dp, t.glassBorder, outer)
+            .height(72.dp).padding(6.dp),
     ) {
-        Tab.entries.forEach { tab ->
-            val c = if (tab == selected) t.primary else t.tabInactive
-            Column(
-                Modifier.weight(1f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tab) },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Glyph(tab.icon, c, 24.dp)
-                Text(tab.label, style = Type.Tab, color = c)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val slot = maxWidth / Tab.entries.size
+            val x by animateDpAsState(slot * index, spring(dampingRatio = .72f, stiffness = Spring.StiffnessMediumLow), label = "tab-pill")
+            Box(
+                Modifier.offset(x = x).width(slot).fillMaxHeight()
+                    .shadow(if (t.dark) 0.dp else 10.dp, inner, ambientColor = t.glassShadow, spotColor = t.glassShadow)
+                    .clip(inner).background(pillFill).border(1.dp, pillBorder, inner),
+            )
+            Row(Modifier.fillMaxSize()) {
+                Tab.entries.forEach { tab ->
+                    val on = tab == selected
+                    val c by animateColorAsState(if (on) t.primary else t.tabInactive, tween(220), label = "tab")
+                    val lift by animateFloatAsState(if (on) 1.08f else 1f, spring(dampingRatio = .45f, stiffness = Spring.StiffnessMedium), label = "tab-lift")
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(inner)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(tab) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                    ) {
+                        Glyph(tab.icon, c, 24.dp, Modifier.graphicsLayer { scaleX = lift; scaleY = lift })
+                        Text(tab.label, style = Type.Tab, color = c, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
             }
         }
     }
+}
+
+/** The gear at the top right of each top-level tab: opens Settings. */
+@Composable
+fun SettingsGear(onClick: () -> Unit) {
+    val t = Design.t
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(44.dp).pressScale(source, .88f).clip(CircleShape)
+            .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(Icons.Gear, t.secondary, 24.dp) }
 }
 
 @Composable
@@ -531,3 +601,76 @@ fun Spacer(h: Dp) = Spacer(Modifier.height(h))
 
 @Composable
 fun HSpacer(w: Dp) = Spacer(Modifier.width(w))
+
+// ---------------------------------------------------------------------------------------------
+// Motion. Short, springy, never in the way; Android's animator scale (Remove animations) turns it all off.
+// ---------------------------------------------------------------------------------------------
+
+object Motion {
+    /** Each card on a page arrives this much after the one above it. */
+    const val StaggerMs = 45
+    const val EnterMs = 320
+}
+
+/** Shrinks a touch while pressed, springs back on release. */
+fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = .975f): Modifier = composed {
+    val down by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (down) pressed else 1f, spring(dampingRatio = .55f, stiffness = Spring.StiffnessMedium), label = "press")
+    graphicsLayer { scaleX = s; scaleY = s }
+}
+
+/** Hands out arrival order to the cards of one page; cards that show up later arrive at once. */
+class Stagger {
+    private val start = android.os.SystemClock.uptimeMillis()
+    private var n = 0
+    fun next(): Int = if (android.os.SystemClock.uptimeMillis() - start > 500) 0 else n++
+}
+
+val LocalStagger = compositionLocalOf<Stagger?> { null }
+
+/** [appear] in the order the page lays cards out; nothing outside a page. */
+fun Modifier.staggered(): Modifier = composed {
+    val s = LocalStagger.current ?: return@composed Modifier
+    val i = remember { s.next() }
+    Modifier.appear(i)
+}
+
+/** Fades and rises into place when first shown, [index] steps after the page opened. */
+fun Modifier.appear(index: Int = 0): Modifier = composed {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay((index.coerceAtMost(8) * Motion.StaggerMs).toLong())
+        a.animateTo(1f, tween(Motion.EnterMs, easing = FastOutSlowInEasing))
+    }
+    graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 14.dp.toPx() }
+}
+
+/** A dot that breathes: live status (connected, sending). */
+@Composable
+fun LiveDot(color: Color, size: Dp = 8.dp) {
+    val pulse = rememberInfiniteTransition(label = "live")
+    val ring by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "ring")
+    Box(Modifier.size(size * 2.4f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(size * (1f + ring * 1.4f)).graphicsLayer { alpha = (1f - ring) * .45f }.clip(CircleShape).background(color),
+        )
+        Box(Modifier.size(size).clip(CircleShape).background(color))
+    }
+}
+
+/** Soft rings spreading out behind [content]: the phone is out there, waiting to be found. */
+@Composable
+fun Radar(color: Color, size: Dp, content: @Composable () -> Unit) {
+    val wave = rememberInfiniteTransition(label = "radar")
+    val p by wave.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart), label = "wave")
+    Box(Modifier.size(size * 1.9f), contentAlignment = Alignment.Center) {
+        listOf(0f, .5f).forEach { offset ->
+            val q = (p + offset) % 1f
+            Box(
+                Modifier.size(size * (1f + q * .9f)).graphicsLayer { alpha = (1f - q) * .22f }
+                    .border(2.dp, color, CircleShape),
+            )
+        }
+        content()
+    }
+}

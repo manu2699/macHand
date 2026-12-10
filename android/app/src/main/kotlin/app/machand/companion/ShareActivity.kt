@@ -39,7 +39,7 @@ class ShareActivity : Activity() {
             val problems = MacDrop.send(context, items)
             runOnUiThread {
                 if (problems.isNotEmpty()) {
-                    Toast.makeText(this, "Could not read ${problems.size} item(s): ${problems.first()}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Couldn’t read ${if (problems.size == 1) "1 item" else "${problems.size} items"}: ${problems.first()}", Toast.LENGTH_LONG).show()
                 }
                 finish()
             }

@@ -45,6 +45,12 @@ final class AppModel: ObservableObject {
     /// "Wi-Fi" or "USB cable".
     @Published var linkName = ""
     @Published var volumes: [Andmac_V1_Volume] = []
+    /// The owner's File sharing switch on the phone. Off: no file list, no volumes; the rest keeps working.
+    @Published private(set) var filesShared = true
+    /// Whether the screen on show is made of the phone's files (not Notifications, Clipboard or macDrop).
+    var showsFiles: Bool { location != .notifications && location != .clipboard && location != .macDrop }
+    /// File sharing is off and the window is on a files screen: it shows the calm explanation instead.
+    var filesOff: Bool { !filesShared && showsFiles }
     @Published var favorites: [Favorite] = []
 
     @Published var location: Location = .folder("")
@@ -521,6 +527,8 @@ final class AppModel: ObservableObject {
                 batteryPercent = Int(c.hello.device.batteryPercent)
                 linkName = c.transport == .adb ? "USB" : "Wi-Fi"
                 volumes = c.hello.volumes
+                filesShared = c.hello.fileSharing != .fileSharingOff
+                c.client.onFileSharingOff = { [weak self] in Task { @MainActor in self?.fileSharingChanged(false) } }
                 capabilities = Set(c.hello.capabilities)
                 pairedDevices = (try? store.devices()) ?? pairedDevices   // the saved address may have moved
                 rootPath = c.hello.volumes.first?.rootPath ?? "/"
@@ -629,6 +637,7 @@ final class AppModel: ObservableObject {
                     return try? await Connector.connect(device, store: store, via: transport).client
                 }
                 guard !Task.isCancelled, self.mode == .active, self.conn?.client === client0 else { return }
+                guard self.filesShared else { return }     // nothing to list; coming back on starts this again
                 let back = self.resume
                 self.resume = nil
                 let start = ProcessInfo.processInfo.environment["ANDMAC_START_PATH"]   // env: dev aid
@@ -639,6 +648,17 @@ final class AppModel: ObservableObject {
         } catch {
             self.error = Plain.message(error)
         }
+    }
+
+    /// The owner flipped File sharing on the phone (the event stream says so, or a file call was refused).
+    /// Off: let go of the listing and show the explanation. On: wake the explorer again where the Mac left off.
+    func fileSharingChanged(_ on: Bool) {
+        guard on != filesShared else { return }
+        filesShared = on
+        Trace.note("file sharing: \(on ? "on" : "off")")
+        guard mode == .active else { return }
+        deactivate()
+        activate()
     }
 
     /// Active → Idle: let go of everything the explorer holds, keeping the place for next time.
@@ -820,6 +840,13 @@ final class AppModel: ObservableObject {
     }
 
     func go(_ target: Location, remember: Bool = true) {
+        // File sharing off: a files screen is only a place to say so; nothing is asked of the phone.
+        if !filesShared, target != .notifications, target != .clipboard, target != .macDrop {
+            record(leavingFor: target, remember)
+            location = target
+            if case .folder(let p) = target { path = p }
+            return
+        }
         switch target {
         case .trash: openTrash(remember: remember)
         case .folder(let p): open(p, remember: remember)

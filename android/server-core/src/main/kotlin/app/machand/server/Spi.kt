@@ -140,3 +140,24 @@ interface MetaEnricher {
     fun search(query: String, under: File, kinds: Set<FileKind>, filter: SearchFilter = SearchFilter()):
         List<Pair<String, MediaMeta>> = emptyList()
 }
+
+/**
+ * The owner's "File sharing" switch (on by default). While off, the server refuses every file route; the app flips
+ * it and open event streams tell the Mac at once.
+ */
+class FileSharingSwitch(initial: Boolean = true) {
+    @Volatile var on: Boolean = initial
+        private set
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+    fun set(value: Boolean) {
+        if (on == value) return
+        on = value
+        listeners.forEach { it(value) }
+    }
+
+    fun subscribe(listener: (Boolean) -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners -= listener }
+    }
+}
