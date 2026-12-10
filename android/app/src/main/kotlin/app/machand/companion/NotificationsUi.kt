@@ -30,7 +30,9 @@ import app.machand.companion.ui.ErrorCard
 import app.machand.companion.ui.FilterChip
 import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Icons
+import app.machand.companion.ui.PageHeader
 import app.machand.companion.ui.PrimaryButton
+import app.machand.companion.ui.SectionLabel
 import app.machand.companion.ui.SearchPill
 import app.machand.companion.ui.StatusBanner
 import app.machand.companion.ui.Switch
@@ -47,9 +49,9 @@ internal fun notificationAccessEverGranted(ctx: android.content.Context) =
 private fun openAccessSettings(ctx: android.content.Context) =
     ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 
-/** Home: whether notifications reach the Mac, and the one step that is missing when they do not (006). */
+/** Home row: whether notifications reach the Mac, and the one step that is missing when they do not (006). Opens [NotificationsPage]. */
 @Composable
-internal fun NotificationsCard(preview: String? = null, openApps: () -> Unit) {
+internal fun NotificationsCard(preview: String? = null, open: () -> Unit) {
     val ctx = LocalContext.current
     val realGranted by NotificationHub.granted.collectAsState()
     val granted = realGranted && preview != "home-revoked"
@@ -64,13 +66,13 @@ internal fun NotificationsCard(preview: String? = null, openApps: () -> Unit) {
     if (!granted) {
         val was = notificationAccessEverGranted(ctx) || preview == "home-revoked"
         if (was) {
-            ErrorCard("Notification mirror stopped", "Notification access was turned off, so nothing reaches your Mac.") {
+            ErrorCard("Notification sync stopped", "Notification access was turned off, so nothing reaches your Mac.") {
                 PrimaryButton("Grant access") { openAccessSettings(ctx) }
             }
         }
-        Glass(onClick = if (was) null else ({ openAccessSettings(ctx) })) {
+        Glass(onClick = open) {
             TileRow(
-                Icons.Bell, "Notifications", if (was) "Needs attention" else "Off · needs notification access",
+                Icons.Bell, "Notification sync", if (was) "Needs attention" else "Off · needs notification access",
                 tileColor = Design.Grey, subtitleColor = Design.t.amber,
             ) { if (was) Switch(false, null, enabled = false) else Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp) }
         }
@@ -83,16 +85,16 @@ internal fun NotificationsCard(preview: String? = null, openApps: () -> Unit) {
     val last = if (demo) 120_000L else if (sent > 0) now - sent else -1L
     Glass {
         TileRow(
-            Icons.Bell, "Notifications",
+            Icons.Bell, "Notification sync",
             when {
-                !enabled -> "Off"
+                !enabled -> "Off · notifications stay on this phone"
                 else -> listOfNotNull(
                     count?.let { "$it apps" },
                     if (last >= 0) "last sent ${ago(last)}" else null,
                     if (macs == 0 && queued > 0) "$queued waiting" else null,
                 ).joinToString(" · ").ifEmpty { "Active" }
             },
-            onClick = openApps,
+            onClick = open,
         ) { Switch(enabled, { NotificationHub.setMirrorEnabled(it) }) }
     }
 }
@@ -106,9 +108,57 @@ private fun ago(ms: Long): String = when {
 private val MESSAGING = listOf("whatsapp", "telegram", "messaging", "mms", "sms", "signal", "thoughtcrime", "orca", "discord", "viber", "line", "wechat", "messenger", "slack", "teams")
 private val TILES = listOf(0xFF2F9E5B, 0xFF25A35A, 0xFFC5483C, 0xFF2A8FD4, 0xFFD0603A, 0xFF8A8F98, 0xFF4A6FA5).map { Color(it) }
 
-/** The Apps tab: one switch per app (006). Silent and ongoing notifications are skipped whatever is chosen here. */
+/** The Notification sync feature screen (006): the switch, what is sent, and the way to the per-app rules. */
 @Composable
-internal fun AppsTab(grant: () -> Unit) {
+internal fun NotificationsPage(preview: String?, back: () -> Unit, chooseApps: () -> Unit) {
+    val ctx = LocalContext.current
+    val granted by NotificationHub.granted.collectAsState()
+    val enabled by NotificationHub.mirrorEnabled.collectAsState()
+    val macs by NotificationHub.macs.collectAsState()
+    val queued by NotificationHub.queued.collectAsState()
+    val sent by NotificationHub.lastSentMs.collectAsState()
+    val rules by NotificationHub.rules.collectAsState()
+    var apps by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(rules) {
+        apps = withContext(Dispatchers.IO) { runCatching { NotificationHub.apps().apps.let { l -> l.count { it.enabled } to l.size } }.getOrNull() }
+    }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
+
+    PageHeader("Notification sync", back)
+    Glass {
+        TileRow(Icons.Bell, "Send notifications to Mac", if (enabled) "Phone notifications appear on your Mac" else "Off · they stay on this phone") {
+            Switch(enabled, { NotificationHub.setMirrorEnabled(it) }, enabled = granted)
+        }
+    }
+    when {
+        !granted -> ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
+            PrimaryButton("Grant access") { openAccessSettings(ctx) }
+        }
+        !enabled -> StatusBanner("Off · nothing is sent to your Mac", ok = false)
+        else -> StatusBanner(
+            listOfNotNull(
+                apps?.let { (on, all) -> "Active · $on of $all apps" } ?: "Active",
+                if (sent > 0) "last sent ${ago(now - sent)}" else null,
+                if (macs == 0 && queued > 0) "$queued waiting for your Mac" else null,
+            ).joinToString(" · "),
+        )
+    }
+    SectionLabel("Apps")
+    Glass(onClick = chooseApps) {
+        TileRow(Icons.Grid, "Choose apps", apps?.let { (on, all) -> "$on of $all apps send notifications" } ?: "Pick which apps send") {
+            Glyph(Icons.ChevronRight, Color(0xFF79767D), 20.dp)
+        }
+    }
+    Text(
+        "Silent and ongoing notifications are skipped. Notifications go only to your paired Mac, encrypted, and are not stored in the cloud.",
+        style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+    )
+}
+
+/** Choose apps: one switch per app (006). Silent and ongoing notifications are skipped whatever is chosen here. */
+@Composable
+internal fun AppsPage(back: () -> Unit, grant: () -> Unit) {
     var apps by remember { mutableStateOf<List<NotificationApp>?>(null) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
@@ -118,10 +168,8 @@ internal fun AppsTab(grant: () -> Unit) {
     val sent by NotificationHub.lastSentMs.collectAsState()
     LaunchedEffect(rules) { apps = withContext(Dispatchers.IO) { NotificationHub.apps().apps } }
 
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Mirror", Modifier.weight(1f), style = Type.ScreenTitle, color = Design.t.text)
-        Switch(enabled, { NotificationHub.setMirrorEnabled(it) })
-    }
+    PageHeader("Choose apps", back)
+
     if (!granted) {
         ErrorCard("Notification access is off", "Turn it on so your apps' notifications can reach your Mac.") {
             PrimaryButton("Grant access", onClick = grant)
@@ -135,7 +183,7 @@ internal fun AppsTab(grant: () -> Unit) {
     val on = list.count { it.enabled }
     val now = System.currentTimeMillis()
     StatusBanner(
-        if (!enabled) "Off · nothing is sent to your Mac" else "Active · $on of ${list.size} apps" + if (sent > 0) " · last sent ${ago(now - sent)}" else "",
+        if (!enabled) "Sync is off · nothing is sent to your Mac" else "Active · $on of ${list.size} apps" + if (sent > 0) " · last sent ${ago(now - sent)}" else "",
         ok = enabled,
     )
     SearchPill(query) { query = it }

@@ -1,40 +1,49 @@
-# and-mac
+# and-mac (MacHand)
 
-Connect an Android phone to a Mac with the kind of integration an iPhone gets — starting with a
-genuinely good file explorer, then growing into continuity-style features.
+Connect an Android phone to a Mac with the kind of integration an iPhone gets. The core of MacHand is
+**connected features between Android and Mac**: notification sync, clipboard sharing, and (planned) macDrop
+quick share. The file explorer is one of those features, not the headline.
 
-> Status: Phase 1 is built. **Phase 2 (Finder integration) is deferred. Phase 3 is in progress**, in this
-> order: notifications mirror (see 006), then clipboard, then SMS.
+> Status: Phase 1 (file explorer) is built. **Phase 2 (Finder integration) is deferred. Phase 3 (connected
+> features) is in progress**: notification sync (006) and clipboard sharing (007) exist; macDrop (quick share) is
+> planned next; SMS after that. The product pivot: the Android app and the product story centre on what the two
+> devices do together, not on "mirroring" the phone.
 
 ## Problem
 
-Existing tools each get half of it right:
+An iPhone and a Mac just work together: a copy on one pastes on the other, a notification shows up in both
+places, a file drops across in a second. An Android phone and a Mac get none of that without stitching tools
+together, and each tool gets only part of it:
 
 - **OpenMTP** — transfers work, but browsing/previewing is poor. Slow folder listing, weak or
   no thumbnails, no real preview. MTP on macOS is also flaky (macOS's own camera daemon grabs
   the device).
 - **LocalSend** — transfers work, but it is a "send a file" tool, not an explorer. No browsing,
-  no previews.
+  no previews, nothing continuous.
+- Notifications, clipboard and quick share are each a separate app (or missing) on Android↔Mac.
 
-Because of this, the owner's real cleanup workflow today is:
-explore and delete **on the phone** → then move the leftovers to the Mac. The phone screen is the
-bottleneck. The goal is to do the whole review-delete-move loop **from the Mac**.
+The owner's cleanup workflow shows the gap: explore and delete **on the phone**, then move the leftovers to
+the Mac. The phone screen is the bottleneck. The goal is for the two devices to behave as one set: act on the
+phone's stuff from the Mac, and move things between them without thinking about it.
 
 ## Product principles
 
-1. **Browsing must feel local.** Opening DCIM with thousands of photos should show a usable grid
-   immediately, never a spinner.
-2. **Preview everything without copying first.** Images, video, audio, documents — open
-   instantly from the phone.
-3. **Cleanup is the core use case**, not an afterthought. Keyboard-first review, safe delete,
-   batch moves.
-4. **Safe by default.** Deletes go to a recoverable trash; moves verify before removing the
-   original.
-5. **Wired and wireless are the same experience.** Transport is an implementation detail to the
-   user.
-6. **Feel native on macOS** (Finder-like interactions, Quick Look-style preview, drag and drop).
+1. **Connected, not mirrored.** Features are things the two devices do together (sync a notification, share a
+   clipboard, drop a file). The phone's screen is never the interface; we do not present anything as a
+   "mirror" of the phone.
+2. **One pairing, every feature.** Pair once; each feature is a switch on top of the same trusted, encrypted
+   connection. Wired and wireless are the same experience; transport is an implementation detail.
+3. **Safe and private by default.** Nothing leaves the phone except to a paired Mac. Clipboard secrets are
+   never shared; deletes go to a recoverable trash; moves verify before removing the original.
+4. **Honest about Android limits.** Android restricts background clipboard reads and notification access.
+   Say plainly what needs a tap and why, instead of pretending it is automatic.
+5. **Browsing must feel local; preview without copying** (the file explorer). Opening DCIM with thousands of
+   photos shows a usable grid immediately; images, video, audio and documents open instantly from the phone.
+6. **Cleanup is a core use case** of the explorer: keyboard-first review, safe delete, batch moves.
+7. **Feel native on macOS** (Finder-like interactions, Quick Look-style preview, drag and drop, notification
+   banners) and on Android (the app is a status-and-settings surface, quiet by design).
 
-## Scope — Phase 1: File exploration, preview, transfer (current focus)
+## Scope — Phase 1: File exploration, preview, transfer (built)
 
 ### Connect
 - Wireless: discover the phone automatically on the same network; one-time pairing (e.g. QR).
@@ -78,17 +87,18 @@ bottleneck. The goal is to do the whole review-delete-move loop **from the Mac**
 - Storage breakdown view (what is using space, by folder and by type).
 - "Already on Mac" marker: show which phone files have already been backed up.
 
-## Later phases (not now)
+## Phases and features
 
 | Phase | Feature | Notes |
 |---|---|---|
-| 2 | Finder integration | Phone appears in Finder sidebar, browsable like a drive |
-| 3 | Clipboard sharing | Both directions; Android restricts background clipboard access |
-| 3 | Notifications mirror | See/dismiss phone notifications on Mac |
-| 3 | Messaging | Read/reply SMS from Mac (RCS has no public API) |
-| 4 | Phone screen mirror + control | Like iPhone Mirroring |
+| 1 | File explorer | Built. Browse, preview, transfer, cleanup tools (scope below) |
+| 2 | Finder integration | Deferred. Phone appears in Finder sidebar, browsable like a drive |
+| 3 | Notification sync | Built (006). Phone notifications on the Mac, dismiss/act from the Mac; per-app rules |
+| 3 | Clipboard sharing | Built (007). Mac→phone automatic; phone→Mac is one tap (Android blocks background reads) |
+| 3 | macDrop (quick share) | Planned, next. Send a file/link instantly from either side; decision doc to come |
+| 3 | Messaging | Later. Read/reply SMS from Mac (RCS has no public API) |
+| 4 | Phone screen mirror + control | Like iPhone Mirroring (the only place "mirror" is accurate) |
 | 4 | Phone as webcam | Appears as a camera in every Mac app |
-| 4 | Quick share | Send a file/link instantly from either side |
 
 ## Non-goals (for now)
 
@@ -120,8 +130,10 @@ before working on that area.
 - [005 — File ids](docs/decisions/005-file-ids.md): opaque ids; MediaStore `_id` for indexed files
   (survives rename/move), path fallback.
 
-- [006 — Notifications mirror](docs/decisions/006-notifications.md): NotificationListenerService on the
+- [006 — Notification sync](docs/decisions/006-notifications.md) (file name and wire names keep "mirror"): NotificationListenerService on the
   phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
+- [007 — Clipboard sharing](docs/decisions/007-clipboard.md): Mac→phone automatic, phone→Mac by share sheet /
+  Quick Settings tile / button (Android blocks background reads), no queue, secrets never shared.
 
 ## Open decisions (to discuss before building)
 
