@@ -16,6 +16,7 @@ struct PathBar: View {
         if model.location == .duplicates { return [phone, ("Duplicates", "square.on.square", .duplicates)] }
         if model.location == .notifications { return [phone, ("Notifications", "bell", .notifications)] }
         if model.location == .clipboard { return [phone, ("Clipboard", "doc.on.clipboard", .clipboard)] }
+        if model.location == .macDrop { return [phone, ("macDrop", "paperplane", .macDrop)] }
         return model.crumbs.map { c in
             let volume = model.volumes.first { $0.rootPath == c.path }
             return (c.name, volume.map(Symbol.volume) ?? Symbol.folder, .folder(c.path))

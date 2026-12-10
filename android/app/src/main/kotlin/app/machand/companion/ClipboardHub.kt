@@ -34,6 +34,12 @@ object ClipboardHub : ClipboardBridge {
     /** What the Recent list remembers: that something moved, never what it said. */
     data class Recent(val fromMac: Boolean, val kind: ClipKind, val atMs: Long, val link: Boolean)
 
+    private const val HISTORY_MAX = 50
+    private const val IMAGES_KEPT = 5
+
+    /** The Clipboard tab's list. Kept in memory only (never written to disk) and lost when the app is killed. */
+    data class Entry(val fromMac: Boolean, val item: ClipItem, val atMs: Long, val link: Boolean, val imageKept: Boolean)
+
     private lateinit var app: Context
     private var started = false
     private val lock = Any()
@@ -43,8 +49,18 @@ object ClipboardHub : ClipboardBridge {
     /** Mac to phone: put what the Mac copies on this phone's clipboard. */
     val applyFromMac: StateFlow<Boolean> = _applyFromMac
 
+    private val _autoSend = MutableStateFlow(false)
+    /** Phone to Mac without a tap (experimental, needs `READ_LOGS` granted over adb; see [ClipWatcher]). Off until the owner turns it on. */
+    val autoSend: StateFlow<Boolean> = _autoSend
+
     private val _recent = MutableStateFlow<List<Recent>>(emptyList())
     val recent: StateFlow<List<Recent>> = _recent
+
+    private val _history = MutableStateFlow<List<Entry>>(emptyList())
+    /** The last [HISTORY_MAX] clips that moved, newest first, with what they said. Images keep their bytes only for the newest few. */
+    val history: StateFlow<List<Entry>> = _history
+
+    fun clearHistory() { _history.value = emptyList() }
 
     private val _macs = MutableStateFlow(0)
     val macs: StateFlow<Int> = _macs
@@ -56,6 +72,13 @@ object ClipboardHub : ClipboardBridge {
         app = context.applicationContext
         started = true
         _applyFromMac.value = prefs.getBoolean("applyFromMac", true)
+        _autoSend.value = prefs.getBoolean("autoSend", false)
+    }
+
+    fun setAutoSend(on: Boolean) {
+        _autoSend.value = on
+        prefs.edit().putBoolean("autoSend", on).apply()
+        if (on) ClipWatcher.start(app) else ClipWatcher.stop(app)
     }
 
     fun setApplyFromMac(on: Boolean) {
@@ -67,7 +90,11 @@ object ClipboardHub : ClipboardBridge {
         val link = item.kind == ClipKind.CLIP_KIND_TEXT && item.text.trim().let {
             (it.startsWith("http://") || it.startsWith("https://")) && !it.contains(' ') && !it.contains('\n')
         }
-        _recent.value = (listOf(Recent(fromMac, item.kind, System.currentTimeMillis(), link)) + _recent.value).take(RECENT_MAX)
+        val now = System.currentTimeMillis()
+        _recent.value = (listOf(Recent(fromMac, item.kind, now, link)) + _recent.value).take(RECENT_MAX)
+        _history.value = (listOf(Entry(fromMac, item, now, link, true)) + _history.value).take(HISTORY_MAX).mapIndexed { i, e ->
+            if (e.item.kind == ClipKind.CLIP_KIND_IMAGE && e.imageKept && i >= IMAGES_KEPT) e.copy(item = e.item.copy(image = okio.ByteString.EMPTY), imageKept = false) else e
+        }
     }
 
     // ---- ClipboardBridge: the Mac side talks to these ----
@@ -187,6 +214,11 @@ object ClipboardReader {
         Read.Empty -> "The clipboard is empty."
         Read.Sensitive -> "That looks like a password or secret, so it was not sent."
         is Read.Failed -> r.why
+    }
+
+    fun sendCurrentItem(item: ClipItem): String = when (val s = ClipboardHub.sendToMac(item)) {
+        ClipboardHub.Sent.Ok -> "Sent to your Mac."
+        is ClipboardHub.Sent.Failed -> s.why
     }
 
     /** Reads and sends in one go; the line to show is the result. */

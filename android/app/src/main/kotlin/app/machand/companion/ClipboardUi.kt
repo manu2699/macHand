@@ -54,78 +54,59 @@ internal fun ClipboardCard(preview: String? = null, open: () -> Unit) {
 }
 
 /**
- * The Clipboard feature screen (007): direction, the one setting (Mac to phone), the last item, the three ways to
- * send from the phone and why they need a tap, and what moved recently. Recent says that something moved, never
- * what it said.
+ * "Send phone copies automatically" (007, experimental). Off by default. It needs two things only the owner can give:
+ * `READ_LOGS` over adb (the app reads the system's "clipboard access denied" line to learn that something was copied)
+ * and "Display over other apps" (to take focus for a moment, the only time Android lets an app read the clipboard).
  */
 @Composable
-internal fun ClipboardPage(preview: String? = null, back: () -> Unit) {
+internal fun AutoSendSection() {
     val ctx = LocalContext.current
-    val apply by ClipboardHub.applyFromMac.collectAsState()
-    val recent by ClipboardHub.recent.collectAsState()
-    val macs by ClipboardHub.macs.collectAsState()
-    var result by remember { mutableStateOf<String?>(null) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
-    val demo = preview == "clipboard"
-    val shown = if (demo) listOf(
-        ClipboardHub.Recent(true, ClipKind.CLIP_KIND_TEXT, now - 60_000, false),
-        ClipboardHub.Recent(false, ClipKind.CLIP_KIND_TEXT, now - 240_000, true),
-    ) else recent
-    val last = shown.firstOrNull()
-
-    PageHeader("Clipboard sharing", back)
-    StatusBanner(if (macs > 0 || demo) "Connected · clipboard sharing is available" else "Your Mac is not connected right now", ok = macs > 0 || demo)
-
-    SectionLabel("Mac to phone")
-    Glass {
-        TileRow(Icons.ArrowDown, "Apply the Mac clipboard", if (apply) "Copy on your Mac, paste on this phone" else "Off · the Mac clipboard stays on the Mac") {
-            Switch(apply, { ClipboardHub.setApplyFromMac(it) })
+    val on by ClipboardHub.autoSend.collectAsState()
+    var ready by remember { mutableStateOf(ClipWatcher.ready(ctx)) }
+    LaunchedEffect(on) {
+        while (true) {
+            ready = ClipWatcher.ready(ctx)
+            if (on && ready && !ClipWatcher.isRunning) ClipWatcher.start(ctx)
+            delay(2_000)
         }
     }
-
-    SectionLabel("Phone to Mac")
+    SectionLabel("Automatic (advanced)")
     Glass {
-        TileRow(Icons.ArrowUp, "One tap, every time", "Android only lets an app read the clipboard while it is open")
-        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TonalButton("Send clipboard now", Modifier, Icons.Send) { result = ClipboardReader.sendCurrent(ctx, "app") }
-            result?.let { StatusBanner(it, ok = it.startsWith("Sent")) }
-        }
-    }
-    Step(1, "Share, then Send to Mac", "Select text or an image in any app and share it.")
-    Step(2, "Quick Settings tile", "Pull down the shade and tap Send clipboard.")
-    InfoBanner("Why not automatic? Since Android 10 apps cannot read the clipboard in the background. Sending from the phone is always your choice; passwords and other secrets are never sent.", Icons.Info)
-
-    SectionLabel("Last item")
-    Glass {
-        if (last == null) {
-            Text("Nothing has moved yet.", style = Type.Body, color = Design.t.secondary)
-        } else {
-            ClipRow(last, now)
-        }
-    }
-    if (shown.size > 1) {
-        SectionLabel("Recent")
-        Glass(padding = 4.dp) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                shown.drop(1).forEach { ClipRow(it, now, Modifier.height(44.dp)) }
+        TileRow(
+            Icons.ArrowUp, "Send phone copies automatically",
+            if (!on) "Off · every copy on this phone goes to your Mac" else if (ready) "On · copies go to your Mac as you make them" else "On · finish the steps below",
+        ) { Switch(on, { ClipboardHub.setAutoSend(it) }) }
+        if (on && !ready) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!ClipWatcher.hasLogAccess(ctx)) {
+                    Text("1. On your Mac, with this phone plugged in, run:", style = Type.Note, color = Design.t.secondary)
+                    Text(
+                        "adb shell pm grant app.machand.companion android.permission.READ_LOGS",
+                        style = Type.Note.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Design.t.text,
+                    )
+                    Text("Android then asks once to let macHand read device logs; choose Allow one-time access.", style = Type.Note, color = Design.t.secondary)
+                }
+                if (!android.provider.Settings.canDrawOverlays(ctx)) {
+                    Text("2. Let macHand display over other apps, so it can read a copy the moment it happens.", style = Type.Note, color = Design.t.secondary)
+                    TonalButton("Open the setting", Modifier, Icons.Send) {
+                        ctx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}"))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
             }
+        } else if (on) {
+            Text(
+                "Android shows “macHand pasted from your clipboard” each time. Passwords and other secrets are never sent. If macHand stops asking for log access after a restart of the phone, run the command again.",
+                style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 10.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun ClipRow(r: ClipboardHub.Recent, now: Long, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(if (r.fromMac) Icons.ArrowDown else Icons.ArrowUp, Design.t.primary, 18.dp)
-        val what = when { r.kind == ClipKind.CLIP_KIND_IMAGE -> "image"; r.link -> "link"; else -> "text" }
-        Text("${if (r.fromMac) "From Mac" else "To Mac"} · $what", Modifier.weight(1f), style = Type.Body, color = Design.t.text)
-        Text(ago(now - r.atMs), style = Type.Note, color = Design.t.secondary)
-    }
-}
-
-@Composable
-private fun Step(n: Int, title: String, text: String, extra: @Composable () -> Unit = {}) = Glass(padding = 14.dp) {
+internal fun Step(n: Int, title: String, text: String, extra: @Composable () -> Unit = {}) = Glass(padding = 14.dp) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         StepBadge(n)
         Column(Modifier.weight(1f)) {

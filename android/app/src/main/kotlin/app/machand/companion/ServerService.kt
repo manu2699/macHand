@@ -121,6 +121,7 @@ class ServerService : Service() {
             val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub, drops)
             NotificationHub.start(this)
             ClipboardHub.start(this)
+            if (ClipboardHub.autoSend.value) ClipWatcher.start(this)
             s.start()
             server = s
             ServerState.disconnectAll = { s.disconnectAll() }
@@ -191,6 +192,7 @@ class ServerService : Service() {
     }
 
     override fun onDestroy() {
+        ClipWatcher.stop(this)
         ServerState.disconnectAll = null
         watcher?.cancel(); watcher = null
         ServerState.setTransfers(emptyList()); ServerState.setViews(emptyMap()); ServerState.setSpeed(0)

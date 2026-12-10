@@ -8,10 +8,36 @@ import MacDropShared
 /// Sending: the Share menu's extension hands a `DropBatch` over `machand://drop`; files go to the phone's
 /// `Download/MacHand` with the normal upload, text and links as one small request.
 @MainActor
-final class MacDrop {
+final class MacDrop: ObservableObject {
     private weak var model: AppModel?
     private var client: AndMacClient?
-    private var capable = false
+    @Published private(set) var capable = false
+
+    /// One thing that moved, names and times only (never contents). The last 50 are kept.
+    struct Entry: Codable, Identifiable, Equatable {
+        enum State: String, Codable { case waiting, sent, received, failed }
+        var id: String
+        var name: String
+        var fromPhone: Bool
+        var kind: String
+        var at: Date
+        var state: State
+        var path: String?
+    }
+    @Published private(set) var history: [Entry] = MacDrop.loadHistory()
+    private static let historyKey = "macDropHistory"
+    private static func loadHistory() -> [Entry] {
+        (UserDefaults.standard.data(forKey: historyKey).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) }) ?? []
+    }
+    private func change(_ edit: (inout [Entry]) -> Void) {
+        var h = history
+        edit(&h)
+        h = Array(h.sorted { $0.at > $1.at }.prefix(50))
+        history = h
+        if let d = try? JSONEncoder().encode(h) { UserDefaults.standard.set(d, forKey: Self.historyKey) }
+    }
+    func record(_ e: Entry) { change { h in h.removeAll { $0.id == e.id }; h.append(e) } }
+    func clearHistory() { change { $0 = [] } }
     private var seen = Set<String>()
     /// Offers of one share that have been dealt with, so one banner can speak for all of them.
     private struct Arrival { var expected: Int; var paths: [String] = []; var failed = 0 }
@@ -58,9 +84,11 @@ final class MacDrop {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(offer.text, forType: .string)
             try? await client.dropAck(ids: [offer.id], status: .received)
+            record(Entry(id: offer.id, name: "Text", fromPhone: true, kind: "text", at: Date(), state: .received, path: nil))
             notes?.postDrop(title: "Text from \(phoneName)", body: "Copied to the clipboard", category: nil, info: [:])
         case .url:
             try? await client.dropAck(ids: [offer.id], status: .received)
+            record(Entry(id: offer.id, name: offer.text, fromPhone: true, kind: "link", at: Date(), state: .received, path: nil))
             notes?.postDrop(title: "Link from \(phoneName)", body: offer.text, category: "drop.link", info: ["url": offer.text])
         case .file:
             await receiveFile(offer, client: client)
@@ -86,10 +114,14 @@ final class MacDrop {
         let t = await queue.wait(id)
         if let t, t.state == .done {
             try? await client.dropAck(ids: [offer.id], status: .received)
+            // The name it was saved under: a clash gets " 2" and so on.
+            let saved = t.destination.isEmpty ? offer.name : (t.destination as NSString).lastPathComponent
+            record(Entry(id: offer.id, name: saved, fromPhone: true, kind: "file", at: Date(), state: .received, path: t.destination))
             finish(offer, path: t.destination, error: nil)
         } else {
             let why = t?.error ?? "the copy did not finish"
             try? await client.dropAck(ids: [offer.id], status: .failed, detail: why)
+            record(Entry(id: offer.id, name: offer.name, fromPhone: true, kind: "file", at: Date(), state: .failed, path: nil))
             finish(offer, path: nil, error: "“\(offer.name)”: \(why)")
         }
     }
@@ -137,6 +169,7 @@ final class MacDrop {
                 notes?.postDrop(title: "Cannot send", body: "Update the macHand app on your phone to use macDrop.", category: nil, info: [:])
             } else {
                 waiting.append((batch, Date()))
+                record(batch: batch, .waiting)
                 notes?.postDrop(title: "Waiting for your phone", body: "macHand will send it when your phone is connected.",
                                 category: nil, info: [:])
             }
@@ -147,6 +180,7 @@ final class MacDrop {
 
     private func run(_ batch: DropBatch, client: AndMacClient, model: AppModel) async {
         let from = Host.current().localizedName ?? "your Mac"
+        record(batch: batch, .waiting)
         do {
             let staged = try stage(batch)
             // Text and links first: one small request each.
@@ -172,12 +206,25 @@ final class MacDrop {
             }
             for url in staged.temporary { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             if !landed.isEmpty { try await client.dropReceived(landed, from: from) }
+            record(batch: batch, failure == nil ? .sent : .failed)
             if let failure { notes?.postDrop(title: "Not everything was sent", body: failure, category: nil, info: [:]) }
             else if !staged.skipped.isEmpty {
                 notes?.postDrop(title: "Folders are not sent", body: staged.skipped.joined(separator: ", "), category: nil, info: [:])
             }
         } catch {
+            record(batch: batch, .failed)
             notes?.postDrop(title: "Could not send to \(phoneName)", body: Plain.message(error), category: nil, info: [:])
+        }
+    }
+
+    /// Notes (or updates) the batch's items in the history; one row per item, keyed by batch and position.
+    private func record(batch: DropBatch, _ state: Entry.State) {
+        for (i, item) in batch.items.enumerated() {
+            let name = item.kind == .link ? item.value : item.kind == .text ? "Text" : (item.name ?? (item.value as NSString).lastPathComponent)
+            let id = "\(batch.id)-\(i)"
+            let at = history.first { $0.id == id }?.at ?? Date()
+            record(Entry(id: id, name: name, fromPhone: false, kind: item.kind == .file ? "file" : item.kind == .link ? "link" : "text",
+                         at: at, state: state, path: nil))
         }
     }
 
@@ -195,7 +242,8 @@ final class MacDrop {
             case .text:
                 let url = URL(fileURLWithPath: item.value)
                 if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty { s.texts.append(text) }
-                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                // Only the extension's own temp folder is cleared: a path from anywhere else is left alone.
+                if item.temporary { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             case .file:
                 var url = URL(fileURLWithPath: item.value)
                 var isFolder: ObjCBool = false

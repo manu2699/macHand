@@ -319,6 +319,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
 
     /// A macDrop banner (009): the same path as the phone's notifications, with its own buttons.
     func postDrop(title: String, body: String, category: String?, info: [String: String]) {
+        if ProcessInfo.processInfo.environment["ANDMAC_DRIVE"] != nil { print("DROP \(title) | \(body)"); fflush(stdout) }
         guard bannersAllowed != false else { return }
         if plainBanners || Self.center == nil {
             Self.plainBanner(title: title, subtitle: "macDrop", body: body)
@@ -362,6 +363,19 @@ extension AppModel {
         if collection != nil { leaveCollection() }
         search = ""
         location = .clipboard
+        selectionCount = 0
+        notice = ""; undoable = []; error = nil
+    }
+}
+
+extension AppModel {
+    func openMacDrop(remember: Bool = true) {
+        guard conn != nil, location != .macDrop else { return }
+        _ = closePreview()
+        record(leavingFor: .macDrop, remember)
+        if collection != nil { leaveCollection() }
+        search = ""
+        location = .macDrop
         selectionCount = 0
         notice = ""; undoable = []; error = nil
     }

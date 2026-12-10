@@ -9,6 +9,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -25,6 +27,10 @@ import app.machand.server.DropListener
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * macDrop on the phone (009): what the share sheet hands over is staged and offered to the Mac, and what the Mac
@@ -47,8 +53,60 @@ object MacDrop : DropListener {
     private class Batch(val total: Int, var done: Int = 0, var failed: String = "")
     private val batches = ConcurrentHashMap<String, Batch>()
 
-    fun hub(context: Context): DropHub = synchronized(this) {
+    // MARK: History (names and times only, never contents)
+
+    enum class State { Waiting, Sent, Failed, Received }
+
+    /** One thing that moved. [path] is set for received files so they can be opened; text and links keep no content. */
+    data class Entry(
+        val id: String, val name: String, val fromMac: Boolean, val kind: String, val atMs: Long,
+        val state: State, val path: String? = null, val detail: String = "",
+    )
+
+    private const val HISTORY_MAX = 50
+    private val historyFlow = MutableStateFlow<List<Entry>>(emptyList())
+    val history: StateFlow<List<Entry>> = historyFlow
+    private var loaded = false
+
+    /** Gives the object its context and loads the saved history once; safe to call from anywhere. */
+    fun init(context: Context) = synchronized(this) {
         app = context.applicationContext
+        if (!loaded) { loaded = true; historyFlow.value = readHistory() }
+    }
+
+    private fun prefs() = app.getSharedPreferences("macdrop", Context.MODE_PRIVATE)
+
+    private fun readHistory(): List<Entry> = runCatching {
+        val a = JSONArray(prefs().getString("history", "[]"))
+        (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Entry(
+                o.getString("id"), o.getString("name"), o.getBoolean("fromMac"), o.getString("kind"), o.getLong("at"),
+                State.valueOf(o.getString("state")), o.optString("path").ifEmpty { null }, o.optString("detail"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun mutateHistory(change: (List<Entry>) -> List<Entry>) = synchronized(this) {
+        val next = change(historyFlow.value).sortedByDescending { it.atMs }.take(HISTORY_MAX)
+        historyFlow.value = next
+        val a = JSONArray()
+        next.forEach {
+            a.put(JSONObject().put("id", it.id).put("name", it.name).put("fromMac", it.fromMac).put("kind", it.kind).put("at", it.atMs)
+                .put("state", it.state.name).put("path", it.path ?: "").put("detail", it.detail))
+        }
+        prefs().edit().putString("history", a.toString()).apply()
+    }
+
+    private fun record(entry: Entry) = mutateHistory { it.filterNot { e -> e.id == entry.id } + entry }
+
+    private fun mark(ids: Collection<String>, state: State, detail: String = "") =
+        mutateHistory { list -> list.map { if (it.id in ids && it.state == State.Waiting) it.copy(state = state, detail = detail) else it } }
+
+    fun clearHistory() = mutateHistory { emptyList() }
+
+    fun hub(context: Context): DropHub = synchronized(this) {
+        init(context)
         hubOrNull ?: DropHub(File(app.cacheDir, "drop").also { it.mkdirs() }, this).also {
             hubOrNull = it
             it.purgeStale()
@@ -98,12 +156,13 @@ object MacDrop : DropListener {
                     is Item.Words -> {
                         val bytes = item.text.toByteArray().size
                         if (bytes > DropHub.MAX_TEXT_BYTES) error("text is too long to send")
-                        hub.offer(
-                            DropOffer(
-                                id = hub.newId(), kind = if (isLink(item.text)) DropKind.DROP_KIND_URL else DropKind.DROP_KIND_TEXT,
-                                name = "", text = item.text, batch = batch, batch_index = i + 1, batch_count = total,
-                            ),
+                        val link = isLink(item.text)
+                        val offer = DropOffer(
+                            id = hub.newId(), kind = if (link) DropKind.DROP_KIND_URL else DropKind.DROP_KIND_TEXT,
+                            name = "", text = item.text, batch = batch, batch_index = i + 1, batch_count = total,
                         )
+                        record(Entry(offer.id, if (link) "Link" else "Text", false, if (link) "link" else "text", System.currentTimeMillis(), State.Waiting))
+                        hub.offer(offer)
                     }
                     is Item.Stream -> {
                         val id = hub.newId()
@@ -112,10 +171,14 @@ object MacDrop : DropListener {
                         context.contentResolver.openInputStream(item.uri)!!.use { input ->
                             file.outputStream().use { out -> input.copyTo(out, 1 shl 18) }
                         }
+                        // The Mac dates its copy from /hash, which reads the staged file: give it the original's date.
+                        val modified = modifiedMs(context, item.uri) ?: System.currentTimeMillis()
+                        file.setLastModified(modified)
+                        record(Entry(id, name, false, "file", System.currentTimeMillis(), State.Waiting))
                         hub.offer(
                             DropOffer(
                                 id = id, kind = DropKind.DROP_KIND_FILE, name = name, size = file.length(),
-                                modified_ms = System.currentTimeMillis(),
+                                modified_ms = modified,
                                 mime = context.contentResolver.getType(item.uri) ?: item.mime.orEmpty(),
                                 batch = batch, batch_index = i + 1, batch_count = total,
                             ),
@@ -125,6 +188,8 @@ object MacDrop : DropListener {
             } catch (e: Exception) {
                 android.util.Log.w("andmac", "macdrop: could not stage item", e)
                 problems.add(e.message ?: e.javaClass.simpleName)
+                record(Entry(UUID.randomUUID().toString(), (item as? Item.Stream)?.let { runCatching { displayName(context, it.uri) }.getOrNull() } ?: "Item",
+                    false, "file", System.currentTimeMillis(), State.Failed, detail = problems.last()))
                 batches[batch]?.let { it.failed = problems.first() }
             }
         }
@@ -137,6 +202,22 @@ object MacDrop : DropListener {
         !text.any { it.isWhitespace() } && (text.startsWith("http://") || text.startsWith("https://"))
 
     /** The name to save under: what the sender calls it, made safe. */
+    /**
+     * When the shared item was last changed, so the Mac's copy keeps the original date. MediaStore gives seconds,
+     * a documents provider milliseconds; anything else (or an app that does not say) gets null.
+     */
+    fun modifiedMs(context: Context, uri: Uri): Long? = runCatching {
+        for ((column, scale) in listOf(MediaStore.MediaColumns.DATE_MODIFIED to 1000L, DocumentsContract.Document.COLUMN_LAST_MODIFIED to 1L)) {
+            val v = runCatching {
+                context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+                }
+            }.getOrNull()
+            if (v != null && v > 0) return@runCatching v * scale
+        }
+        null
+    }.getOrNull()
+
     fun displayName(context: Context, uri: Uri): String {
         var name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -203,6 +284,7 @@ object MacDrop : DropListener {
     override fun acked(offers: List<DropOffer>, ack: DropAck) {
         val nm = notificationManager()
         val mac = macName(app)
+        mark(offers.map { it.id }, if (ack.status == DropStatus.DROP_STATUS_RECEIVED) State.Sent else State.Failed, ack.detail.ifEmpty { "your Mac did not take it" })
         for (batch in offers.map { it.batch }.toSet()) {
             val state = batches[batch] ?: continue
             val mine = offers.count { it.batch == batch }
@@ -221,6 +303,7 @@ object MacDrop : DropListener {
 
     override fun expired(offers: List<DropOffer>) {
         val nm = notificationManager()
+        mark(offers.map { it.id }, State.Failed, "Mac was not connected")
         for (batch in offers.map { it.batch }.toSet()) {
             if (batches.remove(batch) == null) continue
             nm.notify(
@@ -235,6 +318,7 @@ object MacDrop : DropListener {
     override fun text(text: DropText) {
         val from = text.from.ifEmpty { "your Mac" }
         val id = (text.text + System.nanoTime()).hashCode()
+        record(Entry(UUID.randomUUID().toString(), if (text.is_url) "Link" else "Text", true, if (text.is_url) "link" else "text", System.currentTimeMillis(), State.Received))
         val b = if (text.is_url) {
             builder("Link from $from", text.text)
                 .setContentIntent(activity(id, Intent(Intent.ACTION_VIEW, Uri.parse(text.text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
@@ -254,6 +338,7 @@ object MacDrop : DropListener {
         val files = received.files.mapNotNull { f -> File(f.path).takeIf { it.isFile } }
         if (files.isEmpty()) return
         files.forEach { runCatching { scanNow(app, it) } }
+        files.forEach { record(Entry(UUID.randomUUID().toString(), it.name, true, "file", System.currentTimeMillis(), State.Received, it.path)) }
         val title = if (files.size == 1) files[0].name else "${files.size} files"
         val id = files[0].path.hashCode()
         val b = builder(title, "From $from · saved in $FOLDER").setAutoCancel(true)

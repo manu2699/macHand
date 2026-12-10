@@ -115,7 +115,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Step { Alerts, Files, Access, Places }
-private enum class Page { None, PairedMacs, Background, Notifications, Apps, Clipboard, Files }
+/** [Clipboard] is not a page: Home's clipboard card asks for it and the Clipboard tab opens instead. */
+private enum class Page { None, PairedMacs, Background, Notifications, Apps, Clipboard, MacDrop, Files }
 
 private val Pale = Color(0xFF79767D)
 
@@ -195,11 +196,12 @@ private fun Root(preview: String?) {
                         page == Page.Background -> BackgroundPage { page = Page.None }
                         page == Page.Notifications -> NotificationsPage(preview, { page = Page.None }) { page = Page.Apps }
                         page == Page.Apps -> AppsPage({ page = Page.Notifications }) { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        page == Page.Clipboard -> ClipboardPage(preview) { page = Page.None }
+                        page == Page.MacDrop -> MacDropPage { page = Page.None }
                         page == Page.Files -> FilesPage(hasFiles, { page = Page.None }, { page = it }) {
                             ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                         }
-                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }, { page = it }) { filesSkipped = false; skipped = emptySet() }
+                        tab == Tab.Clipboard -> ClipboardTab()
+                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }, { if (it == Page.Clipboard) tab = Tab.Clipboard else page = it }) { filesSkipped = false; skipped = emptySet() }
                         else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }) { a ->
                             when (a) {
                                 "files" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
@@ -218,7 +220,8 @@ private fun Root(preview: String?) {
         when (preview) {
             "notifications" -> page = Page.Notifications
             "apps" -> page = Page.Apps
-            "clipboard" -> page = Page.Clipboard
+            "clipboard" -> tab = Tab.Clipboard
+            "macdrop" -> page = Page.MacDrop
             "files" -> page = Page.Files
             "settings" -> tab = Tab.Settings
             "paired-macs", "forget-dialog" -> page = Page.PairedMacs
@@ -357,9 +360,7 @@ private fun FeatureRows(preview: String?, open: (Page) -> Unit) {
     SectionLabel("Features")
     NotificationsCard(preview) { open(Page.Notifications) }
     ClipboardCard(preview) { open(Page.Clipboard) }
-    Glass {
-        TileRow(Icons.Send, "macDrop", "Send files and links between your phone and Mac · coming soon", tileColor = Design.Grey) { Chip("Soon") }
-    }
+    MacDropCard { open(Page.MacDrop) }
     FilesCard(preview) { open(Page.Files) }
 }
 
@@ -701,8 +702,6 @@ private fun SettingsTab(
         Column(Modifier.padding(horizontal = 12.dp)) {
             val enabled by NotificationHub.mirrorEnabled.collectAsState()
             SettingsRow("Notification sync", if (enabled) "Sending notifications to your Mac" else "Off") { open(Page.Notifications) }
-            val apply by ClipboardHub.applyFromMac.collectAsState()
-            SettingsRow("Clipboard sharing", "Mac to phone: ${if (apply) "auto" else "off"}") { open(Page.Clipboard) }
         }
     }
     SectionLabel("Permissions")

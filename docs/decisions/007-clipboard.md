@@ -18,7 +18,47 @@ companion's service cannot watch the clipboard, so the two directions are not sy
   2. **Quick Settings tile** "Send clipboard" (`ClipTileService`). The tile opens `ClipSendActivity`, a transparent
      activity that waits for window focus, reads the primary clip, sends, toasts and finishes. Adding the tile to
      the shade is the owner's step; an app cannot place it.
-  3. **The Clipboard tab's button** "Send clipboard now". The app is in front, so it can read.
+  3. **The Clipboard tab** (bottom bar: Home, Clipboard, Settings), the path for any phone where the automatic
+     option below is unavailable. It shows what is on the phone's clipboard now (read when the tab opens or on
+     Refresh; Android allows it only with focus and shows its "pasted from your clipboard" notice) with Send to Mac,
+     and a list of the last 50 clips macHand moved in either direction, each with Send to Mac; items from the Mac also
+     have Copy. The Clipboard screen reached from Home keeps the "Send clipboard now" button and the settings.
+- **Optional fourth door, automatic (owner's own phone, off by default):** "Send phone copies automatically" on the
+  Clipboard screen. See "Automatic phone to Mac" below.
+
+### Automatic phone to Mac (experimental, opt-in; added 2026-12-10)
+Earlier versions of this decision rejected ADB-granted `READ_LOGS`. For a personal build the owner wanted it tried,
+and on the Samsung S23 (SM-S911B, Android 17 / One UI 9) it works. How:
+1. `ClipboardService` logs `Denying clipboard access to <pkg>, application is not in focus nor is it a system
+   service` whenever it notifies a background listener of a clip change. The line appears for our package on every
+   copy made by another app, with no read from us. A clip *we* wrote is not denied to us (own writes are readable), so
+   self-written test clips do not exercise this path.
+2. `ClipWatcher` (started by `ServerService` when the switch is on) registers a primary-clip listener (it fires in the
+   background) and tails `logcat -s ClipboardService:E` in a child process, which needs `READ_LOGS`.
+3. On a match it adds a 1-pixel `TYPE_APPLICATION_OVERLAY` window (needs "Display over other apps"). A background
+   `startActivity` of a transparent activity is blocked on this build, so the overlay replaced it. When the window gets
+   focus (about 10 to 50 ms) the clip is read with `ClipboardReader.current`, which applies `ClipPolicy`
+   (sensitive flag), then sent through `ClipboardHub.sendToMac`, and the window is removed.
+4. Clips labelled `macHand` (what the Mac sent) are skipped, and an identical repeat is dropped, so nothing loops.
+
+Setup the owner does once: `adb shell pm grant app.machand.companion android.permission.READ_LOGS` (a development
+permission, declared in the manifest) and "Display over other apps" (the Clipboard screen has a button). The screen
+explains both. Evidence on the S23: Chrome copy of a `machand-test-` string with macHand in the background reached the
+Mac in about 60 ms from the copy; battery cost is nil (the logcat child used 0.28 s of CPU over several minutes,
+the service already holds a wake lock).
+
+Costs and limits, stated plainly:
+- Android 14+ shows a log-access consent ("Allow macHand to access all device logs?", only **Allow one-time
+  access** or Don't allow) the first time logs are read after each `pm grant`. Restarting the app without
+  re-granting did not ask again; a reinstall or a new `pm grant` does. Not verified here: whether it expires after a
+  reboot or a long idle period.
+- Android shows "macHand pasted from your clipboard" on every automatic read. It cannot be suppressed.
+- The overlay takes input focus for a moment, so a keyboard in the app in front may flicker.
+- Missed when the screen is off or locked (no window focus); not tested under deep Doze.
+- A read counts as a paste for Android's privacy indicators; a clip flagged sensitive is refused as before.
+- Needs a Mac connected at the time; there is still no queue.
+- Not for distribution: `READ_LOGS` is not grantable by a normal user, and Play policy forbids it.
+The three tap doors stay, and are the supported path.
 
 ### Protocol (`proto/andmac.proto`, capability `clipboard`)
 - Phone → Mac: `Event.clipboard` (repeated `ClipItem`) on the existing `/events` stream (001).
@@ -33,8 +73,11 @@ companion's service cannot watch the clipboard, so the two directions are not sy
 ### Phone
 - `ClipboardHub` implements `ClipboardBridge` (server-core, testable on a JVM like `NotificationBridge`). It keeps
   one setting, **Mac to phone** (on by default), and a short in-memory Recent list that records *that* something
-  moved (direction, kind, time), never what it said. Nothing about clips is written to disk. An image from the Mac
+  moved (direction, kind, time), never what it said (the Clipboard tab's list, below, is the exception). Nothing about clips is written to disk. An image from the Mac
   is written to a cache file for ten minutes and exposed to the clipboard through a `FileProvider`.
+- The Clipboard tab's list (`ClipboardHub.history`) is the one place contents are kept: **in memory only**, 50 entries,
+  image bytes only for the newest 5, gone when the app is killed, with a Clear list button. Reason: a Send to Mac
+  button needs the thing to send. Secrets flagged sensitive never enter it (they are refused before sending or applying).
 - UI: a **Clipboard tab** between Apps and Settings (the Settings tab has a row that opens it), as on the board:
   the switch, the three ways to send, Recent.
 
@@ -63,8 +106,8 @@ companion's service cannot watch the clipboard, so the two directions are not sy
 - Debug logs carry sizes and sources, never content.
 
 ## Known limits
-- The phone → Mac doors need a tap or a share each time; there is no way around Android's background rule short of
-  an accessibility service or ADB-granted `READ_LOGS`, neither of which is acceptable here.
+- The phone → Mac doors need a tap or a share each time. The only way around Android's background rule that was
+  tried is the opt-in `READ_LOGS` path above (owner's phone only); an accessibility service is not acceptable here.
 - A clip flagged sensitive by an app that forgets the flag, and is not from a listed password manager, is not
   caught. The list is short and static.
 - Mac images are sent as PNG (re-encoded from TIFF when needed) and an 8 MB cap applies; a larger image is skipped

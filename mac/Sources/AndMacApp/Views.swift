@@ -61,6 +61,7 @@ struct BrowserView: View {
                     else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
                     else if model.location == .notifications { NotificationsView() }
                     else if model.location == .clipboard { ClipboardView() }
+                    else if model.location == .macDrop { MacDropView(drop: model.drop) }
                     else if model.location == .collections { HubView() }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
@@ -267,7 +268,7 @@ struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
-        case .collection, .storage, .duplicates, .notifications, .clipboard, .collections:
+        case .collection, .storage, .duplicates, .notifications, .clipboard, .macDrop, .collections:
             return []
         }
     }
@@ -315,7 +316,7 @@ private struct DeviceCard: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 4).padding(.bottom, 8)
-            if notes.capable || clip.capable {
+            if notes.capable || clip.capable || model.drop.capable {
                 Rectangle().fill(Theme.separatorSoft).frame(height: 1).padding(.bottom, 4)
             }
             if notes.capable {
@@ -325,6 +326,7 @@ private struct DeviceCard: View {
             if clip.capable {
                 CardRow(title: "Clipboard", symbol: "doc.on.clipboard", selected: model.location == .clipboard) { model.go(.clipboard) }
             }
+            DropRow(drop: model.drop, selected: model.location == .macDrop) { model.go(.macDrop) }
         }
         .padding(.top, 8).padding(.horizontal, 6).padding(.bottom, 6)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.controlBg))
@@ -424,5 +426,15 @@ struct NotificationsBar: View {
                 HStack(spacing: 5) { Image(systemName: "line.3.horizontal.decrease"); Text("Filter apps") }
             }.buttonStyle(BorderedChrome())
         }
+    }
+}
+
+/// Sidebar row for macDrop; watches the drop object so it appears once the phone supports it.
+private struct DropRow: View {
+    @ObservedObject var drop: MacDrop
+    var selected: Bool
+    var action: () -> Void
+    var body: some View {
+        if drop.capable { CardRow(title: "macDrop", symbol: "paperplane", selected: selected, action: action) }
     }
 }
