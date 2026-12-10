@@ -19,6 +19,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +92,11 @@ import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Glyph
 import app.machand.companion.ui.Icons
 import app.machand.companion.ui.InfoBanner
+import app.machand.companion.ui.LiveDot
+import app.machand.companion.ui.LocalStagger
+import app.machand.companion.ui.Radar
+import app.machand.companion.ui.Stagger
+import app.machand.companion.ui.appear
 import app.machand.companion.ui.MachandTheme
 import app.machand.companion.ui.OutlinedButton
 import app.machand.companion.ui.PageHeader
@@ -87,7 +107,9 @@ import app.machand.companion.ui.SectionLabel
 import app.machand.companion.ui.StatusBanner
 import app.machand.companion.ui.StepBadge
 import app.machand.companion.ui.Switch
+import app.machand.companion.ui.SettingsGear
 import app.machand.companion.ui.Tab
+import app.machand.companion.ui.TabBarClearance
 import app.machand.companion.ui.TabBar
 import app.machand.companion.ui.TextAction
 import app.machand.companion.ui.Tile
@@ -115,10 +137,23 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Step { Alerts, Files, Access, Places }
-/** [Clipboard] is not a page: Home's clipboard card asks for it and the Clipboard tab opens instead. */
-private enum class Page { None, PairedMacs, Background, Notifications, Apps, Clipboard, MacDrop, Files }
+/** [Clipboard] and [MacDrop] are not pages: Home's cards ask for them and the tab opens instead. */
+private enum class Page { None, PairedMacs, Background, Notifications, Apps, Clipboard, MacDrop, Files, Settings }
 
 private val Pale = Color(0xFF79767D)
+
+/** How far a page is pushed from the tabs: deeper slides in from the right, shallower from the left, tabs cross-fade. */
+private val Page.depth get() = when (this) { Page.None, Page.Clipboard, Page.MacDrop -> 0; Page.Apps, Page.PairedMacs, Page.Background -> 2; else -> 1 }
+
+private fun screenMotion(from: Pair<Tab, Page>, to: Pair<Tab, Page>): ContentTransform {
+    val d = to.second.depth - from.second.depth
+    val slide = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = .9f, stiffness = Spring.StiffnessMediumLow)
+    return when {
+        d > 0 -> (slideInHorizontally(slide) { it / 3 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(slide) { -it / 6 } + fadeOut(tween(160)))
+        d < 0 -> (slideInHorizontally(slide) { -it / 6 } + fadeIn(tween(220))) togetherWith (slideOutHorizontally(slide) { it / 3 } + fadeOut(tween(160)))
+        else -> (fadeIn(tween(240, 60)) + scaleIn(tween(240, 60), initialScale = .985f)) togetherWith fadeOut(tween(120))
+    }
+}
 
 @Composable
 private fun Root(preview: String?) {
@@ -166,6 +201,10 @@ private fun Root(preview: String?) {
 
     Backdrop {
         if (step != null) {
+            AnimatedContent(step, transitionSpec = {
+                (slideInHorizontally(spring(dampingRatio = .9f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn(tween(240))) togetherWith
+                    (slideOutHorizontally(tween(200)) { -it / 5 } + fadeOut(tween(160)))
+            }, label = "onboarding") { step ->
             OnboardingPage(
                 step, Step.entries.indexOf(step),
                 skip = { skip(step) },
@@ -178,31 +217,32 @@ private fun Root(preview: String?) {
                     }
                 },
             )
+            }
             return@Backdrop
         }
         val topLevel = page == Page.None
-        BackHandler(enabled = page != Page.None) { page = if (page == Page.Apps) Page.Notifications else Page.None }
+        BackHandler(enabled = page != Page.None) { page = when (page) { Page.Apps -> Page.Notifications; Page.PairedMacs, Page.Background -> Page.Settings; else -> Page.None } }
         BackHandler(enabled = page == Page.None && (tab != Tab.Home || adding)) { tab = Tab.Home; adding = false }
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val openSettings = { page = Page.Settings }
         Box(Modifier.fillMaxSize()) {
-            key(tab, page) {
+            AnimatedContent(tab to page, transitionSpec = { screenMotion(initialState, targetState) }, label = "screen") { (shownTab, shownPage) ->
+                val topLevel = shownPage == Page.None
+                CompositionLocalProvider(LocalStagger provides remember { Stagger() }) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 20.dp)
-                        .padding(bottom = if (topLevel) 64.dp + nav + 20.dp else nav + 24.dp),
+                        .padding(bottom = if (topLevel) nav + TabBarClearance + 16.dp else nav + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when {
-                        page == Page.PairedMacs -> PairedMacsPage(peers, preview, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
-                        page == Page.Background -> BackgroundPage { page = Page.None }
-                        page == Page.Notifications -> NotificationsPage(preview, { page = Page.None }) { page = Page.Apps }
-                        page == Page.Apps -> AppsPage({ page = Page.Notifications }) { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        page == Page.MacDrop -> MacDropPage { page = Page.None }
-                        page == Page.Files -> FilesPage(hasFiles, { page = Page.None }, { page = it }) {
+                        shownPage == Page.PairedMacs -> PairedMacsPage(peers, preview, { page = Page.Settings }) { page = Page.None; tab = Tab.Home; adding = true }
+                        shownPage == Page.Background -> BackgroundPage { page = Page.Settings }
+                        shownPage == Page.Notifications -> NotificationsPage(preview, { page = Page.None }) { page = Page.Apps }
+                        shownPage == Page.Apps -> AppsPage({ page = Page.Notifications }) { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        shownPage == Page.Files -> FilesPage(hasFiles, { page = Page.None }, { page = it }) {
                             ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                         }
-                        tab == Tab.Clipboard -> ClipboardTab()
-                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }, { if (it == Page.Clipboard) tab = Tab.Clipboard else page = it }) { filesSkipped = false; skipped = emptySet() }
-                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }) { a ->
+                        shownPage == Page.Settings -> SettingsPage(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = Page.None }, { page = it }) { a ->
                             when (a) {
                                 "files" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                                 "access" -> ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -210,10 +250,19 @@ private fun Root(preview: String?) {
                                 "places" -> placesLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
                             }
                         }
+                        shownTab == Tab.Clipboard -> ClipboardTab(openSettings)
+                        shownTab == Tab.MacDrop -> MacDropPage(openSettings)
+                        else -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }, {
+                            when (it) { Page.Clipboard -> tab = Tab.Clipboard; Page.MacDrop -> tab = Tab.MacDrop; else -> page = it }
+                        }) { filesSkipped = false; skipped = emptySet() }
                     }
                 }
+                }
             }
-            if (topLevel) Box(Modifier.align(Alignment.BottomCenter)) { TabBar(tab) { tab = it; adding = false } }
+            AnimatedVisibility(
+                topLevel, Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)), exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
+            ) { TabBar(tab) { tab = it; adding = false } }
             if (page == Page.Apps) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = nav + 16.dp)) { AppsUndoBar() }
         }
     }
@@ -222,9 +271,9 @@ private fun Root(preview: String?) {
             "notifications" -> page = Page.Notifications
             "apps" -> page = Page.Apps
             "clipboard" -> tab = Tab.Clipboard
-            "macdrop" -> page = Page.MacDrop
+            "macdrop" -> tab = Tab.MacDrop
             "files" -> page = Page.Files
-            "settings" -> tab = Tab.Settings
+            "settings" -> page = Page.Settings
             "paired-macs", "forget-dialog" -> page = Page.PairedMacs
             "background" -> page = Page.Background
             "scan" -> ctx.startActivity(Intent(ctx, ScanActivity::class.java))
@@ -252,23 +301,23 @@ private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> U
     val (icon, title, points, note, cta) = when (step) {
         Step.Alerts -> Onboarding(
             Icons.Bell, "Know when macHand is on",
-            listOf("A quiet notification shows while your Mac can connect", "Disconnect or stop from it with one tap", "Nothing else is ever posted"),
-            "Android will ask once. Choose Allow.", "Allow",
+            listOf("One quiet notification while macHand runs", "Disconnect or turn off from it in one tap"),
+            "Android asks once. Choose Allow.", "Allow",
         )
         Step.Files -> Onboarding(
-            Icons.Folder, "Let your Mac browse your files",
-            listOf("Photos, videos, downloads and app media", "Only a paired Mac can see them", "Delete moves files to the phone’s trash, so you can restore them"),
-            "Android will open “All files access”. Switch this app on, then come back.", "Open settings",
+            Icons.Folder, "Browse this phone from your Mac",
+            listOf("Photos, videos, downloads and app media", "Only your paired Mac can see them", "Deleted files go to the phone’s trash first"),
+            "Next, switch macHand on under “All files access”, then come back.", "Open settings",
         )
         Step.Access -> Onboarding(
-            Icons.Bell, "Show phone notifications on your Mac",
-            listOf("Reads notifications from the apps you choose", "Sends them only to your paired Mac, encrypted", "Nothing is stored in the cloud"),
-            "Android will open a system screen. Switch this app on and confirm the warning that follows.", "Open settings",
+            Icons.Bell, "See phone notifications on your Mac",
+            listOf("Only from the apps you choose", "Encrypted, straight to your Mac, never the cloud"),
+            "Next, switch macHand on and confirm Android’s warning.", "Open settings",
         )
         Step.Places -> Onboarding(
             Icons.Folder, "Show where photos were taken",
-            listOf("Your Mac shows a photo’s location in Get Info", "The location stays in the photo, it is not sent anywhere else"),
-            "Android will ask once. Choose Allow.", "Allow",
+            listOf("Get Info on your Mac shows the place", "Locations go nowhere but your Mac"),
+            "Android asks once. Choose Allow.", "Allow",
         )
     }
     Box(Modifier.fillMaxSize()) {
@@ -277,10 +326,10 @@ private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> U
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             PagerDots(Step.entries.size, index)
-            Box(Modifier.fillMaxWidth().padding(top = 34.dp), contentAlignment = Alignment.Center) { if (index == 0) BrandMark(96.dp) else Tile(icon, 96.dp, 23.dp, 48.dp) }
-            Text(title, Modifier.fillMaxWidth(), style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
-            Checklist(points)
-            InfoBanner(note)
+            Box(Modifier.fillMaxWidth().padding(top = 34.dp).appear(0), contentAlignment = Alignment.Center) { if (index == 0) BrandMark(96.dp) else Tile(icon, 96.dp, 23.dp, 48.dp) }
+            Text(title, Modifier.fillMaxWidth().appear(1), style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
+            Box(Modifier.appear(2)) { Checklist(points) }
+            InfoBanner(note, modifier = Modifier.appear(3))
         }
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 28.dp, end = 28.dp, bottom = 36.dp),
@@ -294,8 +343,8 @@ private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> U
 
 /** The macHand mark (brand/mark.svg) on the opening pages: the home hero and the first setup step. */
 @Composable
-private fun BrandMark(size: androidx.compose.ui.unit.Dp) =
-    Image(painterResource(R.drawable.ic_brand_mark), null, Modifier.size(size))
+private fun BrandMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) =
+    Image(painterResource(R.drawable.ic_brand_mark), null, modifier.size(size))
 
 private data class Onboarding(val icon: ImageVector, val title: String, val points: List<String>, val note: String, val cta: String)
 
@@ -316,22 +365,22 @@ private fun HomeTab(
     val running = status.running || preview?.startsWith("home-") == true
     val paired = peers.isNotEmpty() || preview?.startsWith("home-") == true
 
-    PageHeader("macHand")
+    PageHeader("macHand", trailing = { SettingsGear { open(Page.Settings) } })
     when {
         !hasFiles -> {
             Glass {
-                Text("Let macHand see your files", style = Type.Title, color = Design.t.text)
-                Text("This is needed so your Mac can show your photos, videos and documents. Nothing is sent anywhere else.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+                Text("Allow file access", style = Type.Title, color = Design.t.text)
+                Text("Your Mac needs it to show this phone’s photos, videos and documents.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
                 PrimaryButton("Allow access") {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                 }
             }
-            TextAction("Show the setup steps again", Modifier.fillMaxWidth(), onClick = retry)
+            TextAction("Show setup again", Modifier.fillMaxWidth().wrapContentWidth(), onClick = retry)
         }
         !running && !adding -> {
-            Hero("macHand is off", "Switch it on so your Mac can find this phone on the same Wi-Fi.")
+            Hero("macHand is off", "Turn it on so your Mac can find this phone.")
             PrimaryButton("Turn on") { Prefs.setWanted(ctx, true); ServerService.start(ctx) }
-            if (status.error.isNotEmpty()) Text("Could not start. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            if (status.error.isNotEmpty()) Text("Couldn’t turn on. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         !paired || adding -> {
             ConnectMac(status, preview, cancel = if (adding) ({ setAdding(false) }) else null) { setAdding(false) }
@@ -344,14 +393,11 @@ private fun HomeTab(
             Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
         }
         else -> {
-            Hero("Waiting for your Mac", "Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.") {
-                Chip("Server running"); Chip("Paired: ${peers.firstOrNull()?.name ?: "MacBook"}")
-            }
+            Hero("Looking for ${peers.firstOrNull()?.name ?: "your Mac"}", "Open macHand on your Mac. It connects by itself on the same Wi-Fi.", searching = true)
             FeatureRows(preview, open)
             BatteryCard(preview)
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("Pair a new Mac", icon = Icons.Laptop) { setAdding(true) }
-                OutlinedButton("Stop server", onClick = turnOff)
+                OutlinedButton("Turn off", onClick = turnOff)
             }
         }
     }
@@ -360,7 +406,7 @@ private fun HomeTab(
 /** The connected features, one row each: what the two devices do together. */
 @Composable
 private fun FeatureRows(preview: String?, open: (Page) -> Unit) {
-    SectionLabel("Features")
+    SectionLabel("Together")
     NotificationsCard(preview) { open(Page.Notifications) }
     ClipboardCard(preview) { open(Page.Clipboard) }
     MacDropCard { open(Page.MacDrop) }
@@ -374,10 +420,12 @@ private fun FilesCard(preview: String?, open: () -> Unit) {
     LaunchedWhileStarted { while (true) { vols = volumesOf(ctx); delay(5000) } }
     val used = vols.sumOf { it.third }
     val total = vols.sumOf { it.second }
+    val sharing by FileSharing.enabled(ctx).collectAsState()
     Glass(onClick = open) {
         TileRow(
             Icons.Folder, "Files",
-            if (total > 0) "Your Mac can browse this phone · ${gb(used)} of ${gb(total)} used" else "Your Mac can browse this phone",
+            if (!sharing) "Off · your Mac can’t see your files"
+            else if (total > 0) "Browse from your Mac · ${gb(used)} of ${gb(total)} used" else "Browse from your Mac",
         ) { Glyph(Icons.ChevronRight, Pale, 20.dp) }
     }
 }
@@ -385,35 +433,36 @@ private fun FilesCard(preview: String?, open: () -> Unit) {
 /** The Files feature screen: storage, and the access and background settings that file browsing needs. */
 @Composable
 private fun FilesPage(hasFiles: Boolean, back: () -> Unit, open: (Page) -> Unit, grant: () -> Unit) {
+    val ctx = LocalContext.current
+    val sharing by FileSharing.enabled(ctx).collectAsState()
     PageHeader("Files", back)
-    if (hasFiles) StatusBanner("Storage access allowed · your paired Mac can browse and open files") else {
-        InfoBanner("macHand needs All files access so your Mac can show your photos, videos and documents.", Icons.Info)
+    if (!hasFiles) {
+        InfoBanner("Allow file access so your Mac can show this phone’s photos, videos and documents.", Icons.Info)
         PrimaryButton("Allow access", onClick = grant)
     }
-    StorageCard()
-    SectionLabel("Connection")
-    Glass(padding = 4.dp) {
-        Column(Modifier.padding(horizontal = 12.dp)) {
-            SettingsRow("Paired Macs", null) { open(Page.PairedMacs) }
-            SettingsRow("Keep running in background", null) { open(Page.Background) }
-        }
+    Glass {
+        TileRow(
+            Icons.Folder, "File sharing",
+            if (sharing) "Your Mac can browse and open files" else "Off · your Mac can’t see your files",
+        ) { Switch(sharing, { FileSharing.set(ctx, it) }) }
     }
+    StorageCard()
     Text(
-        "Delete on the Mac moves files to this phone's trash, so you can restore them.",
+        "Deleting from your Mac moves files to this phone’s trash, so you can restore them.",
         style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
     )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Hero(title: String, text: String, chips: @Composable () -> Unit = {}) {
+private fun Hero(title: String, text: String, searching: Boolean = false, chips: @Composable () -> Unit = {}) {
     Column(
         Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        BrandMark(104.dp)
-        Text(title, style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
-        Text(text, style = Type.Body.copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Design.t.secondary, textAlign = TextAlign.Center)
+        if (searching) Radar(Design.t.primary, 104.dp) { BrandMark(104.dp) } else BrandMark(104.dp, Modifier.appear(0))
+        Text(title, Modifier.appear(1), style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
+        Text(text, Modifier.appear(2), style = Type.Body.copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Design.t.secondary, textAlign = TextAlign.Center)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
     }
 }
@@ -423,13 +472,13 @@ private fun ConnectedCard(name: String, count: Int, fingerprint: String, preview
     val views by ServerState.views.collectAsState()
     val speed by ServerState.speed.collectAsState()
     val view = views[fingerprint]
-    val line = if (preview == "home-connected" || preview == "home-revoked") "Wi-Fi · 42 MB/s · Browsing DCIM / Camera" else listOfNotNull(
+    val line = if (preview == "home-connected" || preview == "home-revoked") "Wi-Fi · 42 MB/s · in DCIM / Camera" else listOfNotNull(
         if (view?.usb == true) "USB" else "Wi-Fi",
         if (speed >= 100_000) rate(speed) else null,
-        view?.folder?.let { folderLabel(it) }?.let { "Browsing $it" },
+        view?.folder?.let { folderLabel(it) }?.let { "in $it" },
     ).joinToString(" · ")
     Glass {
-        TileRow(Icons.Laptop, "Connected to $name", if (count > 1) "$line · and ${count - 1} more" else line) { Chip("Paired") }
+        TileRow(Icons.Laptop, "Connected to $name", if (count > 1) "$line · and ${count - 1} more" else line) { LiveDot(Design.t.switchOn) }
     }
 }
 
@@ -444,8 +493,8 @@ private fun TransfersCard(preview: String?) {
     val what = if (list.size <= 1) "1 file" else "${list.size} files"
     Glass {
         TileRow(
-            Icons.Transfer, "Transfers",
-            "${if (toPhone) "Receiving $what from" else "Transferring $what to"} the Mac · ${mb(done)} of ${mb(total)}",
+            Icons.Transfer, if (toPhone) "Receiving $what" else "Sending $what",
+            "${mb(done)} of ${mb(total)}",
             tileColor = Design.Orange,
         )
         ProgressBar(if (total > 0) done.toFloat() / total else 0f, modifier = Modifier.padding(top = 10.dp))
@@ -505,7 +554,7 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
         if (ScanChoice.showCode) { ScanChoice.showCode = false; problem = ""; showing = true; return@rememberLauncherForActivityResult }
         val text = result.contents ?: return@rememberLauncherForActivityResult
         scanned = MacCode.parse(text)
-        problem = if (scanned == null) "That isn’t a macHand code. Scan the one in macHand on your Mac." else ""
+        problem = if (scanned == null) "That’s not a macHand code. Scan the one on your Mac." else ""
     }
 
     // The Mac collects the pairing by itself; wait until it has, or the code is too old.
@@ -513,7 +562,7 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
         val mac = waiting ?: return@LaunchedEffect
         while (pairing.expects(mac.fingerprint)) delay(500)
         if (pairing.peers().none { it.fingerprint == mac.fingerprint }) {
-            problem = "${mac.name} did not connect. Use the same Wi-Fi on both, then scan again."
+            problem = "${mac.name} didn’t connect. Put both on the same Wi-Fi and scan again."
         } else done()
         waiting = null
     }
@@ -522,21 +571,21 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
     if (mac != null) {
         Glass {
             Text("Connecting to ${mac.name}…", style = Type.Title, color = Design.t.text)
-            Text("Keep macHand open on the Mac.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+            Text("Keep macHand open on your Mac.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
             TextAction("Cancel") { pairing.cancelPairing(); waiting = null }
         }
     } else if (!showing) {
-        Hero("Pair your Mac", "Open macHand on your Mac. Scan the code it shows on its first screen.")
+        Hero("Pair your Mac", "Open macHand on your Mac and scan the code it shows.")
         if (problem.isNotEmpty()) Text(problem, style = Type.Note, color = Design.t.errFg, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 16.dp)) {
-            PrimaryButton("Scan code on your Mac", icon = Icons.Laptop) {
+            PrimaryButton("Scan code", icon = Icons.Laptop) {
                 problem = ""
                 scanner.launch(
                     ScanOptions().setCaptureActivity(ScanActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                         .setBeepEnabled(false).setOrientationLocked(false),
                 )
             }
-            if (status.running) TonalButton("Show a code instead") { problem = ""; showing = true }
+            if (status.running) TonalButton("Show a code here instead") { problem = ""; showing = true }
             if (cancel != null) TextAction("Cancel", Modifier.fillMaxWidth().wrapContentWidth(), onClick = cancel)
         }
     }
@@ -548,8 +597,8 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
         GlassDialog(
             onDismiss = { scanned = null },
             icon = Icons.Laptop, title = "Pair with “${found.name}”?",
-            text = "It will be able to browse your files, open them and move them to its trash.",
-            pill = "Mac fingerprint · $fp",
+            text = "It will see your files, the notifications you choose and your clipboard. Only pair a Mac you own.",
+            pill = "Fingerprint · $fp",
             confirm = "Allow", dismiss = "Cancel",
             onConfirm = {
                 pairing.expectScan(found)
@@ -583,15 +632,15 @@ private fun ShowCode(status: ServerStatus, close: () -> Unit) {
     }
 
     Glass(shape = Design.ListCardShape) {
-        Text("Copy this code to your Mac", style = Type.Title, color = Design.t.text)
-        Text("On the Mac, click Paste a code instead, then paste it there.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+        Text("Enter this code on your Mac", style = Type.Title, color = Design.t.text)
+        Text("On your Mac, choose Paste a code instead.", style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
         val qr = remember(payload) { Pairing.qr(payload) }
         Image(
             qr.asImageBitmap(), "Code for your Mac",
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)), filterQuality = FilterQuality.None,
         )
         Text(
-            "The code works for %d:%02d".format(secondsLeft / 60, secondsLeft % 60), style = Type.Note, color = Design.t.secondary,
+            "Expires in %d:%02d".format(secondsLeft / 60, secondsLeft % 60), style = Type.Note, color = Design.t.secondary,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -660,13 +709,13 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
     peers.forEach { mac ->
         val on = mac.fingerprint in connected
         Glass(onClick = { removing = mac }) {
-            TileRow(Icons.Laptop, mac.name, "Paired ${date.format(Date(mac.pairedAtMs))}" + if (on) " · connected now" else "") {
-                Chip(if (on) "Connected" else "Idle", if (on) ChipKind.Ok else ChipKind.Idle)
+            TileRow(Icons.Laptop, mac.name, "Paired ${date.format(Date(mac.pairedAtMs))}") {
+                Chip(if (on) "Connected" else "Not connected", if (on) ChipKind.Ok else ChipKind.Idle)
             }
         }
     }
     Text(
-        "Forgetting a Mac removes its key. It has to be paired again by scanning the code. Tap a Mac to forget it.",
+        "Tap a Mac to forget it. To use it again, pair it again.",
         style = Type.Note.copy(lineHeight = androidx.compose.ui.unit.TextUnit(17.5f, androidx.compose.ui.unit.TextUnitType.Sp)),
         color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
     )
@@ -675,7 +724,7 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
     removing?.let { mac ->
         GlassDialog(
             onDismiss = { removing = null }, icon = null, title = "Forget ${mac.name}?",
-            text = "It will not be able to see this phone until you pair it again.",
+            text = "It loses access to this phone until you pair it again.",
             confirm = "Forget", dismiss = "Cancel", destructive = true,
             onConfirm = { pairing.unpair(mac.fingerprint); removing = null },
         )
@@ -687,32 +736,25 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun SettingsTab(
+private fun SettingsPage(
     hasFiles: Boolean, hasNotif: Boolean, hasPlaces: Boolean, access: Boolean, macs: Int,
-    open: (Page) -> Unit, act: (String) -> Unit,
+    back: () -> Unit, open: (Page) -> Unit, act: (String) -> Unit,
 ) {
-    Text("Settings", Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp), style = Type.ScreenTitle, color = Design.t.text)
-    SectionLabel("Mac and storage")
+    PageHeader("Settings", back)
+    SectionLabel("Connection")
     Glass(padding = 4.dp) {
         Column(Modifier.padding(horizontal = 12.dp)) {
-            SettingsRow("Paired Macs", if (macs == 0) null else "$macs ${if (macs == 1) "Mac" else "Macs"}") { open(Page.PairedMacs) }
-            SettingsRow("Storage access", if (hasFiles) "Allowed" else "Off") { act("files") }
-            SettingsRow("Keep running in background", null) { open(Page.Background) }
-        }
-    }
-    SectionLabel("Connected features")
-    Glass(padding = 4.dp) {
-        Column(Modifier.padding(horizontal = 12.dp)) {
-            val enabled by NotificationHub.mirrorEnabled.collectAsState()
-            SettingsRow("Notification sync", if (enabled) "Sending notifications to your Mac" else "Off") { open(Page.Notifications) }
+            SettingsRow("Paired Macs", if (macs == 0) "None yet" else "$macs ${if (macs == 1) "Mac" else "Macs"}") { open(Page.PairedMacs) }
+            SettingsRow("Stay connected", "When the screen is off") { open(Page.Background) }
         }
     }
     SectionLabel("Permissions")
     Glass(padding = 4.dp) {
         Column(Modifier.padding(horizontal = 12.dp)) {
-            PermissionRow("Notification access", access) { act("access") }
-            PermissionRow("Post notifications", hasNotif) { act("alerts") }
-            if (hasFiles) PermissionRow("Photo locations", hasPlaces) { act("places") }
+            PermissionRow("Files", "Browse from your Mac", hasFiles) { act("files") }
+            PermissionRow("Read notifications", "Notification sync", access) { act("access") }
+            PermissionRow("Status notification", "Shows when macHand is on", hasNotif) { act("alerts") }
+            if (hasFiles) PermissionRow("Photo locations", "Where a photo was taken", hasPlaces) { act("places") }
         }
     }
 }
@@ -732,13 +774,16 @@ private fun SettingsRow(title: String, sub: String?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PermissionRow(title: String, on: Boolean, grant: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = Type.Body, color = Design.t.text)
-        if (on) Chip("Granted") else {
-            Chip("Off", ChipKind.Error)
-            Text("Grant", style = Type.Title, color = Design.t.primary, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = grant).padding(4.dp))
+private fun PermissionRow(title: String, sub: String, on: Boolean, grant: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !on, onClick = grant).height(52.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.Body, color = Design.t.text)
+            Text(sub, style = Type.Note, color = Design.t.secondary)
         }
+        if (on) Chip("Allowed") else Text("Allow", style = Type.Title, color = Design.t.primary, modifier = Modifier.padding(4.dp))
     }
 }
 
@@ -752,8 +797,8 @@ private fun BackgroundPage(back: () -> Unit) {
     val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     PageHeader("Stay connected", back)
     InfoBanner(
-        if (samsung) "This phone is a Samsung. One UI can stop the app while the screen is off. Two settings fix it."
-        else "Some phones stop apps while the screen is off. This setting keeps macHand reachable.",
+        if (samsung) "Samsung phones can pause macHand when the screen is off. Two settings keep it connected."
+        else "Some phones pause apps when the screen is off. This setting keeps macHand connected.",
         Icons.Info,
     )
     StepCard(1, "Battery: Unrestricted", "Settings ▸ Apps ▸ macHand ▸ Battery ▸ Unrestricted.")

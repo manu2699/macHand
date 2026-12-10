@@ -162,6 +162,7 @@ class ServerService : Service() {
             val config = ServerConfig(
                 identity, port = DEFAULT_PORT, pairing = Pairings.get(this),
                 onRequest = if (debuggable) ({ android.util.Log.i("andmac-req", it) }) else null,
+                fileSharing = FileSharing.switch(this),
             )
             val ops = app.machand.server.FileOps(roots, trash, scan)
             val drops = MacDrop.hub(this)
@@ -245,16 +246,16 @@ class ServerService : Service() {
         val b = if (!active) {
             Notification.Builder(this, BACKGROUND_CHANNEL)
                 .setContentTitle("macHand")
-                .setContentText("Clipboard, notifications and calls")
+                .setContentText("Ready for clipboard, notifications and calls")
         } else {
             val mac = if (connected) macName() else null
             Notification.Builder(this, CHANNEL)
                 .setContentTitle(if (mac != null) "Connected to $mac" else "macHand is on")
-                .setContentText(if (connected) "Wi-Fi · browsing your files" else "Waiting for your Mac")
+                .setContentText(if (connected) "Clipboard, notifications and files" else "Looking for your Mac")
         }
         b.setSmallIcon(R.drawable.ic_stat_machand).setColor(0xFF0A6CF0.toInt())
         if (active && connected) b.addAction(action("Disconnect", ACTION_DISCONNECT, 1))
-        b.addAction(action("Stop", ACTION_STOP, 0))
+        b.addAction(action("Turn off", ACTION_STOP, 0))
         startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }
 

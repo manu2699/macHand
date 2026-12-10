@@ -57,6 +57,7 @@ extension AppModel {
         phoneClip.apply(event)
         drop.apply(event)
         calls.apply(event)
+        if event.fileSharing != .fileSharingUnknown { fileSharingChanged(event.fileSharing != .fileSharingOff) }
         if event.batteryPercent > 0, Int(event.batteryPercent) != batteryPercent { batteryPercent = Int(event.batteryPercent) }
         if !event.volumes.isEmpty, event.volumes != volumes {
             volumes = event.volumes

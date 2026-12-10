@@ -80,6 +80,48 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+/// The owner's "File sharing" switch on the phone. Off: files, thumbnails, search, storage, trash and file
+/// operations are refused (403 + header File-Sharing: off). Notifications, clipboard, calls, macDrop and pairing work.
+public nonisolated enum Andmac_V1_FileSharingState: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// not said (an older phone: treat as on); in an Event, no news
+  case fileSharingUnknown // = 0
+  case fileSharingOn // = 1
+  case fileSharingOff // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .fileSharingUnknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .fileSharingUnknown
+    case 1: self = .fileSharingOn
+    case 2: self = .fileSharingOff
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .fileSharingUnknown: return 0
+    case .fileSharingOn: return 1
+    case .fileSharingOff: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Andmac_V1_FileSharingState] = [
+    .fileSharingUnknown,
+    .fileSharingOn,
+    .fileSharingOff,
+  ]
+
+}
+
 public nonisolated enum Andmac_V1_FileKind: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -613,6 +655,9 @@ public nonisolated struct Andmac_V1_HelloResponse: Sendable {
   public var capabilities: [String] = []
 
   public var volumes: [Andmac_V1_Volume] = []
+
+  /// whether the Mac may browse files; OFF = every file route answers 403 (see Event.file_sharing)
+  public var fileSharing: Andmac_V1_FileSharingState = .fileSharingUnknown
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1409,6 +1454,9 @@ public nonisolated struct Andmac_V1_Event: Sendable {
   /// offer ids the phone no longer offers
   public var dropsWithdrawn: [String] = []
 
+  /// first frame, and when the owner flips the switch; UNKNOWN = no news
+  public var fileSharing: Andmac_V1_FileSharingState = .fileSharingUnknown
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1787,6 +1835,10 @@ public nonisolated struct Andmac_V1_CallActionRequest: Sendable {
 
 fileprivate nonisolated let _protobuf_package = "andmac.v1"
 
+nonisolated extension Andmac_V1_FileSharingState: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FILE_SHARING_UNKNOWN\0\u{1}FILE_SHARING_ON\0\u{1}FILE_SHARING_OFF\0")
+}
+
 nonisolated extension Andmac_V1_FileKind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FILE_KIND_UNSPECIFIED\0\u{1}FILE_KIND_DIRECTORY\0\u{1}FILE_KIND_IMAGE\0\u{1}FILE_KIND_VIDEO\0\u{1}FILE_KIND_AUDIO\0\u{1}FILE_KIND_DOCUMENT\0\u{1}FILE_KIND_APK\0\u{1}FILE_KIND_ARCHIVE\0\u{1}FILE_KIND_OTHER\0")
 }
@@ -1902,7 +1954,7 @@ nonisolated extension Andmac_V1_PairResponse: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HelloResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}protocol_version\0\u{1}device\0\u{1}capabilities\0\u{1}volumes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}protocol_version\0\u{1}device\0\u{1}capabilities\0\u{1}volumes\0\u{3}file_sharing\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1914,6 +1966,7 @@ nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProto
       case 2: try { try decoder.decodeSingularMessageField(value: &self._device) }()
       case 3: try { try decoder.decodeRepeatedStringField(value: &self.capabilities) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.volumes) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.fileSharing) }()
       default: break
       }
     }
@@ -1936,6 +1989,9 @@ nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProto
     if !self.volumes.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.volumes, fieldNumber: 4)
     }
+    if self.fileSharing != .fileSharingUnknown {
+      try visitor.visitSingularEnumField(value: self.fileSharing, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1944,6 +2000,7 @@ nonisolated extension Andmac_V1_HelloResponse: SwiftProtobuf.Message, SwiftProto
     if lhs._device != rhs._device {return false}
     if lhs.capabilities != rhs.capabilities {return false}
     if lhs.volumes != rhs.volumes {return false}
+    if lhs.fileSharing != rhs.fileSharing {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3532,7 +3589,7 @@ nonisolated extension Andmac_V1_FileInfo: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0\u{1}clipboard\0\u{3}battery_percent\0\u{1}calls\0\u{3}drops_offered\0\u{3}drops_withdrawn\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0\u{1}clipboard\0\u{3}battery_percent\0\u{1}calls\0\u{3}drops_offered\0\u{3}drops_withdrawn\0\u{3}file_sharing\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3552,6 +3609,7 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 10: try { try decoder.decodeRepeatedMessageField(value: &self.calls) }()
       case 11: try { try decoder.decodeRepeatedMessageField(value: &self.dropsOffered) }()
       case 12: try { try decoder.decodeRepeatedStringField(value: &self.dropsWithdrawn) }()
+      case 13: try { try decoder.decodeSingularEnumField(value: &self.fileSharing) }()
       default: break
       }
     }
@@ -3598,6 +3656,9 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if !self.dropsWithdrawn.isEmpty {
       try visitor.visitRepeatedStringField(value: self.dropsWithdrawn, fieldNumber: 12)
     }
+    if self.fileSharing != .fileSharingUnknown {
+      try visitor.visitSingularEnumField(value: self.fileSharing, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3614,6 +3675,7 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.calls != rhs.calls {return false}
     if lhs.dropsOffered != rhs.dropsOffered {return false}
     if lhs.dropsWithdrawn != rhs.dropsWithdrawn {return false}
+    if lhs.fileSharing != rhs.fileSharing {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

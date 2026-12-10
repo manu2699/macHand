@@ -46,6 +46,7 @@ fun Event.mergedWith(other: Event): Event = copy(
     drops_withdrawn = drops_withdrawn + other.drops_withdrawn,
     calls = calls + other.calls,
     battery_percent = if (other.battery_percent != 0) other.battery_percent else battery_percent,
+    file_sharing = if (other.file_sharing != app.andmac.proto.FileSharingState.FILE_SHARING_UNKNOWN) other.file_sharing else file_sharing,
     notification_access = if (other.notification_access != app.andmac.proto.NotificationAccess.NOTIFICATION_ACCESS_UNKNOWN)
         other.notification_access else notification_access,
 )

@@ -33,6 +33,7 @@ import app.machand.companion.ui.Switch
 import app.machand.companion.ui.TileRow
 import app.machand.companion.ui.Icons
 import app.machand.companion.ui.PageHeader
+import app.machand.companion.ui.SettingsGear
 import app.machand.companion.ui.SectionLabel
 import app.machand.companion.ui.StatusBanner
 import app.machand.companion.ui.TextAction
@@ -48,7 +49,7 @@ import java.util.UUID
  * recently, in memory only, each with Send to Mac; items from the Mac also have Copy.
  */
 @Composable
-internal fun ClipboardTab() {
+internal fun ClipboardTab(openSettings: () -> Unit) {
     val ctx = LocalContext.current
     val history by ClipboardHub.history.collectAsState()
     val macs by ClipboardHub.macs.collectAsState()
@@ -66,10 +67,10 @@ internal fun ClipboardTab() {
         Toast.makeText(ctx, if (r is ClipboardHub.Sent.Failed) r.why else "Sent to your Mac.", Toast.LENGTH_SHORT).show()
     }
 
-    PageHeader("Clipboard")
-    StatusBanner(if (macs > 0) "Connected · send any item to your Mac" else "Your Mac is not connected right now", ok = macs > 0)
+    PageHeader("Clipboard", trailing = { SettingsGear(openSettings) })
+    StatusBanner(if (macs > 0) "Connected to your Mac" else "Your Mac isn’t connected", ok = macs > 0)
 
-    SectionLabel("On this phone now")
+    SectionLabel("Phone clipboard")
     Glass {
         val r = live
         val fromMacNow = history.firstOrNull()?.takeIf { it.fromMac }?.item?.let { it.text.isNotEmpty() && (r as? ClipboardReader.Read.Got)?.item?.text == it.text } == true
@@ -77,28 +78,29 @@ internal fun ClipboardTab() {
             r is ClipboardReader.Read.Got && !fromMacNow -> ItemBody(r.item, now, null) {
                 TonalButton("Send to Mac", Modifier, Icons.Send) { send(r.item) }
             }
-            r == ClipboardReader.Read.Sensitive -> Text("Looks like a password or secret, so it is not shown or sent.", style = Type.Body, color = Design.t.secondary)
+            r == ClipboardReader.Read.Sensitive -> Text("Looks like a password, so it’s hidden and won’t be sent.", style = Type.Body, color = Design.t.secondary)
             r is ClipboardReader.Read.Failed -> Text(r.why, style = Type.Body, color = Design.t.secondary)
-            else -> Text(if (fromMacNow) "That is the item your Mac just sent." else "The clipboard is empty.", style = Type.Body, color = Design.t.secondary)
+            else -> Text(if (fromMacNow) "This came from your Mac." else "Nothing copied.", style = Type.Body, color = Design.t.secondary)
         }
         TextAction("Refresh") { tick++ }
     }
 
-    SectionLabel("Settings")
+    SectionLabel("Sync")
     Glass {
-        TileRow(Icons.ArrowDown, "Mac to phone", if (apply) "Copy on your Mac, paste on this phone" else "Off · the Mac clipboard stays on the Mac") {
+        TileRow(Icons.ArrowDown, "Mac to phone", if (apply) "Copy on your Mac, paste here" else "Off") {
             Switch(apply, { ClipboardHub.setApplyFromMac(it) })
         }
     }
     AutoSendSection()
-    InfoBanner(
-        "Android only lets an app read the clipboard while it is open, so phone to Mac is a tap: Send to Mac here, Share then Copy to Mac in any app, or the Send clipboard tile in Quick Settings. Passwords and other secrets are never sent.",
+    val auto by ClipboardHub.autoSend.collectAsState()
+    if (!auto) InfoBanner(
+        "Android lets apps read the clipboard only while open. From other apps, use Share › Copy to Mac or the Send clipboard tile in Quick Settings. Passwords are never sent.",
         Icons.Info,
     )
 
     SectionLabel("Recent")
     if (history.isEmpty()) {
-        Glass { Text("Nothing has moved yet. Items you send to or receive from your Mac show up here.", style = Type.Body, color = Design.t.secondary) }
+        Glass { Text("Nothing yet. What you send or receive shows up here.", style = Type.Body, color = Design.t.secondary) }
     } else {
         history.forEach { e ->
             Glass {

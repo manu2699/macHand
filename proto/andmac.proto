@@ -77,6 +77,15 @@ message HelloResponse {
   DeviceInfo device = 2;
   repeated string capabilities = 3; // e.g. "thumbs.t2", "list.stream"
   repeated Volume volumes = 4;
+  FileSharingState file_sharing = 5; // whether the Mac may browse files; OFF = every file route answers 403 (see Event.file_sharing)
+}
+
+// The owner's "File sharing" switch on the phone. Off: files, thumbnails, search, storage, trash and file
+// operations are refused (403 + header File-Sharing: off). Notifications, clipboard, calls, macDrop and pairing work.
+enum FileSharingState {
+  FILE_SHARING_UNKNOWN = 0;  // not said (an older phone: treat as on); in an Event, no news
+  FILE_SHARING_ON = 1;
+  FILE_SHARING_OFF = 2;
 }
 
 message DeviceInfo {
@@ -376,6 +385,7 @@ message Event {
   repeated PhoneCall calls = 10;                        // a call started, changed state or ended (008); never queued
   repeated DropOffer drops_offered = 11;                // macDrop (009): things the phone wants the Mac to take
   repeated string drops_withdrawn = 12;                 // offer ids the phone no longer offers
+  FileSharingState file_sharing = 13;                   // first frame, and when the owner flips the switch; UNKNOWN = no news
 }
 
 // ---- Notifications mirror (docs/decisions/006-notifications.md) ----

@@ -558,8 +558,8 @@ object NotificationHub : NotificationBridge {
         nm.notify(
             ATTENTION_ID,
             Notification.Builder(app, ATTENTION_CHANNEL)
-                .setContentTitle("Notification mirror stopped")
-                .setContentText("Notification Access is off. Tap to turn it on for macHand.")
+                .setContentTitle("Notification sync stopped")
+                .setContentText("Notification access was turned off. Tap to turn it back on.")
                 .setSmallIcon(R.drawable.ic_stat_machand)
                 .setContentIntent(open).setAutoCancel(true).build(),
         )
