@@ -386,6 +386,27 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         _ = try await send("/notifications/access", Andmac_V1_NotificationPrefsRequest(), timeout: 20)
     }
 
+    // MARK: macDrop (007)
+
+    /// Tells the phone what became of offers it made: it removes its staged copies and says so to its owner.
+    public func dropAck(ids: [String], status: Andmac_V1_DropStatus, detail: String = "") async throws {
+        var r = Andmac_V1_DropAck(); r.ids = ids; r.status = status; r.detail = detail
+        _ = try await send("/drop/ack", r, timeout: 20)
+    }
+
+    /// A text or link for the phone's owner.
+    public func dropText(_ text: String, isURL: Bool, from: String) async throws {
+        var r = Andmac_V1_DropText(); r.text = text; r.isURL = isURL; r.from = from
+        _ = try await send("/drop/text", r, timeout: 20)
+    }
+
+    /// Files that finished uploading into the phone's macDrop folder; the phone shows its notification.
+    public func dropReceived(_ files: [(path: String, name: String, size: Int64)], from: String) async throws {
+        var r = Andmac_V1_DropReceived(); r.from = from
+        r.files = files.map { var f = Andmac_V1_DropFile(); f.path = $0.path; f.name = $0.name; f.size = UInt64($0.size); return f }
+        _ = try await send("/drop/received", r, timeout: 20)
+    }
+
     /// Streamed, paged directory listing: yields one page per server frame.
     public func list(id: String, pageSize: Int = 500, sort: Andmac_V1_SortKey = .name,
                      descending: Bool = false, directoriesFirst: Bool = true) -> AsyncThrowingStream<ListDirPage, Error> {

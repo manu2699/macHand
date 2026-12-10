@@ -26,18 +26,31 @@ trap 'rm -rf "$slices"' EXIT
 for arch in $archs; do
     triple="$arch-apple-macosx$min"
     swift build -c release --product AndMacApp --triple "$triple"
-    cp "$(swift build -c release --triple "$triple" --show-bin-path)/AndMacApp" "$slices/$arch"
+    swift build -c release --product MacDropShare --triple "$triple"
+    bin=$(swift build -c release --triple "$triple" --show-bin-path)
+    cp "$bin/AndMacApp" "$slices/$arch"
+    cp "$bin/MacDropShare" "$slices/$arch.share"
 done
-lipo -create "$slices"/* -output "$app/Contents/MacOS/AndMacApp"
+lipo -create $(for arch in $archs; do echo "$slices/$arch"; done) -output "$app/Contents/MacOS/AndMacApp"
+
+# The Share menu entry (macDrop, docs/decisions/007): an app extension is a bundle in Contents/PlugIns whose
+# executable starts at NSExtensionMain (set at link time in Package.swift).
+appex="$app/Contents/PlugIns/MacDropShare.appex"
+mkdir -p "$appex/Contents/MacOS"
+lipo -create $(for arch in $archs; do echo "$slices/$arch.share"; done) -output "$appex/Contents/MacOS/MacDropShare"
+cp Sources/MacDropShare/Info.plist "$appex/Contents/Info.plist"
 
 cp "$plist" "$app/Contents/"
 swift make-icon.swift dist/AppIcon.iconset
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 rm -rf dist/AppIcon.iconset
 
+# Inside out: the extension (sandboxed, as the system requires) first, then the app that contains it.
 if [ "$identity" = - ]; then
+    codesign --force --sign - --entitlements MacDropShare.entitlements "$appex"
     codesign --force --sign - "$app"
 else
+    codesign --force --options runtime --timestamp --sign "$identity" --entitlements MacDropShare.entitlements "$appex"
     codesign --force --options runtime --timestamp --sign "$identity" "$app"
 fi
 codesign --verify --strict "$app"

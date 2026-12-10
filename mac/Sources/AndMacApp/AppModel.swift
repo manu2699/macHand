@@ -125,7 +125,7 @@ final class AppModel: ObservableObject {
     @Published var trashSize: Int64 = 0
     private var seenUploads = Set<String>()
     private var savedCount = 0
-    private var queue: TransferQueue?
+    var queue: TransferQueue?
     var transferQueue: TransferQueue? { queue }
     /// The full-screen cull, while one is open.
     var review: ReviewController?
@@ -151,6 +151,7 @@ final class AppModel: ObservableObject {
     private(set) var capabilities: Set<String> = []
     /// The phone's notifications (006).
     let notifications = PhoneNotifications()
+    let drop = MacDrop()
 
     /// False, saying why, when the phone's app is too old. An old one ignores what narrows a search, so
     /// "Screenshots" would list every picture on the phone as one.
@@ -493,6 +494,7 @@ final class AppModel: ObservableObject {
                 favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
                 notifications.attach(c.client, capabilities: capabilities)
+                drop.attach(self, client: c.client, capabilities: capabilities)
                 updateCopies()
                 refreshTrashSize()
                 let client = c.client, transport = c.transport
@@ -539,6 +541,7 @@ final class AppModel: ObservableObject {
         eventTask?.cancel(); lastTrash = nil
         batteryTask?.cancel(); batteryPercent = 0
         notifications.detach()
+        drop.detach()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }

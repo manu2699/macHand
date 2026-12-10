@@ -10,6 +10,7 @@ enum Prefs {
     static let deleteKeyTrashes = "deleteKeyTrashes"
     static let askBeforeDeleting = "askBeforeDeleting"
     static let saveFolder = "saveFolder"
+    static let dropFolder = "dropFolder"
     static let askWhereToSave = "askWhereToSave"
     static let tab = "settingsTab"
 
@@ -21,13 +22,15 @@ enum Prefs {
 
     static func register() {
         store.register(defaults: [showHidden: false, dragMoves: false, deleteKeyTrashes: true,
-                                  askBeforeDeleting: true, askWhereToSave: true, saveFolder: downloads])
+                                  askBeforeDeleting: true, askWhereToSave: true, saveFolder: downloads, dropFolder: downloads])
     }
 
     static var movesOnDrag: Bool { store.bool(forKey: dragMoves) }
     static var bareDeleteKeyTrashes: Bool { store.bool(forKey: deleteKeyTrashes) }
     static var asksBeforeDeleting: Bool { store.bool(forKey: askBeforeDeleting) }
     static var asksWhereToSave: Bool { store.bool(forKey: askWhereToSave) }
+    /// Where macDrop puts what the phone sends (007).
+    static var dropDirectory: URL { URL(fileURLWithPath: store.string(forKey: dropFolder) ?? downloads) }
     static var saveDirectory: URL { URL(fileURLWithPath: store.string(forKey: saveFolder) ?? downloads) }
 }
 
@@ -75,6 +78,7 @@ private struct TransferSettings: View {
     @AppStorage(Prefs.saveFolder) private var folder = Prefs.downloads
     @AppStorage(Prefs.askWhereToSave) private var ask = true
     @AppStorage(Prefs.dragMoves) private var moves = false
+    @AppStorage(Prefs.dropFolder) private var dropFolder = Prefs.downloads
 
     var body: some View {
         Form {
@@ -87,6 +91,16 @@ private struct TransferSettings: View {
                     Button("Choose…") { choose() }.formButton()
                 }
             }
+            LabeledContent("Received from phone:") {
+                HStack(spacing: Space.s) {
+                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                        .resizable().frame(width: Metric.listIcon, height: Metric.listIcon).accessibilityHidden(true)
+                    Text(FileManager.default.displayName(atPath: dropFolder))
+                        .lineLimit(1).truncationMode(.middle).help(dropFolder)
+                    Button("Choose…") { chooseDropFolder() }.formButton()
+                }
+            }
+            SettingsNote("Files sent with “Send to Mac” from the phone’s share menu (macDrop).")
             Toggle("Ask where to copy each time", isOn: $ask)
             Picker("Dragging to Finder:", selection: $moves) {
                 Text("Transfers the files (moves them)").tag(true)
@@ -97,6 +111,16 @@ private struct TransferSettings: View {
                          + "Transferred originals go to the phone’s Trash only after the copy is verified.")
         }
         .padding(Space.xl)
+    }
+
+    private func chooseDropFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: dropFolder)
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url { dropFolder = url.path }
     }
 
     private func choose() {

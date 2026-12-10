@@ -22,6 +22,17 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>macHand macDrop</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>machand</string>
+            </array>
+        </dict>
+    </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Needed to find and connect to your phone on the local network.</string>
     <key>NSBonjourServices</key>

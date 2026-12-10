@@ -48,13 +48,16 @@ all day, merged per burst, and replayable; an offer is just another thing it car
    named "macHand" appears in every app's Share menu and in Finder's right-click ▸ Share. It accepts files,
    images, plain text and URLs (activation rule on `NSExtensionItem` attachments).
 2. **Hand-over to the app.** The extension is sandboxed and short-lived; it does not talk to the phone. It
-   writes a small manifest (`DropBatch` JSON) and wakes the main app with `machand://drop?batch=<id>`
-   (`CFBundleURLTypes` on the app). The manifest lives in the **app group** container (`Outbox/<id>/`).
-   Items that already are files on disk are referenced by path, not copied (a 4 GB video must not be copied
-   twice); only data-backed items (a screenshot from the share sheet, selected text) are written into the
-   group container. Fallback when no app group is available (an ad-hoc signed dev build): the manifest is
-   base64 in the URL, which is enough for paths, text and links but not for data-backed items, which then fail
-   with a clear message.
+   builds a `DropBatch` (paths and links only) and wakes the main app with
+   `machand://drop?b=<base64url JSON>` (`CFBundleURLTypes` on the app; the type lives in the tiny
+   `MacDropShared` target so the extension needs none of the app's dependencies). Items that already are files
+   on disk are passed **by path**, never copied (a 4 GB video must not be copied twice): the sandbox extension
+   the system gave the share extension is not needed because the app is not sandboxed. Items that are only data
+   (a screenshot from the share sheet, selected text) are written into the extension's own temp folder; the app
+   moves them into `~/Library/Application Support/macHand/Outbox/<batch>/` at once and deletes them after the
+   send. Reading another app's container may show macOS's one-time "access data from other apps" prompt.
+   **No app group is used**: a group needs a restricted entitlement and a provisioning profile, which would make
+   the app fail to launch when built without one.
 3. **Send.** The main app (`MacDrop`) queues the files with the existing `TransferQueue.upload` into
    `<primary volume>/Download/MacHand` (folder made with `/mkdir`, `existing_ok`), then tells the phone with
    `POST /drop/received` so it can show its notification once the files are verified and visible. Text and
@@ -88,7 +91,7 @@ only the appex; the manifest format and URL scheme do not change.
 | Link | Banner "Link from *Pixel*"; clicking opens it in the default browser. Not opened automatically. | Notification "Link from *MacBook*"; tap opens it. |
 | Text | Copied to the Mac clipboard and the banner says so ("Copied to clipboard"). | Notification with the text and **Copy** (a background service cannot set the clipboard on Android 10+; the action runs a no-UI activity that can). |
 
-Banners use the 006 machinery (`UNUserNotificationCenter`, the `osascript` fallback on unsigned builds). The
+Banners use the 006 machinery (`PhoneNotifications.postDrop`) (`UNUserNotificationCenter`, the `osascript` fallback on unsigned builds). The
 phone notification channel is its own ("macDrop", `IMPORTANCE_DEFAULT`) so the owner can silence it without
 touching the connection notification. This app's own notifications are never mirrored back (006 already
 excludes them).
@@ -101,15 +104,17 @@ excludes them).
 - **Never overwrite.** Receiver renames on clash (`name 2.ext`); macDrop never uses `replace`.
 - **Size.** No cap on files. The Mac refuses an offer if the destination volume has less free space than
   `size + 1 GiB` and acks it as failed with that reason. Text/links: 256 KiB.
-- **Progress.** Sender: ongoing notification "Sending *n* items to *Mac*" (phone) or the Transfers list
-  (Mac); the phone's counts come from the server's existing `TransferActivity`. Receiver: the normal
-  Transfers list on the Mac; the phone shows "Receiving…" using the same activity.
+- **Progress.** Phone as sender: an ongoing "Sending *n* items to *Mac*" notification (indeterminate, or
+  "Waiting for *Mac*" if none is connected) that becomes "Sent to *Mac*" on the ack or "Not sent" on failure; the
+  bytes themselves show in the app's existing transfer activity. Mac as sender and receiver: the normal
+  Transfers list (it opens when a macDrop starts). Phone as receiver: the notification appears once the files
+  are verified and in MediaStore.
 - **Offline / interrupted.** Phone side: offers queue for **15 minutes**, at most 20 offers (oldest dropped); the
   next event stream gets them in its first frame, marked `replayed`. Staged files are removed when acked,
   expired, or on the next service start. A transfer cut mid-way resumes (queue behaviour); the staged file's
-  TTL restarts on every byte served. Mac side: batches wait 15 minutes in memory; text/links likewise.
-  After the TTL the sender's notification becomes "Not sent: your Mac was not connected" with **Try again**
-  on the phone; on the Mac a banner says the same.
+  TTL restarts on every request the Mac makes for it. Mac side: batches wait 15 minutes in memory; text/links likewise.
+  After the TTL the phone's notification becomes "Not sent: your Mac was not connected. Share it again when it
+  is" (the staged copy is gone); on the Mac a waiting batch is dropped silently after its 15 minutes.
 - **Multiple Macs.** An offer goes to every open stream; the first ack wins and later pulls get 410 Gone.
 
 ### Protocol (`proto/andmac.proto`, capability `macdrop`, all additive)
@@ -122,10 +127,33 @@ excludes them).
 - `/hello` capabilities gains `"macdrop"`. An older Mac ignores field 8; an older phone does not advertise it
   and the Mac hides its Share target's "send" (shows "Update the macHand app on your phone").
 
+## Test plan
+
+Automated (run, passing): `DropHubTest` (queue, replay, ack, expiry, id/name safety; `./gradlew :server-core:test`),
+`DropBatchTests` (URL hand-over; `mac/test.sh --filter DropBatchTests`). Both builds compile
+(`./gradlew :app:compileDebugKotlin`, `swift build`), `mac/build-app.sh` produces the app with the appex.
+
+By hand, on a paired phone and Mac (install the debug APK; needs a tap on the phone):
+1. Phone ▸ Gallery ▸ Share one photo ▸ macHand. Mac: banner "From *phone*" with Open / Show in Finder; file in
+   Downloads, same bytes and date; phone notification becomes "Sent to *Mac*".
+2. Share 5 photos at once: one banner "5 files"; share a 1 GB video, switch Wi-Fi off for 20 s and on: it resumes.
+3. Share a link from Chrome: Mac banner, click opens it. Share selected text: Mac clipboard has it.
+4. Mac disconnected (quit the app), share a file: phone says "Waiting for Mac"; start the Mac app within 15 min:
+   it arrives (banner marked as replayed). Wait 15 min instead: phone says "Not sent".
+5. Mac ▸ Finder ▸ right-click a file ▸ Share ▸ macHand: phone notification with Open; file in `Download/MacHand`,
+   visible in Gallery/Files. Share a screenshot (data-backed) and a text selection the same way: the text
+   shows with Copy; a link opens on tap.
+6. Fill the Mac destination volume (or choose a tiny disk image as Received folder), send a big file: phone
+   says "Not sent to *Mac*: your Mac has not got room".
+7. Direct Share: pair, open any share sheet: the Mac's name is in the top row (may take a minute to rank).
+
 ## Known limits
 
-- **Share extension needs a Developer ID build** (app group + sandbox); the unsigned dev build only supports the
-  file-path/URL-scheme fallback. Verified only to compile on this machine.
+- **The share extension is verified to build, bundle and sign (ad hoc, sandboxed) only.** Whether the system
+  lists an ad-hoc extension in the Share menu, and the container-access prompt for data-backed items, need a
+  look on a real build; a Developer ID signature is the supported path (same class of limit as 006's banners).
+- **Mac folders are not sent** (the Share menu offers them): the app says so; sending a folder means the
+  existing folder upload in the file browser.
 - **No discovery without a connection.** Like everything else in macHand, macDrop only works while the Mac is
   connected to the phone (Wi-Fi or adb). An AirDrop-style "wake and find" is out of scope (non-goal: no relay).
 - Android may not show the Direct Share shortcut until the system has ranked it; the plain "macHand" entry
