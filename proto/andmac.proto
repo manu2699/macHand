@@ -425,6 +425,8 @@ message NotificationApp {
   string name = 2;
   bool enabled = 3;
   bool suggested = 4;                // on the phone's built-in list of apps that matter (messaging, mail, phone) (008)
+  string group = 5;                  // the phone's tab for it: "Messaging", "Social", "Work & email", "Shopping & other", "System"; empty from older phones
+  string essential = 6;              // why it is recommended ("Messaging", "Calls", "Email", "Calendar", "Banking"…); empty if it is not
 }
 
 message NotificationAppList {

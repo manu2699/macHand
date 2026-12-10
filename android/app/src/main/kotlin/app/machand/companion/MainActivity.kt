@@ -214,6 +214,7 @@ private fun Root(preview: String?) {
                 }
             }
             if (topLevel) Box(Modifier.align(Alignment.BottomCenter)) { TabBar(tab) { tab = it; adding = false } }
+            if (page == Page.Apps) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = nav + 16.dp)) { AppsUndoBar() }
         }
     }
     LaunchedEffect(preview) {

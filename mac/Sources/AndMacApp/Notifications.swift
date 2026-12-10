@@ -216,6 +216,13 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         Task { _ = try? await client.notificationPrefs(rules: [(package, enabled)]) }
     }
 
+    /// Several apps at once (Select all, Turn on essentials, Undo): one request to the phone.
+    func setApps(_ changes: [String: Bool]) {
+        guard let client, !changes.isEmpty else { return }
+        for (package, on) in changes { if let at = apps.firstIndex(where: { $0.packageName == package }) { apps[at].enabled = on } }
+        Task { _ = try? await client.notificationPrefs(rules: changes.map { ($0.key, $0.value) }) }
+    }
+
     func setNewAppsOn(_ on: Bool) {
         guard let client else { return }
         newAppsOn = on

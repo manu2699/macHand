@@ -31,6 +31,7 @@ import app.andmac.proto.NotificationPrefsRequest
 import app.andmac.proto.NotificationState
 import app.andmac.proto.PhoneNotification
 import app.machand.server.CallLogic
+import app.machand.server.AppGroups
 import app.machand.server.NotificationBridge
 import app.machand.server.NotificationRules
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,6 +178,7 @@ object NotificationHub : NotificationBridge {
     // ---- what the listener sees ----
 
     fun posted(sbn: StatusBarNotification, importance: Int) {
+        notePosted(sbn.packageName)
         // A call is not an ordinary notification: it skips the exclusions, the per-app rules and the queue (008).
         if (isCall(sbn)) return callPosted(sbn)
         if (!_enabled.value) return
@@ -359,7 +361,15 @@ object NotificationHub : NotificationBridge {
         intent.send(app, 0, null, null, null, null, options.toBundle())
     }
 
-    override fun apps(): NotificationAppList = _rules.value.list(installedApps(), _enabled.value)
+    /** Every launchable app with its rule, and its tab and essential reason, for the phone's page and the Mac's list alike. */
+    override fun apps(): NotificationAppList {
+        val list = _rules.value.list(installedApps(), _enabled.value)
+        val kinds = kinds(list.apps.map { it.package_name })
+        return list.copy(apps = list.apps.map { a ->
+            val k = kinds.getValue(a.package_name)
+            a.copy(group = k.group.label, essential = k.essential?.label.orEmpty())
+        })
+    }
 
     override fun setPrefs(request: NotificationPrefsRequest): NotificationAppList {
         if (request.set_mirror_enabled) setMirrorEnabled(request.mirror_enabled)
@@ -378,6 +388,61 @@ object NotificationHub : NotificationBridge {
 
     fun setCallsEnabled(on: Boolean) {
         setPrefs(NotificationPrefsRequest(set_calls_enabled = true, calls_enabled = on))
+    }
+
+    /** Several apps at once (Select all, Turn on essentials, Undo): one change, one save. */
+    fun setRules(changes: Map<String, Boolean>) {
+        if (changes.isEmpty()) return
+        setPrefs(NotificationPrefsRequest(rules = changes.map { (pkg, on) -> NotificationApp(package_name = pkg, enabled = on) }))
+    }
+
+    // ---- what kind of app it is (Choose apps tabs and essentials) ----
+
+    /** When each app last posted a notification, whether or not it is synced: only the essentials use it. Kept on the phone. */
+    private val recentPrefs get() = app.getSharedPreferences("notification_recent", Context.MODE_PRIVATE)
+    private val recent: HashMap<String, Long> by lazy {
+        HashMap<String, Long>().apply { recentPrefs.all.forEach { (k, v) -> if (v is Long) put(k, v) } }
+    }
+
+    private fun notePosted(pkg: String) {
+        if (pkg == app.packageName) return
+        val now = System.currentTimeMillis()
+        synchronized(recent) {
+            if (now - (recent[pkg] ?: 0L) < 3_600_000L) return    // an hour is fine-grained enough
+            recent[pkg] = now
+        }
+        recentPrefs.edit().putLong(pkg, now).apply()
+    }
+
+    fun postedRecently(pkg: String): Boolean =
+        synchronized(recent) { System.currentTimeMillis() - (recent[pkg] ?: 0L) < RECENT_MS }
+
+    private const val RECENT_MS = 7 * 24 * 3_600_000L
+
+    private class AppKind(val group: AppGroups.Group, val essential: AppGroups.Reason?)
+
+    /** What kind of app each one is does not change while it stays installed: looked up once. */
+    private val groups = HashMap<String, AppGroups.Group>()
+
+    /** Each app's tab and, for an essential, why: the curated lists first, then what Android says about it. */
+    private fun kinds(pkgs: List<String>): Map<String, AppKind> {
+        val pm = app.packageManager
+        return pkgs.associateWith { pkg ->
+            val group = synchronized(groups) { groups[pkg] } ?: run {
+                val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+                val hint = when (info?.category) {
+                    android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> AppGroups.Hint.Social
+                    android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> AppGroups.Hint.Productivity
+                    android.content.pm.ApplicationInfo.CATEGORY_NEWS -> AppGroups.Hint.News
+                    else -> AppGroups.Hint.Other
+                }
+                // An updated system app (Chrome, Gmail on some phones) is one the owner keeps current: not "System".
+                val system = info != null && info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 &&
+                    info.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
+                AppGroups.group(pkg, hint, system).also { synchronized(groups) { groups[pkg] = it } }
+            }
+            AppKind(group, AppGroups.essential(pkg, postedRecently(pkg)))
+        }
     }
 
     fun setRule(pkg: String, enabled: Boolean) {

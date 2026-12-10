@@ -175,14 +175,65 @@ struct NotificationSettings: View {
     @AppStorage(PhoneNotifications.Pref.redact) private var redact = false
     @AppStorage(PhoneNotifications.Pref.silencePhone) private var silence = false
     @StateObject private var search = Search()
-    private final class Search: ObservableObject { @Published var text = "" }
+    /// The page's own state, in a class because this target builds without SwiftUI's macros (no `@State`).
+    private final class Search: ObservableObject {
+        @Published var text = ""
+        @Published var tab = AppTab.all
+        /// The last bulk change, so it can be taken back: each app's state before it.
+        @Published var undo: Undo?
+    }
+    struct Undo: Equatable { let text: String; let before: [String: Bool]; let id: UUID }
+
+    /// The phone's tabs (its `group` labels), plus All, On and Essentials. Older phones send no group: only All and On.
+    enum AppTab: Hashable {
+        case all, on, essentials, group(String)
+        var label: String {
+            switch self {
+            case .all: return "All"
+            case .on: return "On"
+            case .essentials: return "Essentials"
+            // The Settings window is narrow: the long group names are shortened here only.
+            case .group(let g): return ["Work & email": "Work", "Shopping & other": "Other"][g] ?? g
+            }
+        }
+    }
+    private static let groupOrder = ["Messaging", "Social", "Work & email", "Shopping & other", "System"]
+
+    private var tabs: [AppTab] {
+        let groups = Set(notes.apps.map(\.group)).subtracting([""])
+        if groups.isEmpty { return [.all, .on] }
+        return [.all, .on, .essentials] + Self.groupOrder.filter(groups.contains).map(AppTab.group)
+    }
+
+    private var essentials: [Andmac_V1_NotificationApp] { notes.apps.filter { !$0.essential.isEmpty } }
 
     /// Suggested apps first, then the rest, each by name: the order does not move when a switch is turned.
     private var shownApps: [Andmac_V1_NotificationApp] {
-        let list = search.text.isEmpty ? notes.apps : notes.apps.filter { $0.name.localizedStandardContains(search.text) }
+        let list = notes.apps.filter { a in
+            (search.text.isEmpty || a.name.localizedStandardContains(search.text)) && {
+                switch search.tab {
+                case .all: return true
+                case .on: return a.enabled
+                case .essentials: return !a.essential.isEmpty
+                case .group(let g): return a.group == g
+                }
+            }()
+        }
         return list.sorted { a, b in
             a.suggested != b.suggested ? a.suggested : a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
+    }
+
+    private func count(_ n: Int) -> String { n == 1 ? "1 app" : "\(n) apps" }
+
+    /// Switches every app in `apps` to `on`, with no confirm: the Undo button takes it back.
+    private func bulk(_ apps: [Andmac_V1_NotificationApp], on: Bool) {
+        let before = Dictionary(uniqueKeysWithValues: apps.filter { $0.enabled != on }.map { ($0.packageName, $0.enabled) })
+        guard !before.isEmpty else { return }
+        notes.setApps(before.mapValues { _ in on })
+        let id = UUID()
+        search.undo = Undo(text: (on ? "Turned on " : "Turned off ") + count(before.count), before: before, id: id)
+        Task { @MainActor [search] in try? await Task.sleep(for: .seconds(8)); if search.undo?.id == id { search.undo = nil } }
     }
 
     var body: some View {
@@ -204,24 +255,64 @@ struct NotificationSettings: View {
                 if notes.callsCapable {
                     Toggle("Show calls", isOn: Binding(get: { notes.callsEnabled }, set: { notes.setCallsEnabled($0) }))
                     SettingsNote("A panel with Decline and Answer on phone appears at the top right while the phone rings. Answering happens on the phone.")
-                    Toggle("Mirror new apps", isOn: Binding(get: { notes.newAppsOn }, set: { notes.setNewAppsOn($0) }))
+                    Toggle("Sync new apps", isOn: Binding(get: { notes.newAppsOn }, set: { notes.setNewAppsOn($0) }))
                     SettingsNote("Off: only the apps ticked below send notifications to this Mac. Apps you install later stay off until you tick them.")
                 }
-                TextField("Filter apps", text: $search.text).textFieldStyle(.roundedBorder)
+                if !essentials.isEmpty {
+                    let off = essentials.filter { !$0.enabled }.count
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(off == 0 ? "Essentials are on" : "Recommended: \(count(essentials.count))")
+                            Text(off == 0 ? "\(count(essentials.count)) you are likely to want on this Mac" : "Messaging, calls, email and calendar · \(off) off")
+                                .font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+                        }
+                        HStack {
+                            if off > 0 { Button("Turn On Essentials") { bulk(essentials, on: true) }.keyboardShortcut(.defaultAction) }
+                            Button("See Which") { search.tab = .essentials; search.text = "" }
+                        }
+                    }
+                }
+                TextField("", text: $search.text, prompt: Text("Filter apps")).textFieldStyle(.roundedBorder).labelsHidden()
+                // Tabs as a scrolling row: up to eight of them never fit a segmented control in this window.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tabs, id: \.self) { t in
+                            Button(t.label) { search.tab = t }
+                                .buttonStyle(.plain).font(Theme.Font.meta)
+                                .padding(.horizontal, 9).padding(.vertical, 4)
+                                .foregroundStyle(search.tab == t ? Color.white : Theme.text)
+                                .background(Capsule().fill(search.tab == t ? Theme.accent : Theme.separatorSoft))
+                                .accessibilityAddTraits(search.tab == t ? .isSelected : [])
+                        }
+                    }
+                }
+                .onChange(of: notes.apps.count) { if !tabs.contains(search.tab) { search.tab = .all } }
+                HStack {
+                    let shown = shownApps, on = shown.filter(\.enabled).count
+                    Text("\(on) of \(shown.count) on").font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+                    if let undo = search.undo {
+                        Text("· \(undo.text)").font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+                        Button("Undo") { notes.setApps(undo.before); search.undo = nil }.buttonStyle(.link)
+                    }
+                    Spacer()
+                    Button("Select All") { bulk(shown, on: true) }.disabled(on == shown.count)
+                    Button("Deselect All") { bulk(shown, on: false) }.disabled(on == 0)
+                }
                 if !notes.appsLoaded { ProgressView().controlSize(.small) }
                 List(shownApps, id: \.packageName) { app in
                     Toggle(isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) })) {
                         HStack(spacing: Space.s) {
                             Text(app.name)
-                            if app.suggested {
-                                Text("Suggested").font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
+                            let badge = search.tab == .essentials ? app.essential : (app.suggested ? "Suggested" : "")
+                            if !badge.isEmpty {
+                                Text(badge).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
                                     .padding(.horizontal, 5).background(Capsule().fill(Theme.separatorSoft))
                             }
                         }
                     }
                 }
                 .frame(height: 180)
-                SettingsNote("Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
+                SettingsNote("Select All and Deselect All change only the apps shown. Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
             }
         }
         .padding(Space.xl)

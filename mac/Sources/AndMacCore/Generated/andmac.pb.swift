@@ -1508,6 +1508,12 @@ public nonisolated struct Andmac_V1_NotificationApp: Sendable {
   /// on the phone's built-in list of apps that matter (messaging, mail, phone) (008)
   public var suggested: Bool = false
 
+  /// the phone's tab for it: "Messaging", "Social", "Work & email", "Shopping & other", "System"; empty from older phones
+  public var group: String = String()
+
+  /// why it is recommended ("Messaging", "Calls", "Email", "Calendar", "Banking"…); empty if it is not
+  public var essential: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3785,7 +3791,7 @@ nonisolated extension Andmac_V1_NotificationState: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NotificationApp"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}package_name\0\u{1}name\0\u{1}enabled\0\u{1}suggested\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}package_name\0\u{1}name\0\u{1}enabled\0\u{1}suggested\0\u{1}group\0\u{1}essential\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3797,6 +3803,8 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.suggested) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.group) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.essential) }()
       default: break
       }
     }
@@ -3815,6 +3823,12 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
     if self.suggested != false {
       try visitor.visitSingularBoolField(value: self.suggested, fieldNumber: 4)
     }
+    if !self.group.isEmpty {
+      try visitor.visitSingularStringField(value: self.group, fieldNumber: 5)
+    }
+    if !self.essential.isEmpty {
+      try visitor.visitSingularStringField(value: self.essential, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3823,6 +3837,8 @@ nonisolated extension Andmac_V1_NotificationApp: SwiftProtobuf.Message, SwiftPro
     if lhs.name != rhs.name {return false}
     if lhs.enabled != rhs.enabled {return false}
     if lhs.suggested != rhs.suggested {return false}
+    if lhs.group != rhs.group {return false}
+    if lhs.essential != rhs.essential {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
