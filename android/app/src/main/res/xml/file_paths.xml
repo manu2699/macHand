@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets "Open" on a macDrop notification hand a file received from the Mac to another app (007). -->
+<paths>
+    <external-path name="storage" path="." />
+</paths>

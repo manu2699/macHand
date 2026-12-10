@@ -122,6 +122,8 @@ before working on that area.
 
 - [006 — Notifications mirror](docs/decisions/006-notifications.md): NotificationListenerService on the
   phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
+- [007 — macDrop](docs/decisions/007-macdrop.md): AirDrop-like quick send from the system share menu on
+  both sides; phone → Mac is an offer on the event stream that the Mac pulls, Mac → phone reuses upload.
 
 ## Open decisions (to discuss before building)
 
