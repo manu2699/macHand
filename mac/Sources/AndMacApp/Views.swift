@@ -60,10 +60,11 @@ struct BrowserView: View {
                     else if model.location == .storage { StorageView() }
                     else if model.location == .duplicates { DuplicatesView(scan: model.duplicates) }
                     else if model.location == .notifications { NotificationsView() }
+                    else if model.location == .clipboard { ClipboardView() }
                     else if model.location == .collections { HubView() }
                     else { FolderState().allowsHitTesting(false) }   // drops still reach the folder underneath
                 }
-                .overlay(alignment: .bottom) { Toast() }
+                .overlay(alignment: .bottom) { VStack(spacing: 0) { ClipToast(); Toast() } }
                 if !model.coversFiles { PathBar() }
                 StatusBar()
             }
@@ -93,7 +94,9 @@ struct ToolbarBar: View {
             Text(inTrash ? model.screenTitle : model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 .layoutPriority(0)
             Spacer(minLength: 8)
-            if model.location == .notifications {
+            if model.location == .clipboard {
+                ClipboardBar()
+            } else if model.location == .notifications {
                 NotificationsBar()
             } else if model.location == .collections {
                 Button { model.startReviewFromHub() } label: {
@@ -264,7 +267,7 @@ struct Sidebar: View {
             guard local, !items.isEmpty else { return [] }
             if perform { DispatchQueue.main.async { model.moveToTrash(items) } }
             return .move
-        case .collection, .storage, .duplicates, .notifications, .collections:
+        case .collection, .storage, .duplicates, .notifications, .clipboard, .collections:
             return []
         }
     }
@@ -292,6 +295,7 @@ struct Sidebar: View {
 private struct DeviceCard: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var notes: PhoneNotifications
+    @EnvironmentObject var clip: PhoneClipboard
 
     var body: some View {
         VStack(spacing: 0) {
@@ -311,10 +315,15 @@ private struct DeviceCard: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 4).padding(.bottom, 8)
-            if notes.capable {
+            if notes.capable || clip.capable {
                 Rectangle().fill(Theme.separatorSoft).frame(height: 1).padding(.bottom, 4)
+            }
+            if notes.capable {
                 CardRow(title: "Notifications", symbol: "bell", selected: model.location == .notifications,
                         badge: notes.unread) { model.go(.notifications) }
+            }
+            if clip.capable {
+                CardRow(title: "Clipboard", symbol: "doc.on.clipboard", selected: model.location == .clipboard) { model.go(.clipboard) }
             }
         }
         .padding(.top, 8).padding(.horizontal, 6).padding(.bottom, 6)

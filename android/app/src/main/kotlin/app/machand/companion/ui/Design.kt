@@ -265,6 +265,12 @@ object Icons {
     val Grid = icon("grid", 1.7f, "M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z")
     val Search = icon("search", 1.8f, "M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "m21 21-4.3-4.3")
     val Info = icon("info", 1.8f, "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0z", "M12 16v-4", "M12 8h.01")
+    val Clipboard = icon("clipboard", 1.8f, "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z")
+    val Send = icon("send", 1.8f, "m22 2-7 20-4-9-9-4Z", "M22 2 11 13")
+    val ArrowUp = icon("arrow-up", 1.8f, "M12 19V5", "m5 12 7-7 7 7")
+    val ArrowDown = icon("arrow-down", 1.8f, "M12 5v14", "m19 12-7 7-7-7")
+    val Link = icon("link", 1.8f, "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71")
+    val Image = icon("image", 1.8f, "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 9a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21")
     val Lock = icon("lock", 1.8f, "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z", "M7 11V7a5 5 0 0 1 10 0v4")
 }
 
@@ -497,7 +503,7 @@ fun SearchPill(value: String, onChange: (String) -> Unit) {
     }
 }
 
-enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), Apps("Apps", Icons.Grid), Settings("Settings", Icons.Gear) }
+enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), Apps("Apps", Icons.Grid), Clipboard("Clipboard", Icons.Clipboard), Settings("Settings", Icons.Gear) }
 
 @Composable
 fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {

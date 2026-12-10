@@ -9,5 +9,7 @@
                 <action android:name="app.machand.companion.TEST_CANCEL" />
             </intent-filter>
         </receiver>
+        <!-- Debug builds only: lets `adb shell am start -n app.machand.companion/.DebugClipSend` stand in for the tile. -->
+        <activity-alias android:name=".DebugClipSend" android:targetActivity=".ClipSendActivity" android:exported="true" />
     </application>
 </manifest>
