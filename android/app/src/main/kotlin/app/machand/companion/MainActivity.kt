@@ -83,6 +83,7 @@ import app.machand.companion.ui.PagerDots
 import app.machand.companion.ui.PrimaryButton
 import app.machand.companion.ui.ProgressBar
 import app.machand.companion.ui.SectionLabel
+import app.machand.companion.ui.StatusBanner
 import app.machand.companion.ui.StepBadge
 import app.machand.companion.ui.Switch
 import app.machand.companion.ui.Tab
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Step { Alerts, Files, Access, Places }
-private enum class Page { None, PairedMacs, Background }
+private enum class Page { None, PairedMacs, Background, Notifications, Apps, Clipboard, Files }
 
 private val Pale = Color(0xFF79767D)
 
@@ -178,7 +179,7 @@ private fun Root(preview: String?) {
             return@Backdrop
         }
         val topLevel = page == Page.None
-        BackHandler(enabled = page != Page.None) { page = Page.None }
+        BackHandler(enabled = page != Page.None) { page = if (page == Page.Apps) Page.Notifications else Page.None }
         BackHandler(enabled = page == Page.None && (tab != Tab.Home || adding)) { tab = Tab.Home; adding = false }
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(Modifier.fillMaxSize()) {
@@ -191,10 +192,14 @@ private fun Root(preview: String?) {
                     when {
                         page == Page.PairedMacs -> PairedMacsPage(peers, preview, { page = Page.None }) { page = Page.None; tab = Tab.Home; adding = true }
                         page == Page.Background -> BackgroundPage { page = Page.None }
-                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }) { filesSkipped = false; skipped = emptySet() }
-                        tab == Tab.Clipboard -> ClipboardTab(preview)
-                        tab == Tab.Apps -> AppsTab { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }, { tab = Tab.Apps }, { tab = Tab.Clipboard }) { a ->
+                        page == Page.Notifications -> NotificationsPage(preview, { page = Page.None }) { page = Page.Apps }
+                        page == Page.Apps -> AppsPage({ page = Page.Notifications }) { ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        page == Page.Clipboard -> ClipboardPage(preview) { page = Page.None }
+                        page == Page.Files -> FilesPage(hasFiles, { page = Page.None }, { page = it }) {
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                        }
+                        tab == Tab.Home -> HomeTab(status, hasFiles, peers, adding, preview, { adding = it }, { page = it }) { filesSkipped = false; skipped = emptySet() }
+                        else -> SettingsTab(hasFiles, hasNotif, hasPlaces, granted, peers.size, { page = it }) { a ->
                             when (a) {
                                 "files" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                                 "access" -> ctx.startActivity(NotificationHub.accessSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -210,8 +215,10 @@ private fun Root(preview: String?) {
     }
     LaunchedEffect(preview) {
         when (preview) {
-            "apps" -> tab = Tab.Apps
-            "clipboard" -> tab = Tab.Clipboard
+            "notifications" -> page = Page.Notifications
+            "apps" -> page = Page.Apps
+            "clipboard" -> page = Page.Clipboard
+            "files" -> page = Page.Files
             "settings" -> tab = Tab.Settings
             "paired-macs", "forget-dialog" -> page = Page.PairedMacs
             "background" -> page = Page.Background
@@ -289,7 +296,7 @@ private data class Onboarding(val icon: ImageVector, val title: String, val poin
 @Composable
 private fun HomeTab(
     status: ServerStatus, hasFiles: Boolean, peers: List<PairedPeer>, adding: Boolean, preview: String?,
-    setAdding: (Boolean) -> Unit, retry: () -> Unit,
+    setAdding: (Boolean) -> Unit, open: (Page) -> Unit, retry: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val connected by ServerState.connected.collectAsState()
@@ -321,22 +328,70 @@ private fun HomeTab(
         }
         here.isNotEmpty() -> {
             ConnectedCard(here.first().name, here.size, here.first().fingerprint, preview)
-            NotificationsCard(preview) { }
-            StorageCard()
             TransfersCard(preview)
+            FeatureRows(preview, open)
             Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
         }
         else -> {
             Hero("Waiting for your Mac", "Open macHand on your Mac. It finds this phone on the same Wi-Fi by itself.") {
                 Chip("Server running"); Chip("Paired: ${peers.firstOrNull()?.name ?: "MacBook"}")
             }
-            NotificationsCard { }
-            Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FeatureRows(preview, open)
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton("Pair a new Mac", icon = Icons.Laptop) { setAdding(true) }
                 OutlinedButton("Stop server", onClick = turnOff)
             }
         }
     }
+}
+
+/** The connected features, one row each: what the two devices do together. */
+@Composable
+private fun FeatureRows(preview: String?, open: (Page) -> Unit) {
+    SectionLabel("Features")
+    NotificationsCard(preview) { open(Page.Notifications) }
+    ClipboardCard(preview) { open(Page.Clipboard) }
+    Glass {
+        TileRow(Icons.Send, "macDrop", "Send files and links between your phone and Mac · coming soon", tileColor = Design.Grey) { Chip("Soon") }
+    }
+    FilesCard(preview) { open(Page.Files) }
+}
+
+@Composable
+private fun FilesCard(preview: String?, open: () -> Unit) {
+    val ctx = LocalContext.current
+    var vols by remember { mutableStateOf(volumesOf(ctx)) }
+    LaunchedEffect(Unit) { while (true) { vols = volumesOf(ctx); delay(5000) } }
+    val used = vols.sumOf { it.third }
+    val total = vols.sumOf { it.second }
+    Glass(onClick = open) {
+        TileRow(
+            Icons.Folder, "Files",
+            if (total > 0) "Your Mac can browse this phone · ${gb(used)} of ${gb(total)} used" else "Your Mac can browse this phone",
+        ) { Glyph(Icons.ChevronRight, Pale, 20.dp) }
+    }
+}
+
+/** The Files feature screen: storage, and the access and background settings that file browsing needs. */
+@Composable
+private fun FilesPage(hasFiles: Boolean, back: () -> Unit, open: (Page) -> Unit, grant: () -> Unit) {
+    PageHeader("Files", back)
+    if (hasFiles) StatusBanner("Storage access allowed · your paired Mac can browse and open files") else {
+        InfoBanner("macHand needs All files access so your Mac can show your photos, videos and documents.", Icons.Info)
+        PrimaryButton("Allow access", onClick = grant)
+    }
+    StorageCard()
+    SectionLabel("Connection")
+    Glass(padding = 4.dp) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            SettingsRow("Paired Macs", null) { open(Page.PairedMacs) }
+            SettingsRow("Keep running in background", null) { open(Page.Background) }
+        }
+    }
+    Text(
+        "Delete on the Mac moves files to this phone's trash, so you can restore them.",
+        style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -624,7 +679,7 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
 @Composable
 private fun SettingsTab(
     hasFiles: Boolean, hasNotif: Boolean, hasPlaces: Boolean, access: Boolean, macs: Int,
-    open: (Page) -> Unit, openApps: () -> Unit, openClipboard: () -> Unit, act: (String) -> Unit,
+    open: (Page) -> Unit, act: (String) -> Unit,
 ) {
     Text("Settings", Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp), style = Type.ScreenTitle, color = Design.t.text)
     SectionLabel("Mac and storage")
@@ -635,13 +690,13 @@ private fun SettingsTab(
             SettingsRow("Keep running in background", null) { open(Page.Background) }
         }
     }
-    SectionLabel("Phone features")
+    SectionLabel("Connected features")
     Glass(padding = 4.dp) {
         Column(Modifier.padding(horizontal = 12.dp)) {
-            val rules by NotificationHub.rules.collectAsState()
-            SettingsRow("Notifications", if (rules.off.isEmpty()) "Mirror apps to your Mac" else "${rules.off.size} apps off", onClick = openApps)
+            val enabled by NotificationHub.mirrorEnabled.collectAsState()
+            SettingsRow("Notification sync", if (enabled) "Sending notifications to your Mac" else "Off") { open(Page.Notifications) }
             val apply by ClipboardHub.applyFromMac.collectAsState()
-            SettingsRow("Clipboard", "Mac to phone: ${if (apply) "auto" else "off"}", onClick = openClipboard)
+            SettingsRow("Clipboard sharing", "Mac to phone: ${if (apply) "auto" else "off"}") { open(Page.Clipboard) }
         }
     }
     SectionLabel("Permissions")

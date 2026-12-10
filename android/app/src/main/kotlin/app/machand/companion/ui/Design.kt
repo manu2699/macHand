@@ -503,7 +503,7 @@ fun SearchPill(value: String, onChange: (String) -> Unit) {
     }
 }
 
-enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), Apps("Apps", Icons.Grid), Clipboard("Clipboard", Icons.Clipboard), Settings("Settings", Icons.Gear) }
+enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Home), Settings("Settings", Icons.Gear) }
 
 @Composable
 fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
