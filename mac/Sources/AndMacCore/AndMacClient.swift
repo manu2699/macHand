@@ -353,6 +353,18 @@ public final class AndMacClient: NSObject, URLSessionDataDelegate, @unchecked Se
         return frameStream(req) { try Andmac_V1_Event(serializedBytes: $0) }
     }
 
+    // MARK: Clipboard (007)
+
+    /// Puts a clip on the phone's clipboard.
+    public func clipboardSet(_ item: Andmac_V1_ClipItem) async throws -> Andmac_V1_ClipResult {
+        try Andmac_V1_ClipResult(serializedBytes: try await send("/clipboard/set", item, timeout: 30))
+    }
+
+    /// The phone's own clipboard switches.
+    public func clipboardState() async throws -> Andmac_V1_ClipboardState {
+        try Andmac_V1_ClipboardState(serializedBytes: try await unary(request("/clipboard/state", method: "POST", body: Data())))
+    }
+
     // MARK: Notifications mirror (006)
 
     /// What the phone's shade holds now and whether it may read it.

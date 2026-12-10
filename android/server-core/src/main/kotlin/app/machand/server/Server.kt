@@ -116,6 +116,7 @@ class AndMacServer(
     private val details: InfoProvider = InfoProvider { FileInfo() },
     private val changes: ChangeSource = PollingChangeSource(),
     private val notifications: NotificationBridge = NoNotifications,
+    private val clipboard: ClipboardBridge = NoClipboard,
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -221,7 +222,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -347,6 +348,16 @@ class AndMacServer(
             post("/notifications/access") {
                 withContext(Dispatchers.IO) { notifications.requestAccess() }
                 call.respond(HttpStatusCode.OK)
+            }
+            post("/clipboard/state") {
+                call.respondBytes(app.andmac.proto.ClipboardState.ADAPTER.encode(clipboard.state()), PROTO)
+            }
+            post("/clipboard/set") {
+                val item = app.andmac.proto.ClipItem.ADAPTER.decode(call.receive<ByteArray>())
+                val result = withContext(Dispatchers.IO) {
+                    ClipPolicy.refusal(item)?.let { app.andmac.proto.ClipResult(ok = false, error = it) } ?: clipboard.receive(item)
+                }
+                call.respondBytes(app.andmac.proto.ClipResult.ADAPTER.encode(result), PROTO)
             }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {
@@ -548,6 +559,7 @@ class AndMacServer(
         val woken = Channel<Unit>(Channel.CONFLATED)
         val news = java.util.concurrent.ConcurrentLinkedQueue<Event>()
         val subscription = notifications.subscribe { news.add(it); woken.trySend(Unit) }
+        val clipSubscription = clipboard.subscribe { news.add(it); woken.trySend(Unit) }
         val watch = changes.watch(
             dir,
             onDir = { folder.set(true); woken.trySend(Unit) },
@@ -598,6 +610,7 @@ class AndMacServer(
         } finally {
             watch.close()
             subscription.close()
+            clipSubscription.close()
         }
     }
 

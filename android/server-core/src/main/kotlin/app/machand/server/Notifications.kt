@@ -37,6 +37,7 @@ object NoNotifications : NotificationBridge {
 fun Event.mergedWith(other: Event): Event = copy(
     notifications_posted = notifications_posted + other.notifications_posted,
     notifications_removed = notifications_removed + other.notifications_removed,
+    clipboard = clipboard + other.clipboard,
     notification_access = if (other.notification_access != app.andmac.proto.NotificationAccess.NOTIFICATION_ACCESS_UNKNOWN)
         other.notification_access else notification_access,
 )

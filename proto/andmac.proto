@@ -37,6 +37,10 @@
 //   POST /notifications/apps     (empty)  -> NotificationAppList
 //   POST /notifications/prefs    NotificationPrefsRequest -> NotificationAppList (per-app rules, mirror on/off)
 //   POST /notifications/access   (empty)  -> 200  (phone posts a tap-to-fix notification for Notification Access)
+//   Clipboard (007):
+//   POST /clipboard/set          ClipItem -> ClipResult      (Mac -> phone: put this on the phone's clipboard)
+//   POST /clipboard/state        (empty)  -> ClipboardState  (the phone's switches and its recent items, no content)
+//   Phone -> Mac clips travel on /events as Event.clipboard.
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -358,6 +362,7 @@ message Event {
   repeated PhoneNotification notifications_posted = 5;  // new or updated; replayed ones first after a gap (006)
   repeated string notifications_removed = 6;            // keys cancelled on the phone
   NotificationAccess notification_access = 7;           // sent first on connect and when it changes; UNKNOWN = no news
+  repeated ClipItem clipboard = 8;                      // phone -> Mac clips, sent by the owner on purpose (007); never queued
 }
 
 // ---- Notifications mirror (docs/decisions/006-notifications.md) ----
@@ -416,4 +421,33 @@ message NotificationPrefsRequest {
   bool set_mirror_enabled = 1;       // false: leave mirror_enabled as it is
   bool mirror_enabled = 2;
   repeated NotificationApp rules = 3; // only the apps named here change
+}
+
+// ---- Clipboard sharing (docs/decisions/007-clipboard.md) ----
+
+enum ClipKind {
+  CLIP_KIND_TEXT = 0;
+  CLIP_KIND_IMAGE = 1;
+}
+
+message ClipItem {
+  string id = 1;           // random; the receiver uses it to ignore a repeat
+  ClipKind kind = 2;
+  string text = 3;         // TEXT: at most 1,000,000 characters
+  bytes image = 4;         // IMAGE: PNG or JPEG bytes, at most 8 MB
+  string mime = 5;         // IMAGE: "image/png" or "image/jpeg"
+  uint32 width = 6;        // IMAGE, 0 if unknown
+  uint32 height = 7;
+  int64 created_ms = 8;
+  string source = 9;       // "share", "tile", "app" (phone) or "mac"
+}
+
+message ClipResult {
+  bool ok = 1;
+  string error = 2;        // why it was not applied: "off", "too large", "sensitive", ...
+}
+
+message ClipboardState {
+  bool apply_from_mac = 1;     // the phone's switch: put what the Mac copies on the phone's clipboard
+  bool image_support = 2;      // the phone can take an image from the Mac
 }

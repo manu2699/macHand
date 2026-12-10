@@ -47,6 +47,10 @@
 ///   POST /notifications/apps     (empty)  -> NotificationAppList
 ///   POST /notifications/prefs    NotificationPrefsRequest -> NotificationAppList (per-app rules, mirror on/off)
 ///   POST /notifications/access   (empty)  -> 200  (phone posts a tap-to-fix notification for Notification Access)
+///   Clipboard (007):
+///   POST /clipboard/set          ClipItem -> ClipResult      (Mac -> phone: put this on the phone's clipboard)
+///   POST /clipboard/state        (empty)  -> ClipboardState  (the phone's switches and its recent items, no content)
+///   Phone -> Mac clips travel on /events as Event.clipboard.
 ///
 /// Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 
@@ -325,6 +329,40 @@ public nonisolated enum Andmac_V1_NotificationActionKind: SwiftProtobuf.Enum, Sw
     .dismiss,
     .reply,
     .open,
+  ]
+
+}
+
+public nonisolated enum Andmac_V1_ClipKind: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case text // = 0
+  case image // = 1
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .text
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .text
+    case 1: self = .image
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .text: return 0
+    case .image: return 1
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Andmac_V1_ClipKind] = [
+    .text,
+    .image,
   ]
 
 }
@@ -1167,6 +1205,9 @@ public nonisolated struct Andmac_V1_Event: Sendable {
   /// sent first on connect and when it changes; UNKNOWN = no news
   public var notificationAccess: Andmac_V1_NotificationAccess = .unknown
 
+  /// phone -> Mac clips, sent by the owner on purpose (007); never queued
+  public var clipboard: [Andmac_V1_ClipItem] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1297,6 +1338,71 @@ public nonisolated struct Andmac_V1_NotificationPrefsRequest: Sendable {
   public init() {}
 }
 
+public nonisolated struct Andmac_V1_ClipItem: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// random; the receiver uses it to ignore a repeat
+  public var id: String = String()
+
+  public var kind: Andmac_V1_ClipKind = .text
+
+  /// TEXT: at most 1,000,000 characters
+  public var text: String = String()
+
+  /// IMAGE: PNG or JPEG bytes, at most 8 MB
+  public var image: Data = Data()
+
+  /// IMAGE: "image/png" or "image/jpeg"
+  public var mime: String = String()
+
+  /// IMAGE, 0 if unknown
+  public var width: UInt32 = 0
+
+  public var height: UInt32 = 0
+
+  public var createdMs: Int64 = 0
+
+  /// "share", "tile", "app" (phone) or "mac"
+  public var source: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_ClipResult: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var ok: Bool = false
+
+  /// why it was not applied: "off", "too large", "sensitive", ...
+  public var error: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Andmac_V1_ClipboardState: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the phone's switch: put what the Mac copies on the phone's clipboard
+  public var applyFromMac: Bool = false
+
+  /// the phone can take an image from the Mac
+  public var imageSupport: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "andmac.v1"
@@ -1323,6 +1429,10 @@ nonisolated extension Andmac_V1_NotificationAccess: SwiftProtobuf._ProtoNameProv
 
 nonisolated extension Andmac_V1_NotificationActionKind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTIFICATION_ACTION_KIND_DISMISS\0\u{1}NOTIFICATION_ACTION_KIND_REPLY\0\u{1}NOTIFICATION_ACTION_KIND_OPEN\0")
+}
+
+nonisolated extension Andmac_V1_ClipKind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CLIP_KIND_TEXT\0\u{1}CLIP_KIND_IMAGE\0")
 }
 
 nonisolated extension Andmac_V1_PairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -3026,7 +3136,7 @@ nonisolated extension Andmac_V1_FileInfo: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}changed_dirs\0\u{3}library_changed\0\u{1}volumes\0\u{1}trash\0\u{3}notifications_posted\0\u{3}notifications_removed\0\u{3}notification_access\0\u{1}clipboard\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3041,6 +3151,7 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.notificationsPosted) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.notificationsRemoved) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self.notificationAccess) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.clipboard) }()
       default: break
       }
     }
@@ -3072,6 +3183,9 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if self.notificationAccess != .unknown {
       try visitor.visitSingularEnumField(value: self.notificationAccess, fieldNumber: 7)
     }
+    if !self.clipboard.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.clipboard, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3083,6 +3197,7 @@ nonisolated extension Andmac_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.notificationsPosted != rhs.notificationsPosted {return false}
     if lhs.notificationsRemoved != rhs.notificationsRemoved {return false}
     if lhs.notificationAccess != rhs.notificationAccess {return false}
+    if lhs.clipboard != rhs.clipboard {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3363,6 +3478,146 @@ nonisolated extension Andmac_V1_NotificationPrefsRequest: SwiftProtobuf.Message,
     if lhs.setMirrorEnabled != rhs.setMirrorEnabled {return false}
     if lhs.mirrorEnabled != rhs.mirrorEnabled {return false}
     if lhs.rules != rhs.rules {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_ClipItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ClipItem"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}text\0\u{1}image\0\u{1}mime\0\u{1}width\0\u{1}height\0\u{3}created_ms\0\u{1}source\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 4: try { try decoder.decodeSingularBytesField(value: &self.image) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.mime) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self.width) }()
+      case 7: try { try decoder.decodeSingularUInt32Field(value: &self.height) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self.createdMs) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.source) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if self.kind != .text {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 2)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 3)
+    }
+    if !self.image.isEmpty {
+      try visitor.visitSingularBytesField(value: self.image, fieldNumber: 4)
+    }
+    if !self.mime.isEmpty {
+      try visitor.visitSingularStringField(value: self.mime, fieldNumber: 5)
+    }
+    if self.width != 0 {
+      try visitor.visitSingularUInt32Field(value: self.width, fieldNumber: 6)
+    }
+    if self.height != 0 {
+      try visitor.visitSingularUInt32Field(value: self.height, fieldNumber: 7)
+    }
+    if self.createdMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.createdMs, fieldNumber: 8)
+    }
+    if !self.source.isEmpty {
+      try visitor.visitSingularStringField(value: self.source, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_ClipItem, rhs: Andmac_V1_ClipItem) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.kind != rhs.kind {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.image != rhs.image {return false}
+    if lhs.mime != rhs.mime {return false}
+    if lhs.width != rhs.width {return false}
+    if lhs.height != rhs.height {return false}
+    if lhs.createdMs != rhs.createdMs {return false}
+    if lhs.source != rhs.source {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_ClipResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ClipResult"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{1}error\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.ok != false {
+      try visitor.visitSingularBoolField(value: self.ok, fieldNumber: 1)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_ClipResult, rhs: Andmac_V1_ClipResult) -> Bool {
+    if lhs.ok != rhs.ok {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Andmac_V1_ClipboardState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ClipboardState"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}apply_from_mac\0\u{3}image_support\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.applyFromMac) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.imageSupport) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.applyFromMac != false {
+      try visitor.visitSingularBoolField(value: self.applyFromMac, fieldNumber: 1)
+    }
+    if self.imageSupport != false {
+      try visitor.visitSingularBoolField(value: self.imageSupport, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Andmac_V1_ClipboardState, rhs: Andmac_V1_ClipboardState) -> Bool {
+    if lhs.applyFromMac != rhs.applyFromMac {return false}
+    if lhs.imageSupport != rhs.imageSupport {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

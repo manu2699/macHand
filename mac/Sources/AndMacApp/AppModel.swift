@@ -6,7 +6,7 @@ import AndMacCore
 @MainActor
 final class AppModel: ObservableObject {
     enum State { case disconnected, connecting, connected }
-    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications, collections }
+    enum Location: Hashable { case folder(String), trash, collection(SmartCollection), storage, duplicates, notifications, clipboard, collections }
     enum ViewMode: String { case icons, list, gallery, timeline }
     enum GroupBy: String, CaseIterable { case none = "None", kind = "Kind", date = "Date Modified" }
     /// "Show only" (CLAUDE.md, Explore: filter by type).
@@ -151,6 +151,8 @@ final class AppModel: ObservableObject {
     private(set) var capabilities: Set<String> = []
     /// The phone's notifications (006).
     let notifications = PhoneNotifications()
+    /// Clipboard sharing (007).
+    let phoneClip = PhoneClipboard()
 
     /// False, saying why, when the phone's app is too old. An old one ignores what narrows a search, so
     /// "Screenshots" would list every picture on the phone as one.
@@ -215,6 +217,12 @@ final class AppModel: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             self?.go(.notifications)
         }
+        phoneClip.notifier = notifications
+        phoneClip.openPanel = { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.go(.clipboard)
+        }
+        notifications.clipAction = { [weak self] id, action in self?.phoneClip.bannerAction(id, action) }
         UserDefaults.standard.removeObject(forKey: "payload")   // P0 kept the bearer token here
         do {
             store = try Credentials.standard()
@@ -285,6 +293,24 @@ final class AppModel: ObservableObject {
             if command == "notify-dismiss" { notifications.dismiss([item.key]); print("NOTIFY dismissed") }
             else { Task { print("NOTIFY reply result: \(await notifications.reply(item.key, argument) ?? "ok")"); fflush(stdout) } }
             fflush(stdout)
+        case "clip-send": phoneClip.sendCurrent()
+        case "clip-open": go(.clipboard)
+        case "clip-test":   // puts a test string on the pasteboard, as a copy in another app would
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(argument, forType: .string)
+        case "clip-secret":   // the same, marked as a password manager marks its copies
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.declareTypes([.string, NSPasteboard.PasteboardType(ClipboardPolicy.concealedType)], owner: nil)
+            NSPasteboard.general.setString(argument, forType: .string)
+            NSPasteboard.general.setData(Data(), forType: NSPasteboard.PasteboardType(ClipboardPolicy.concealedType))
+        case "clip-state":
+            let h = phoneClip.history.entries
+            // Only test strings ("machand-test-…") are ever echoed: the real clipboard stays out of logs.
+            func safe(_ t: String) -> String { t.hasPrefix("machand-test-") ? t : "<redacted>" }
+            let newest = h.first.map { "\($0.fromPhone ? "from" : "to"):\($0.isImage ? "<image>" : safe($0.text))" } ?? "none"
+            let pending = phoneClip.pending.map { $0.isImage ? "<image>" : safe($0.text) } ?? "none"
+            print("CLIP entries=\(h.count) newest=\(newest) pending=\(pending) phoneApplies=\(String(describing: phoneClip.phoneApplies)) pbIsTest=\(NSPasteboard.general.string(forType: .string)?.hasPrefix("machand-test-") == true)")
+            fflush(stdout)
+        case "clip-copy-pending": if let p = phoneClip.pending { phoneClip.copy(p) }
         case "open": open(argument.isEmpty ? root : argument.hasPrefix("/") ? argument : root + "/" + argument)
         case "mode": if let m = ViewMode(rawValue: argument) { viewMode = m }
         case "sort": if let s = Sort(rawValue: argument) { sort(by: s, ascending: s == .name || s == .kind) }
@@ -493,6 +519,7 @@ final class AppModel: ObservableObject {
                 favorites = await Favorite.present(root: rootPath, client: c.client)
                 state = .connected
                 notifications.attach(c.client, capabilities: capabilities)
+                phoneClip.attach(c.client, capabilities: capabilities)
                 updateCopies()
                 refreshTrashSize()
                 let client = c.client, transport = c.transport
@@ -539,6 +566,7 @@ final class AppModel: ObservableObject {
         eventTask?.cancel(); lastTrash = nil
         batteryTask?.cancel(); batteryPercent = 0
         notifications.detach()
+        phoneClip.detach()
         Task { await loader?.reset() }
         let old = conn?.client
         Task { await queue?.detach(); old?.invalidate() }
@@ -565,7 +593,7 @@ final class AppModel: ObservableObject {
     /// Files from all over the phone, not one folder's: they say where they are and nothing can be dropped on them.
     var showsResults: Bool { isSearching || collection != nil }
     /// A view of its own covers the files.
-    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates || location == .notifications || location == .collections }
+    var coversFiles: Bool { location == .trash || location == .storage || location == .duplicates || location == .notifications || location == .clipboard || location == .collections }
     var canGoUp: Bool { inFolder && !path.isEmpty && !volumes.contains { $0.rootPath == path } }
 
     /// Back always means "what I was looking at before": a preview first, then folders and Trash alike.
@@ -595,6 +623,7 @@ final class AppModel: ObservableObject {
         case .storage: openStorage(remember: remember)
         case .duplicates: openDuplicates(remember: remember)
         case .notifications: openNotifications(remember: remember)
+        case .clipboard: openClipboard(remember: remember)
         case .collections: openCollections(remember: remember)
         }
     }
@@ -610,7 +639,7 @@ final class AppModel: ObservableObject {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
         let here = location == .trash ? "Trash" : location == .storage ? "Storage"
             : location == .duplicates ? "Duplicates" : location == .notifications ? "Notifications"
-            : location == .collections ? "Smart collections"
+            : location == .clipboard ? "Clipboard" : location == .collections ? "Smart collections"
             : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
@@ -618,7 +647,8 @@ final class AppModel: ObservableObject {
     /// The toolbar's title on screens that are not a folder of files: just the screen's name.
     var screenTitle: String {
         location == .trash ? "Trash" : location == .storage ? "Storage" : location == .duplicates ? "Duplicates"
-            : location == .notifications ? "Notifications" : location == .collections ? "Smart collections" : title
+            : location == .notifications ? "Notifications" : location == .clipboard ? "Clipboard"
+            : location == .collections ? "Smart collections" : title
     }
 
     func name(of folder: String) -> String {

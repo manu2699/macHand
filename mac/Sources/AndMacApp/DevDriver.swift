@@ -146,6 +146,27 @@ enum DevDriver {
                 NotificationsView()
             }.environmentObject(model).environmentObject(model.notifications).background(Glass(tint: Theme.windowGlass)))
             size = NSSize(width: 880, height: 460)
+        case "clipboard":
+            model.phoneClip.loadFixture()
+            view = AnyView(VStack(spacing: 0) {
+                HStack { Text("Clipboard").font(Theme.Font.title).foregroundStyle(Theme.text); Spacer(); ClipboardBar() }
+                    .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight).background(Theme.barGlass).edge(.bottom)
+                ClipboardView()
+            }.environmentObject(model).environmentObject(model.phoneClip).background(Glass(tint: Theme.windowGlass)))
+            size = NSSize(width: 880, height: 520)
+        case "clipsettings":
+            view = AnyView(ClipboardSettings(clip: model.phoneClip).font(Theme.Font.body).tint(Theme.accent)
+                .frame(width: Metric.settingsWidth).background(Glass(tint: Theme.windowGlass)))
+            size = NSSize(width: Metric.settingsWidth, height: 360)
+        case "cliptoast":
+            model.phoneClip.loadFixture()
+            model.phoneClip.pending = model.phoneClip.history.entries.first { $0.fromPhone }
+            view = AnyView(ClipToast().environmentObject(model.phoneClip).frame(width: 620, height: 120, alignment: .bottom)
+                .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 620, height: 120)
+        case "clippopover":
+            model.phoneClip.loadFixture()
+            view = AnyView(ClipboardPopoverPreview().environmentObject(model).environmentObject(model.phoneClip)
+                .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 320, height: 220)
         case "conflict":
             view = AnyView(ConflictSheet(name: "IMG_2041.jpg", place: "Camera", note: "", replace: "Replace", sides: [
                 ConflictSide(title: "On the phone", name: "IMG_2041.jpg", size: 3_100_000, modifiedMs: 1_789_000_000_000),
