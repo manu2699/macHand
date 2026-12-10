@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="92dp" android:height="92dp" android:viewportWidth="92" android:viewportHeight="92">
+    <!-- brand/mark.svg: the mark without its tile, for in-app opening pages and headers. -->
+    <group android:translateX="-4" android:translateY="-4">
+        <group android:rotation="-8" android:pivotX="50" android:pivotY="56">
+            <path android:pathData="M33,33L23,18M67,33L79,21"
+                  android:strokeColor="#3DDC84"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round" />
+            <path android:pathData="M18.5,18a4.5,4.5 0 1 0 9,0a4.5,4.5 0 1 0 -9,0z"
+                  android:fillColor="#3DDC84" />
+            <path android:pathData="M74.5,21a4.5,4.5 0 1 0 9,0a4.5,4.5 0 1 0 -9,0z"
+                  android:fillColor="#3DDC84" />
+            <path android:pathData="M31,35h48a12,12 0 0 1 12,12v30a12,12 0 0 1 -12,12h-48a12,12 0 0 1 -12,-12v-30a12,12 0 0 1 12,-12z"
+                  android:fillColor="#0B1B3A" />
+            <path android:pathData="M26,30h48a12,12 0 0 1 12,12v30a12,12 0 0 1 -12,12h-48a12,12 0 0 1 -12,-12v-30a12,12 0 0 1 12,-12z"
+                  android:fillColor="#FFFFFF"
+                  android:strokeColor="#0B1B3A"
+                  android:strokeWidth="1.5"
+                  android:strokeAlpha="0.35" />
+            <path android:pathData="M27,53q6,-7 12,0"
+                  android:strokeColor="#FF5F57"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round" />
+            <path android:pathData="M60.5,51a6.5,6.5 0 1 0 13,0a6.5,6.5 0 1 0 -13,0z"
+                  android:fillColor="#28C840" />
+            <path android:pathData="M44.5,64a5.5,5.5 0 1 0 11,0a5.5,5.5 0 1 0 -11,0z"
+                  android:fillColor="#FEBC2E" />
+        </group>
+    </group>
+</vector>

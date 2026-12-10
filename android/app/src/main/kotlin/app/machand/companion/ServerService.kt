@@ -179,7 +179,7 @@ class ServerService : Service() {
         val b = Notification.Builder(this, CHANNEL)
             .setContentTitle(if (mac != null) "Connected to $mac" else "macHand is on")
             .setContentText(if (connected) "Wi-Fi · browsing your files" else "Waiting for your Mac")
-            .setSmallIcon(R.drawable.ic_stat_mac)
+            .setSmallIcon(R.drawable.ic_stat_machand)
             .setColor(0xFF0A6CF0.toInt())
         if (connected) b.addAction(action("Disconnect", ACTION_DISCONNECT, 1))
         b.addAction(action("Stop", ACTION_STOP, 0))

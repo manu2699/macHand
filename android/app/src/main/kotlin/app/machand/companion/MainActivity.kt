@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -263,7 +264,7 @@ private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> U
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             PagerDots(Step.entries.size, index)
-            Box(Modifier.fillMaxWidth().padding(top = 34.dp), contentAlignment = Alignment.Center) { Tile(icon, 96.dp, 23.dp, 48.dp) }
+            Box(Modifier.fillMaxWidth().padding(top = 34.dp), contentAlignment = Alignment.Center) { if (index == 0) BrandMark(96.dp) else Tile(icon, 96.dp, 23.dp, 48.dp) }
             Text(title, Modifier.fillMaxWidth(), style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
             Checklist(points)
             InfoBanner(note)
@@ -277,6 +278,11 @@ private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> U
         }
     }
 }
+
+/** The macHand mark (brand/mark.svg) on the opening pages: the home hero and the first setup step. */
+@Composable
+private fun BrandMark(size: androidx.compose.ui.unit.Dp) =
+    Image(painterResource(R.drawable.ic_brand_mark), null, Modifier.size(size))
 
 private data class Onboarding(val icon: ImageVector, val title: String, val points: List<String>, val note: String, val cta: String)
 
@@ -344,7 +350,7 @@ private fun Hero(title: String, text: String, chips: @Composable () -> Unit = {}
         Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Tile(Icons.Laptop, 112.dp, 27.dp, 56.dp)
+        BrandMark(104.dp)
         Text(title, style = Type.Hero, color = Design.t.text, textAlign = TextAlign.Center)
         Text(text, style = Type.Body.copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Design.t.secondary, textAlign = TextAlign.Center)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }

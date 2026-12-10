@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ splash: the launcher icon on cream, the same cream as the icon tile (brand/icon.svg). -->
+    <style name="Theme.MacHand" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#FFF4D6</item>
+    </style>
+</resources>

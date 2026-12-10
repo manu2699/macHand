@@ -383,7 +383,7 @@ object NotificationHub : NotificationBridge {
             Notification.Builder(app, ATTENTION_CHANNEL)
                 .setContentTitle("Notification mirror stopped")
                 .setContentText("Notification Access is off. Tap to turn it on for macHand.")
-                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setSmallIcon(R.drawable.ic_stat_machand)
                 .setContentIntent(open).setAutoCancel(true).build(),
         )
     }

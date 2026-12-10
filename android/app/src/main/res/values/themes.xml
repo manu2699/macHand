@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app draws its own backdrop in Compose; this theme only matters for the window before that. -->
+    <style name="Theme.MacHand" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

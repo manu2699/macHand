@@ -87,6 +87,8 @@ private struct AddPhone: View {
     var body: some View {
         HStack(alignment: .center, spacing: 48) {
             VStack(alignment: .leading, spacing: 0) {
+                Image(nsImage: BrandMark.image).resizable().scaledToFit()
+                    .frame(width: Metric.brandMark, height: Metric.brandMark).padding(.bottom, Space.m)
                 Text("Connect your Android phone").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
                 VStack(alignment: .leading, spacing: 12) {
                     step(1, "Install the companion app", "Get the APK from the releases page and open it on your phone.")

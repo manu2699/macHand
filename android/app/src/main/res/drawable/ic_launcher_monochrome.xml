@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- brand/glyph.svg as filled even-odd paths (face cut out), scaled 0.64, inside the 66dp safe circle. -->
+    <group android:translateX="22.38" android:translateY="20.87" android:scaleX="0.64" android:scaleY="0.64">
+        <group android:rotation="-8" android:pivotX="50" android:pivotY="56">
+            <path android:pathData="M36.84,29.65L25.84,11.65A4.5,4.5 0 0 0 18.16,16.35L29.16,34.35A4.5,4.5 0 0 0 36.84,29.65zM70.49,34.84L83.49,18.84A4.5,4.5 0 0 0 76.51,13.16L63.51,29.16A4.5,4.5 0 0 0 70.49,34.84z"
+                  android:fillColor="#FF000000" />
+            <path android:pathData="M21,28h58a13,13 0 0 1 13,13v36a13,13 0 0 1 -13,13h-58a13,13 0 0 1 -13,-13v-36a13,13 0 0 1 13,-13zM28.12,57.5L28.68,56.83L29.22,56.24L29.74,55.73L30.23,55.3L30.69,54.93L31.12,54.64L31.51,54.42L31.87,54.25L32.19,54.13L32.48,54.05L32.75,54.01L33,54L33.25,54.01L33.52,54.05L33.81,54.13L34.13,54.25L34.49,54.42L34.88,54.64L35.31,54.93L35.77,55.3L36.26,55.73L36.78,56.24L37.32,56.83L37.88,57.5A4,4 0 0 0 44.12,52.5L43.35,51.57L42.55,50.7L41.74,49.89L40.89,49.15L40.02,48.47L39.12,47.86L38.18,47.32L37.21,46.86L36.19,46.49L35.15,46.22L34.08,46.06L33,46L31.92,46.06L30.85,46.22L29.81,46.49L28.79,46.86L27.82,47.32L26.88,47.86L25.98,48.47L25.11,49.15L24.26,49.89L23.45,50.7L22.65,51.57L21.88,52.5A4,4 0 0 0 28.12,57.5zM59,51a8,8 0 1 0 16,0a8,8 0 1 0 -16,0zM43,67a7,7 0 1 0 14,0a7,7 0 1 0 -14,0z"
+                  android:fillColor="#FF000000"
+                  android:fillType="evenOdd" />
+        </group>
+    </group>
+</vector>

@@ -30,6 +30,8 @@ enum Radius {
 enum Metric {
     /// Large symbol of an empty, loading or error state.
     static let stateSymbol: CGFloat = 48
+    /// The macHand mark on the first-run screen.
+    static let brandMark: CGFloat = 56
     /// The QR code a phone scans to pair.
     static let pairingCode: CGFloat = 200
     static let barHeight: CGFloat = 24

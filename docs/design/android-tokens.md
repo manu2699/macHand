@@ -65,7 +65,7 @@ Glass card · icon tile · chip · filled gradient button · outlined button · 
 
 ## Foreground notification
 
-System-drawn (Android owns the shade card). Ours: small icon = laptop glyph, accent colour = primary, title "Connected to <Mac>" or "macHand is on", text "Wi-Fi · browsing DCIM / Camera", actions Disconnect and Stop.
+System-drawn (Android owns the shade card). Ours: small icon = macHand glyph (brand/glyph.svg), accent colour = primary, title "Connected to <Mac>" or "macHand is on", text "Wi-Fi · browsing DCIM / Camera", actions Disconnect and Stop.
 
 ## Blur (checked)
 
