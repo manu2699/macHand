@@ -116,7 +116,9 @@ class ServerService : Service() {
             kotlin.concurrent.thread(name = "andmac-purge") { runCatching { trash.purge() } }
             val config = ServerConfig(identity, port = DEFAULT_PORT, pairing = Pairings.get(this))
             val ops = app.machand.server.FileOps(roots, trash, scan)
-            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub)
+            val drops = MacDrop.hub(this)
+            MacDrop.publishShortcuts(this)
+            val s = AndMacServer(config, source, thumbs, provider, trash, Uploads(trash, scan), ops, AndroidInfoProvider(), AndroidChangeSource(this), NotificationHub, ClipboardHub, drops)
             NotificationHub.start(this)
             ClipboardHub.start(this)
             s.start()
@@ -136,6 +138,7 @@ class ServerService : Service() {
                     ServerState.setSpeed(smooth.toLong())
                 }
             }
+            scope.launch { while (true) { delay(60_000); drops.sweep() } }
             watcher = scope.launch {
                 s.connectedMacs.collect {
                     ServerState.setConnected(it.keys)

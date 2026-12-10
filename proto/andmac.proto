@@ -41,6 +41,11 @@
 //   POST /clipboard/set          ClipItem -> ClipResult      (Mac -> phone: put this on the phone's clipboard)
 //   POST /clipboard/state        (empty)  -> ClipboardState  (the phone's switches and its recent items, no content)
 //   Phone -> Mac clips travel on /events as Event.clipboard.
+//   macDrop (009, capability `macdrop`): phone -> Mac is an Event.drops_offered the Mac pulls with GET /file?id=<offer id>
+//   (+ POST /hash); Mac -> phone files use /upload, then /drop/received.
+//   POST /drop/ack        DropAck      -> 200  (Mac: an offer was received, failed or declined)
+//   POST /drop/text       DropText     -> 200  (Mac -> phone: a text or link)
+//   POST /drop/received   DropReceived -> 200  (Mac -> phone: these uploaded files are complete, show a notification)
 //
 // Streamed responses use frame format: [uint32 big-endian length][protobuf message bytes].
 syntax = "proto3";
@@ -363,6 +368,8 @@ message Event {
   repeated string notifications_removed = 6;            // keys cancelled on the phone
   NotificationAccess notification_access = 7;           // sent first on connect and when it changes; UNKNOWN = no news
   repeated ClipItem clipboard = 8;                      // phone -> Mac clips, sent by the owner on purpose (007); never queued
+  repeated DropOffer drops_offered = 11;                // macDrop (009): things the phone wants the Mac to take
+  repeated string drops_withdrawn = 12;                 // offer ids the phone no longer offers
 }
 
 // ---- Notifications mirror (docs/decisions/006-notifications.md) ----
@@ -450,4 +457,55 @@ message ClipResult {
 message ClipboardState {
   bool apply_from_mac = 1;     // the phone's switch: put what the Mac copies on the phone's clipboard
   bool image_support = 2;      // the phone can take an image from the Mac
+}
+
+// ---- macDrop (docs/decisions/009-macdrop.md) ----
+
+enum DropKind {
+  DROP_KIND_FILE = 0;        // pull it with GET /file?id=<id>
+  DROP_KIND_TEXT = 1;        // `text` holds it
+  DROP_KIND_URL = 2;         // `text` holds the link
+}
+
+message DropOffer {
+  string id = 1;             // opaque; for a file it is also the id for /file and /hash
+  DropKind kind = 2;
+  string name = 3;           // file name
+  uint64 size = 4;
+  int64 modified_ms = 5;
+  string mime = 6;
+  string text = 7;           // text and links, up to 256 KiB
+  string batch = 8;          // offers made by one share belong together (one banner)
+  uint32 batch_index = 9;    // 1-based
+  uint32 batch_count = 10;
+  bool replayed = 11;        // it waited while no Mac was listening
+}
+
+enum DropStatus {
+  DROP_STATUS_RECEIVED = 0;
+  DROP_STATUS_FAILED = 1;
+  DROP_STATUS_DECLINED = 2;
+}
+
+message DropAck {
+  repeated string ids = 1;
+  DropStatus status = 2;
+  string detail = 3;         // why, for FAILED and DECLINED
+}
+
+message DropText {
+  string text = 1;
+  bool is_url = 2;
+  string from = 3;           // the Mac's name, for the notification
+}
+
+message DropFile {
+  string path = 1;           // where it landed on the phone
+  string name = 2;
+  uint64 size = 3;
+}
+
+message DropReceived {
+  repeated DropFile files = 1;
+  string from = 2;
 }

@@ -35,6 +35,7 @@ extension AppModel {
     private func apply(_ event: Andmac_V1_Event, folder: String, catchingUp: Bool) {
         notifications.apply(event)
         phoneClip.apply(event)
+        drop.apply(event)
         if !event.volumes.isEmpty, event.volumes != volumes {
             volumes = event.volumes
             // The card being looked at was taken out.

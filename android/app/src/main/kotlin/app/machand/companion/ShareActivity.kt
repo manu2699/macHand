@@ -1,45 +1,48 @@
 package app.machand.companion
 
 import android.app.Activity
-import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import app.machand.server.ClipPolicy
+import kotlin.concurrent.thread
 
 /**
- * The "Send to Mac" share target (007): text or an image from any app, sent and gone. It has no screen of its own.
- * Where the share came from is read from the referrer, to refuse what a password manager shares.
+ * The "macHand" entry in the system share sheet (009). It has no screen: it takes what was shared, hands it to
+ * the Mac and finishes. Streams are copied before it finishes, because the sending app's permission to read
+ * them ends with this activity. Also the home of the notification's Copy action, which needs a visible activity
+ * to set the clipboard.
  */
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ClipboardHub.start(this)
-        val message = handle(intent)
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        finish()
-    }
-
-    private fun handle(intent: Intent): String {
-        val clipDescription = intent.clipData?.description
-        val source = referrer?.takeIf { it.scheme == "android-app" }?.host
-        if (ClipPolicy.isSensitive(ClipboardReader.flagged(clipDescription), source)) return "That looks like a password or secret, so it was not sent."
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-        val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        val item = when {
-            stream != null && intent.type?.startsWith("image/") == true -> when (val r = ClipboardReader.image(this, stream, "share")) {
-                is ClipboardReader.Read.Got -> r.item
-                else -> return ClipboardReader.message(r)
+        if (intent.action == MacDrop.ACTION_COPY) {
+            intent.getStringExtra(MacDrop.EXTRA_TEXT)?.let {
+                MacDrop.copyToClipboard(this, it)
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
             }
-            !text.isNullOrEmpty() -> ClipboardHub.newText(text, "share")
-            else -> return "Nothing to send."
+            return finish()
         }
-        return when (val s = ClipboardHub.sendToMac(item)) {
-            ClipboardHub.Sent.Ok -> "Sent to your Mac."
-            is ClipboardHub.Sent.Failed -> s.why
+        val items = MacDrop.itemsOf(intent)
+        if (items.isEmpty()) {
+            Toast.makeText(this, "Nothing to send", Toast.LENGTH_SHORT).show()
+            return finish()
+        }
+        if (Pairings.get(this).peers().isEmpty()) {
+            Toast.makeText(this, "Pair your Mac in macHand first", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, MainActivity::class.java))
+            return finish()
+        }
+        ServerService.start(this)
+        Toast.makeText(this, "Sending to ${MacDrop.macName(this)}…", Toast.LENGTH_SHORT).show()
+        val context = applicationContext
+        thread(name = "macdrop-stage") {
+            val problems = MacDrop.send(context, items)
+            runOnUiThread {
+                if (problems.isNotEmpty()) {
+                    Toast.makeText(this, "Could not read ${problems.size} item(s): ${problems.first()}", Toast.LENGTH_LONG).show()
+                }
+                finish()
+            }
         }
     }
 }

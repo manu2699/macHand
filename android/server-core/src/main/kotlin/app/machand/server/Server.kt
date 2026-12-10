@@ -117,6 +117,7 @@ class AndMacServer(
     private val changes: ChangeSource = PollingChangeSource(),
     private val notifications: NotificationBridge = NoNotifications,
     private val clipboard: ClipboardBridge = NoClipboard,
+    private val drops: DropBridge = NoDrops,
 ) {
     private var engine: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? = null
 
@@ -222,7 +223,7 @@ class AndMacServer(
                 val body = HelloResponse(
                     protocol_version = PROTOCOL_VERSION,
                     device = device.info(),
-                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard"),
+                    capabilities = listOf("list.stream", "thumbs.t2", "file.range", "file.hash", "file.trash", "file.upload", "file.ops", "search", "search.filters", "file.info", "events", "storage", "notifications", "clipboard", "macdrop"),
                     volumes = device.volumes(),
                 )
                 call.respondBytes(HelloResponse.ADAPTER.encode(body), PROTO)
@@ -235,7 +236,7 @@ class AndMacServer(
             }
             post("/hash") {
                 val req = HashRequest.ADAPTER.decode(call.receive<ByteArray>())
-                val f = files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
+                val f = drops.resolveFile(req.id) ?: files.resolveFile(req.id) ?: return@post call.respond(HttpStatusCode.NotFound)
                 val body = withContext(Dispatchers.IO) { hashOf(f) }
                 call.respondBytes(HashResponse.ADAPTER.encode(body), PROTO)
             }
@@ -358,6 +359,20 @@ class AndMacServer(
                     ClipPolicy.refusal(item)?.let { app.andmac.proto.ClipResult(ok = false, error = it) } ?: clipboard.receive(item)
                 }
                 call.respondBytes(app.andmac.proto.ClipResult.ADAPTER.encode(result), PROTO)
+            }
+            post("/drop/ack") {
+                drops.ack(app.andmac.proto.DropAck.ADAPTER.decode(call.receive<ByteArray>()))
+                call.respond(HttpStatusCode.OK)
+            }
+            post("/drop/text") {
+                val req = app.andmac.proto.DropText.ADAPTER.decode(call.receive<ByteArray>())
+                if (req.text.toByteArray().size > DropHub.MAX_TEXT_BYTES) return@post call.respond(HttpStatusCode.PayloadTooLarge)
+                drops.text(req)
+                call.respond(HttpStatusCode.OK)
+            }
+            post("/drop/received") {
+                drops.received(app.andmac.proto.DropReceived.ADAPTER.decode(call.receive<ByteArray>()))
+                call.respond(HttpStatusCode.OK)
             }
             post("/trash/list") {
                 val items = withContext(Dispatchers.IO) { trash.list() }.map {
@@ -508,7 +523,7 @@ class AndMacServer(
             }
             get("/file") {
                 val id = call.request.queryParameters["id"] ?: return@get call.respond(HttpStatusCode.BadRequest)
-                val f: File = files.resolveFile(id) ?: return@get call.respond(HttpStatusCode.NotFound)
+                val f: File = drops.resolveFile(id) ?: files.resolveFile(id) ?: return@get call.respond(HttpStatusCode.NotFound)
                 // A copy asks for the whole file, or the rest of it after a pause; previews ask for a piece.
                 val range = call.request.headers["Range"]
                 val from = if (range == null) 0L else Regex("^bytes=(\\d+)-$").find(range)?.groupValues?.get(1)?.toLongOrNull()
@@ -560,6 +575,7 @@ class AndMacServer(
         val news = java.util.concurrent.ConcurrentLinkedQueue<Event>()
         val subscription = notifications.subscribe { news.add(it); woken.trySend(Unit) }
         val clipSubscription = clipboard.subscribe { news.add(it); woken.trySend(Unit) }
+        val dropSubscription = drops.subscribe { news.add(it); woken.trySend(Unit) }
         val watch = changes.watch(
             dir,
             onDir = { folder.set(true); woken.trySend(Unit) },
@@ -611,6 +627,7 @@ class AndMacServer(
             watch.close()
             subscription.close()
             clipSubscription.close()
+            dropSubscription.close()
         }
     }
 

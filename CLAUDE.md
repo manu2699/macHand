@@ -1,12 +1,12 @@
 # and-mac (MacHand)
 
 Connect an Android phone to a Mac with the kind of integration an iPhone gets. The core of MacHand is
-**connected features between Android and Mac**: notification sync, clipboard sharing, and (planned) macDrop
+**connected features between Android and Mac**: notification sync, clipboard sharing, and macDrop
 quick share. The file explorer is one of those features, not the headline.
 
 > Status: Phase 1 (file explorer) is built. **Phase 2 (Finder integration) is deferred. Phase 3 (connected
-> features) is in progress**: notification sync (006) and clipboard sharing (007) exist; macDrop (quick share) is
-> planned next; SMS after that. The product pivot: the Android app and the product story centre on what the two
+> features) is in progress**: notification sync (006) and clipboard sharing (007) exist; macDrop (quick share, 009) is
+> built but not yet tested end to end; SMS after that. The product pivot: the Android app and the product story centre on what the two
 > devices do together, not on "mirroring" the phone.
 
 ## Problem
@@ -95,7 +95,7 @@ phone's stuff from the Mac, and move things between them without thinking about 
 | 2 | Finder integration | Deferred. Phone appears in Finder sidebar, browsable like a drive |
 | 3 | Notification sync | Built (006). Phone notifications on the Mac, dismiss/act from the Mac; per-app rules |
 | 3 | Clipboard sharing | Built (007). Mac→phone automatic; phone→Mac is one tap (Android blocks background reads) |
-| 3 | macDrop (quick share) | Planned, next. Send a file/link instantly from either side; decision doc to come |
+| 3 | macDrop (quick share) | Built (009), not yet tested end to end. Share menu on both sides; separate from clipboard's "Copy to Mac" |
 | 3 | Messaging | Later. Read/reply SMS from Mac (RCS has no public API) |
 | 4 | Phone screen mirror + control | Like iPhone Mirroring (the only place "mirror" is accurate) |
 | 4 | Phone as webcam | Appears as a camera in every Mac app |
@@ -134,6 +134,8 @@ before working on that area.
   phone, events over the 001 stream, actions as unary calls, 50 / 10 min queue, Mac banners and panel.
 - [007 — Clipboard sharing](docs/decisions/007-clipboard.md): Mac→phone automatic, phone→Mac by share sheet /
   Quick Settings tile / button (Android blocks background reads), no queue, secrets never shared.
+- [009 — macDrop](docs/decisions/009-macdrop.md): AirDrop-like quick send from the system share menu on
+  both sides; phone → Mac is an offer on the event stream that the Mac pulls, Mac → phone reuses upload.
 
 ## Open decisions (to discuss before building)
 

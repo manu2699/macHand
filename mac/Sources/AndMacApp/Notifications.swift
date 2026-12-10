@@ -58,7 +58,11 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         let open = UNNotificationAction(identifier: "open", title: "Open on phone", options: [])
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let openFile = UNNotificationAction(identifier: "drop.open", title: "Open", options: [])
+        let reveal = UNNotificationAction(identifier: "drop.reveal", title: "Show in Finder", options: [])
         center.setNotificationCategories([
+            UNNotificationCategory(identifier: "drop.file", actions: [openFile, reveal], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "drop.link", actions: [openFile], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone.reply", actions: [reply, dismiss, open], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone.plain", actions: [dismiss, open], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "phone.clip", actions: [UNNotificationAction(identifier: "copy", title: "Copy", options: [])],
@@ -264,7 +268,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     }
 
     /// A banner from `osascript`: the arguments are passed as data, never as script text.
-    private static func plainBanner(title: String, subtitle: String, body: String) {
+    static func plainBanner(title: String, subtitle: String, body: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", "on run argv", "-e", "display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)",
@@ -284,8 +288,13 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
-        let key = response.notification.request.content.userInfo["key"] as? String ?? ""
-        let clip = response.notification.request.content.userInfo["clip"] as? String
+        let info = response.notification.request.content.userInfo
+        if info["drop"] != nil {
+            Task { @MainActor in MacDrop.respond(to: info, action: response.actionIdentifier); done() }
+            return
+        }
+        let key = info["key"] as? String ?? ""
+        let clip = info["clip"] as? String
         let action = response.actionIdentifier
         if let clip {
             Task { @MainActor in clipAction(clip, action == "copy" ? "copy" : "open"); done() }
@@ -306,6 +315,21 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
             }
             done()
         }
+    }
+
+    /// A macDrop banner (009): the same path as the phone's notifications, with its own buttons.
+    func postDrop(title: String, body: String, category: String?, info: [String: String]) {
+        guard bannersAllowed != false else { return }
+        if plainBanners || Self.center == nil {
+            Self.plainBanner(title: title, subtitle: "macDrop", body: body)
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title; content.body = body
+        content.threadIdentifier = "macdrop"
+        if let category { content.categoryIdentifier = category }
+        content.userInfo = info.merging(["drop": "1"]) { a, _ in a }
+        Self.center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     /// A banner that says something did not work: there is nobody looking at the window.
