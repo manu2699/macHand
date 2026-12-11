@@ -47,7 +47,7 @@ private func iconStack(_ e: FileEntry, note: String) -> NSView {
     title.font = Fonts.title
     title.lineBreakMode = .byTruncatingMiddle
     let label = NSTextField(labelWithString: note)
-    label.textColor = .secondaryLabelColor
+    label.textColor = Theme.NS.textSecondary
     let stack = NSStackView(views: [image, title, label])
     stack.orientation = .vertical
     stack.alignment = .centerX

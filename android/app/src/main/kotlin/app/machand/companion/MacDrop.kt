@@ -264,7 +264,7 @@ object MacDrop : DropListener {
 
     private fun builder(title: String, text: String?) = Notification.Builder(app, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_machand)
-        .setColor(0xFF0A6CF0.toInt())
+        .setColor(0xFF12332A.toInt())
         .setContentTitle(title)
         .apply { if (text != null) setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)) }
 

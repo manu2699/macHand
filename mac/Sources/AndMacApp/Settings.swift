@@ -50,7 +50,7 @@ struct SettingsView: View {
         .frame(width: Metric.settingsWidth)
         .font(Theme.Font.body)
         .tint(Theme.accent)
-        .background(Glass(tint: Theme.windowGlass))
+        .background(WindowGround())
     }
 }
 

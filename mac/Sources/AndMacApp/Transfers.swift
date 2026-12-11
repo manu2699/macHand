@@ -163,7 +163,7 @@ struct TransfersButton: View {
     var body: some View {
         Button { model.showingTransfers.toggle() } label: {
             if let fraction {
-                ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small)
+                ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small).tint(Theme.success)
                     .accessibilityLabel("Transfers, \(Int(fraction * 100)) percent")
             } else {
                 Label("Transfers", systemImage: "arrow.up.arrow.down.circle").labelStyle(.iconOnly)
@@ -246,7 +246,7 @@ private struct TransferRow: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Theme.NS.separatorSoft.asColor)
                         GeometryReader { g in
-                            Capsule().fill(t.state == .done ? Theme.success : t.state == .paused ? Theme.textTertiary : Theme.accent)
+                            Capsule().fill(t.state == .done ? Theme.success : t.state == .paused ? Theme.textTertiary : Theme.success)
                                 .frame(width: g.size.width * (t.state == .done ? 1 : CGFloat(min(1, Double(t.done) / Double(max(t.size, 1))))))
                         }
                     }.frame(height: 4)

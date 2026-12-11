@@ -1,108 +1,85 @@
 # macHand design tokens (Mac app)
 
-Source: the design artifact "macHand — Phases 1–3, light and dark" (boards `p1-mac-*` and `mac-*`, each with a
-`-dark` twin). Values below were read from the boards' markup, not eyeballed. Implemented in
-`mac/Sources/AndMacApp/Theme.swift`; `DesignSystem.swift` keeps the control styles and states built on it.
+The spec is the "Forest + Amber" redesign: [`redesign/README.md`](redesign/README.md) and the boards next to it
+(`redesign/boards/Mac-*`). This page lists the Mac values **as implemented** in
+`mac/Sources/AndMacApp/Theme.swift`; `DesignSystem.swift` builds the components on them. Every colour is a dynamic
+colour (light / dark), so call sites never branch. There is no blue or navy anywhere, and the system accent colour
+is not used.
 
-The boards draw a macOS window: traffic lights, a 210 pt translucent sidebar, a 52 pt toolbar, a content pane
-and a 24 pt path bar and status bar. Native behaviour (vibrancy, system menus, sheets, Quick Look) is kept
-where the boards are silent.
+## Palette
 
-## Colour
+| Name | Hex | Role |
+|---|---|---|
+| Forest | `#12332A` | text and primary fill in light; hero in light; selection in light |
+| Cream | `#FFF4D6` | text and primary fill in dark; hero in dark |
+| Amber | `#FEBC2E` | offset shadows, selection in dark, warm glow |
+| Mint | `#3DDC84` | success in dark, switches in dark, glow |
+| Coral | `#FF6F61` | icon tiles, Review's Reject |
+| Soft mint / soft amber | `#BFE6CF` / `#F4DDA0` | icon tiles |
+| Dot red | `#FF5F57` | sidebar count badges |
+
+## Colour tokens (light / dark)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `accent` | `#0A6CF0` | `#0A84FF` | selection, links, sidebar symbols, primary buttons, focus |
-| `accentTint` | accent 14 % | accent 28 % | selected sidebar row, selected list/grid plate |
-| `accentChipBg` | `#E8F0FE` | `#1F2F4D` | device chip, tinted icon wells |
-| `text` | `#1D1D1F` | `#F2F2F7` | primary text |
-| `textSecondary` | `#6E6E73` | `#A1A1A8` | metadata, descriptions, inactive toolbar glyphs |
-| `textTertiary` | `#8E8E93` | `#8E8E93` | section headers, placeholders, count badges |
-| `iconGrey` | `#8A93A3` | `#8A93A3` | file-type glyphs on thumbnails |
-| `success` | `#34C759` | `#34C759` | connected dot, "already on Mac" check |
-| `windowGlass` | white 58 % | `#1A1A20` 60 % | window body |
-| `sidebarGlass` | `#F6F6FA` 42 % | `#282830` 50 % | sidebar |
-| `toolbarGlass` | white 42 % | `#242430` 42 % | toolbar, bars (title bar `#F6F6FA` 42 % / `#2E2E38` 42 %) |
-| `controlBg` | white 60 % | white 10 % | bordered buttons, cards |
-| `controlBorder` | `#CFCFD4` | `#48484D` | bordered buttons |
-| `separator` | `#3C3C43` 14 % | white 10 % | bar and sidebar edges |
-| `separatorSoft` | `#3C3C43` 8 % | `#2F2F33` | inside cards, between sections |
-| `fieldBg` | `#ECECEF` | `#3A3A3E` | search field |
-| `segmentTrack` | `#E6E6EA` | `#3A3A3E` | segmented control track |
-| `segmentThumb` | white 60 % + 0 1 2 black 18 % | white 14 % | selected segment |
-| `rowStripe` | black 2.5 % | white 3.5 % | alternate list rows |
-| `scrim` | black 60 % | black 60 % | duration badge, overlays |
-| `badgeBg` | `#8E8E93` | `#8E8E93` | sidebar count badge (white text) |
-| `error` | `#FF6961` | `#FF6961` | failure text, destructive hints |
-| `warning` | `#FF9F0A` | `#FF9F0A` | caution |
-| `trafficLights` | `#FF5F57` `#FEBC2E` `#28C840` | same | system draws these |
+| `ground` | `#FFF6DD` | `#091B15` | flat window ground under the glows |
+| `glowA` / `glowB` / `glowC` | amber 45 % / mint 22 % / amber 25 % | deep green 65 % / amber 14 % / deep green 50 % | ambient radial glows (dropped with Reduce Transparency) |
+| `windowGlass` | `#FFFBEE` 68 % | `#0A1F19` 62 % | content pane |
+| `sidebarGlass` | `#FFF0C8` 45 % | `#030C09` 40 % | sidebar |
+| `barGlass` | `#FFFAEB` 55 % | `#091B15` 55 % | toolbar, path bar, status bar |
+| `cardGlass` / `cardEdge` | white 58 % / white 60 % | cream 6 % / cream 12 % | cards, plus a forest 7 % ring and a forest 9 % shadow (0 10 28) |
+| `text` | `#12332A` | `#FFF4D6` | primary text |
+| `textSecondary` | `#3C5A4F` | `#C3D3C9` | body copy, descriptions |
+| `textTertiary` | `#587066` | `#93A89D` | meta, section labels, times |
+| `accentText` | `#8A5A00` | `#FEBC2E` | links and text buttons |
+| `accent` | forest | amber | selection outline (3 pt), list plate, focus, drop ring |
+| `onAccent` | cream | forest | text on `accent` |
+| `accentTint` | forest 9 % | cream 12 % | selected sidebar plate |
+| `primaryFill` / `primaryText` | forest / cream | cream / forest | primary button, selected filter chip |
+| `controlBg` | forest 7 % | cream 10 % | secondary buttons, step numbers |
+| `success` / `switchOn` | `#2FBF71` | `#3DDC84` | progress bars, switches, connected dot |
+| `warning` | `#8A5A00` | `#FEBC2E` | warning glyphs |
+| `error` | `#B3392C` | `#FF8F84` | failures, destructive buttons |
+| ok chip | `#D3F2DF` on `#0E5A33` | mint 16 % on `#7BF0AE` | Delivered, Live, privacy note |
+| warn chip | `#FFE6A8` on `#6F4300` | amber 16 % on `#FFD27A` | Waiting, Incoming |
+| `heroFill` / `heroText` / `heroSub` | forest / cream / `#B7CCC0` | cream / forest / `#3C5A4F` | the one hero per screen, Welcome's left panel |
+| `selectionInactive` | `#587066` 55 % | `#93A89D` 55 % | grid selection without keyboard focus |
+| `Stage` | `#071510`, cream text | same | Review and other media stages (fixed dark) |
 
-Thumbnail placeholders (light → dark): `#C8D6CF→#35473F`, `#D9D3C7→#4A4538`, `#CFD8E6→#3A4457`,
-`#D6CBD3→#473C43`, `#C9CFD9→#3C4352`, `#E2D5C5→#4D4336`.
+Thumbnail placeholders are six warm pairs (no greys or blues). Storage chart colours: `#FFB45A`, `#FF7A6B`,
+`#3DDC84`, `#2F6B52`, `#C2576B`, `#F4DDA0`, `#8F8A7A`, `#1F6E54`.
 
-Desktop behind the boards (not an app token): light = soft blue/violet/pink radial wash, dark = near-black wash.
+## Type
 
-## Type (system font, SF)
+Bundled in `mac/Resources/Fonts` (SIL OFL), registered at launch; the system font is the fallback.
 
-| Token | Size / weight | Use |
+| Token | Face, size | Use |
 |---|---|---|
-| `title` | 15 / 600 | toolbar title, path in the toolbar |
-| `titleSmall` | 14 / 600 | dialog headings, sheet titles |
-| `body` | 13 / 400 | sidebar rows, list cells, form labels |
-| `bodyStrong` | 12.5 / 600 | device name, card titles |
-| `control` | 12.5 / 500 | bordered button labels, search field |
-| `caption` | 12 / 400 | grid names |
-| `meta` | 11 / 400 | secondary lines, status text |
-| `section` | 11 / 600 | sidebar section headers (sentence case, not caps) |
-| `badge` | 11 / 600 and 10 / 600 | count badges; duration badges |
-| `metaCaps` | 11.5 / 600 | "MORE INFO"-style group labels |
-| `display` | 30 / 600 | big numbers (storage total) |
+| `welcome` | Bricolage Grotesque Bold 44 | Welcome line |
+| `display` | Bricolage 30 | Pair your phone |
+| `hero` | Bricolage 28 | phone name on the Overview hero |
+| `title` | Bricolage 20, tracking -0.3 | toolbar title |
+| `cardTitle` | Bricolage 16 | card titles |
+| `body` / `bodyMedium` | Inter 13.5 regular / medium | body, sidebar rows |
+| `rowTitle` | Inter SemiBold 13.5 | list and card row titles |
+| `button` / `control` | Inter SemiBold 14 / 13 | buttons |
+| `caption` / `subtitle` / `meta` | Inter 12.5 / Medium 12 / 11.5 | secondary lines |
+| `section` | Inter SemiBold 11, caps, +0.08 em | section labels |
 
-## Spacing, size, radius
+## Metrics
 
-- Grid: 4 pt base; common gaps 4 / 6 / 8 / 12 / 16. Sidebar padding 14 × 10; toolbar padding 0 × 14, gap 12.
-- Sidebar 210 wide. Sidebar row 28 tall, 8 pt side padding, icon–label gap 8. Section header 11 pt, 0 8 4 padding,
-  14 pt above each section.
-- Toolbar 52 tall. Bordered button 26 tall, 11 pt side padding, icon–label gap 6. Icon button 30 × 26.
-  Segmented control: 2 pt track padding, segments 30 × 22. Search field 140 × 26.
-- List row 24 tall, 14 pt side padding; columns `1fr 160 90 130`; icon 16 (radius 3).
-- Grid cell 120 × 152; thumbnail 96 × 96 (radius 6); name 12 pt, line height 1.25; selected name sits in an
-  accent pill (padding 1 × 6, radius 4); selected thumbnail has a 3 pt accent outline. Badges 16 pt (check) and
-  10 pt-text duration pill (radius 4, inset 4).
-- Path bar and status bar 24 tall.
-- Radius: 3 icon thumbnails in lists · 4 pills and badges · 5 segments · **6 controls, rows, thumbnails** ·
-  7 device chip, tabs · 8 large thumbnails · 9 count badge (full round) · 10 sidebar card · 12 window, dialogs ·
-  16 backdrop frame · 18 notification banner.
+Sidebar 224 pt (rows 32, plate radius 9); toolbar 60 pt (padding 24); path bar 26 pt; status bar 30 pt; controls
+34 pt (radius 10). Radii: card 22, hero 26, notification card 18, row 16, large 14, thumb 12, chip pill.
 
-## Elevation
+## Components (DesignSystem.swift)
 
-- Window: `0 24 70` of `#1E1E50` 22 % (light), black 50 % (dark); 1 pt inner border white 60 % / white 14 %.
-- Segment thumb: `0 1 2` black 18 %. Toggle knob: `0 1 2` black 30 %.
-- Dialog/popover: `0 20 60` black 35 %. Menu: `0 10 30` black 25 %. Banner: `0 8 30` black 22 %.
-
-## Components
-
-- **Device card** (top of the sidebar): radius 10, `controlBg`, 1 pt `separator`, padding 8 6 6. Header: 28 chip
-  (radius 7, `accentChipBg`, accent phone glyph), name `bodyStrong`, line `meta` with a 6 pt `success` dot and
-  "Connected · 82 %". A `separatorSoft` rule, then the Phone rows (Notifications, Messages, Clipboard) with
-  count badges.
-- **Sidebar row**: symbol in `accent`, label `body`; selected = `accentTint`, radius 6.
-- **Bordered button**: 26 tall, radius 6, `controlBg`, 1 pt `controlBorder`, `control` type, label `text`.
-  Primary: accent fill, white label. Destructive: `error` label.
-- **Icon button**: 30 × 26, same chrome as bordered, glyph `textSecondary`.
-- **Segmented control**: track `segmentTrack` radius 7, selected segment `segmentThumb` radius 5.
-- **Search field**: 26 tall, radius 6, `fieldBg`, glyph + placeholder `textTertiary`, `control` type.
-- **Toggle**: 38 × 22 capsule, off `#D1D1D6`, on accent; 18 knob. **Radio**: 16 round, 5 pt accent ring when on.
-- **Badge** (count): min 18 tall, radius 9, `badgeBg`, white 11/600.
-- **Toast / capsule** and **banner**: radius 12 (toast), 18 (banner), blur material, shadows above.
-- **List row**: 24 tall, selected row = solid accent with white text; stripes `rowStripe`.
-- **Icons**: outline glyphs, 1.5 pt stroke, round caps (Lucide-like in the boards); the app uses the closest
-  SF Symbols. Sizes: 13–15 sidebar, 16 list, 15 toolbar, 42 empty-state thumbnail glyph, 48 state symbol.
-- **Window chrome**: traffic lights sit in the sidebar's top 12 pt; the toolbar belongs to the content column.
-
-## Mapping notes
-
-- The boards use `#0A6CF0` rather than the system blue. The app sets this accent for itself, so the system
-  accent colour setting no longer recolours macHand (the boards define one brand accent).
-- Sentence-case section headers in the sidebar, not the system's small caps.
-- Native pieces kept: context menus, sheets, Quick Look window chrome, scroll bars, focus rings, text editing.
+- **Glass card** (`glassCard()`): radius 22, padding 18, card glass + edge + ring + shadow; opaque `cardSolid`
+  with Reduce Transparency, a stronger edge with Increase Contrast.
+- **Hero** (`HeroCard`): radius 26, 14 pt dot texture, hard 5 pt amber offset shadow drawn as a second shape.
+- **Primary button**: 40 pt, radius 12, primary fill, hard 3 pt amber offset (a second shape). Secondary: control
+  fill with a hairline edge. Toolbar buttons: `BorderedChrome` (34 pt; `prominent` is the solid primary without
+  the offset).
+- **Chip** (neutral / ok / warn / error / hero), **FilterChip**, **IconTile** (flat amber, mint, coral, forest,
+  soft mint, soft amber, cream tiles), **FeatureTile**, **SectionLabel**, **ProgressBar**, **CountBadge**.
+- **Switch**: the system switch tinted `switchOn`.
+- Reduce Motion turns animations off (`Motion.standard`).

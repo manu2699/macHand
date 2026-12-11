@@ -253,7 +253,7 @@ class ServerService : Service() {
                 .setContentTitle(if (mac != null) "Connected to $mac" else "macHand is on")
                 .setContentText(if (connected) "Clipboard, notifications and files" else "Looking for your Mac")
         }
-        b.setSmallIcon(R.drawable.ic_stat_machand).setColor(0xFF0A6CF0.toInt())
+        b.setSmallIcon(R.drawable.ic_stat_machand).setColor(0xFF12332A.toInt())
         if (active && connected) b.addAction(action("Disconnect", ACTION_DISCONNECT, 1))
         b.addAction(action("Turn off", ACTION_STOP, 0))
         startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)

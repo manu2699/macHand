@@ -208,9 +208,9 @@ struct DuplicatesView: View {
             HStack {
                 if scan.running {
                     ProgressView().controlSize(.small)
-                    Text(scan.progress).foregroundStyle(.secondary)
+                    Text(scan.progress).foregroundStyle(Theme.textSecondary)
                 } else {
-                    Text(Format.count(scan.groups.count, "group")).foregroundStyle(.secondary)
+                    Text(Format.count(scan.groups.count, "group")).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 if scan.running { Button("Stop") { scan.reset() }.smallButton() }
@@ -219,7 +219,7 @@ struct DuplicatesView: View {
                 Button("Delete \(Format.count(chosen.count, "File")) (\(Format.bytes(size)))") { model.trashDuplicates() }
                     .smallButton().disabled(chosen.isEmpty || scan.running)
             }
-            .font(.subheadline).padding(.horizontal, Space.l).padding(.vertical, Space.s)
+            .font(Theme.Font.caption).padding(.horizontal, Space.l).padding(.vertical, Space.s)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.xl) {
@@ -234,11 +234,11 @@ struct DuplicatesView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack {
                 Text(g.kind == .exact ? "\(g.files.count) identical files" : "\(g.files.count) similar photos")
-                    .font(.headline)
-                Text("\(Format.bytes(g.spare)) besides the suggested one").foregroundStyle(.secondary).font(.subheadline)
+                    .font(Theme.Font.rowTitle)
+                Text("\(Format.bytes(g.spare)) besides the suggested one").foregroundStyle(Theme.textSecondary).font(Theme.Font.caption)
                 Spacer()
                 if scan.wouldRemoveAll(g) {
-                    Text("Keep at least one: this group is left alone.").foregroundStyle(.orange).font(.subheadline)
+                    Text("Keep at least one: this group is left alone.").foregroundStyle(Theme.warnChipText).font(Theme.Font.caption)
                 }
                 Button("All but the Suggested One") {
                     scan.marked.remove(g.keeper.id)
@@ -272,21 +272,21 @@ struct DuplicatesView: View {
                     .frame(width: 150, height: 130)
                     .opacity(marked ? 0.45 : 1)
                     Image(systemName: marked ? "trash.circle.fill" : "circle")
-                        .font(.title2).foregroundStyle(marked ? Color.red : Color.secondary).padding(Space.xs)
+                        .font(.title2).foregroundStyle(marked ? Theme.error : Theme.textSecondary).padding(Space.xs)
                 }
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: Radius.large))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(e.name), \(marked ? "to be trashed" : "kept")")
             Text(e.name).lineLimit(1).truncationMode(.middle)
-            Text(model.place(of: e)).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary).help(model.place(of: e))
+            Text(model.place(of: e)).lineLimit(1).truncationMode(.head).foregroundStyle(Theme.textSecondary).help(model.place(of: e))
             HStack(spacing: Space.xs) {
-                Text(Format.bytes(e.size)).foregroundStyle(.secondary).monospacedDigit()
-                if keeper { Text("Suggested").foregroundStyle(.green) }
-                if model.isOnMac(e) { Image(systemName: "checkmark.circle").foregroundStyle(.secondary).help("Already on this Mac") }
+                Text(Format.bytes(e.size)).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                if keeper { Text("Suggested").foregroundStyle(Theme.okChipText) }
+                if model.isOnMac(e) { Image(systemName: "checkmark.circle").foregroundStyle(Theme.textSecondary).help("Already on this Mac") }
             }
         }
-        .font(.caption)
+        .font(Theme.Font.meta)
         .frame(width: 150)
         .contextMenu { Button("Show in Folder") { model.showInEnclosingFolder(e) } }
     }

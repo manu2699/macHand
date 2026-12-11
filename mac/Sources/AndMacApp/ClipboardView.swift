@@ -2,120 +2,215 @@ import SwiftUI
 import AppKit
 import AndMacCore
 
-/// The Clipboard item of the sidebar (007): how it works, the two switches, and what moved in the last day.
+/// The Clipboard item of the sidebar (board Mac-5): history on the left, the chosen item large on the right with
+/// Copy to Mac and Send to phone, then the switches and the privacy note.
 struct ClipboardView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var clip: PhoneClipboard
     @AppStorage(PhoneClipboard.Pref.enabled) private var enabled = true
     @AppStorage(PhoneClipboard.Pref.autoApply) private var autoApply = false
+    /// An object, not `@State`: the macro that property wrapper became is missing from the command line tools.
+    private final class Pick: ObservableObject { @Published var id: String? }
+    @StateObject private var pick = Pick()
+
+    private var chosen: ClipboardHistory.Entry? {
+        clip.history.entries.first { $0.id == pick.id } ?? clip.history.entries.first
+    }
 
     var body: some View {
         if !clip.capable {
             StateView(symbol: "doc.on.clipboard", title: "Clipboard Needs a Newer macHand App",
                       message: "Update the macHand app on the phone to share the clipboard.")
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "iphone.gen3").foregroundStyle(Theme.accent).padding(.top, 2).accessibilityHidden(true)
-                        Text("Copy on the Mac and the phone clipboard updates by itself. From the phone, use **Share ▸ Send to Mac**, the Quick Settings tile, or the button in the companion app. Android does not let apps read the clipboard in the background.")
-                            .font(Theme.Font.body).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accentChip))
-                    .padding(.horizontal, 20).padding(.top, 14)
+            GeometryReader { box in
+                HStack(alignment: .top, spacing: 22) {
+                    history.frame(width: box.size.width > 860 ? 400 : max(260, box.size.width * 0.42))
+                    ScrollView { side.padding(.bottom, 4) }.frame(maxWidth: .infinity)
+                }
+                .padding(24)
+            }
+        }
+    }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle("Share clipboard with \(model.deviceName)", isOn: Binding(get: { enabled }, set: { enabled = $0; clip.setEnabled($0) }))
-                            .frame(height: 30)
-                        HStack(spacing: 8) {
-                            Toggle("Apply items from the phone automatically", isOn: $autoApply)
-                            Text("otherwise a banner offers Copy").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
-                        }
-                        .frame(height: 30).disabled(!enabled)
-                    }
-                    .toggleStyle(.switch).tint(Theme.success)
-                    .padding(.horizontal, 20).padding(.top, 10)
+    // MARK: History
 
-                    if clip.phoneApplies == false && enabled {
-                        Label("The phone has “Mac to phone” turned off, so copies here are not applied there. Turn it on in the app’s Clipboard tab.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
-                            .padding(.horizontal, 20).padding(.top, 4)
-                    }
-                    if !clip.problem.isEmpty {
-                        Text(clip.problem).font(Theme.Font.caption).foregroundStyle(Tint.error).padding(.horizontal, 20).padding(.top, 4)
-                    }
-
-                    HStack {
-                        Text("HISTORY · LAST 24 HOURS").font(Theme.Font.section).foregroundStyle(Theme.textSecondary)
-                        Spacer()
-                        Button("Clear history") { clip.clearHistory() }.buttonStyle(BorderedChrome()).disabled(clip.history.entries.isEmpty)
-                    }
-                    .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 4)
-
-                    if clip.history.entries.isEmpty {
-                        Text(enabled ? "Nothing has been shared yet." : "Clipboard sharing is off.")
-                            .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.horizontal, 20).padding(.vertical, 12)
-                    } else {
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionLabel(text: "History · last 24 hours")
+                Spacer()
+                Button("Clear") { clip.clearHistory() }.buttonStyle(.plain).font(Theme.Font.caption)
+                    .foregroundStyle(Theme.accentText).disabled(clip.history.entries.isEmpty)
+            }
+            .padding(.leading, 6).padding(.bottom, 10)
+            if clip.history.entries.isEmpty {
+                Text(enabled ? "Nothing has been shared yet." : "Clipboard sharing is off.")
+                    .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.horizontal, 6).padding(.vertical, 8)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
                         ForEach(clip.history.entries) { entry in
-                            ClipRow(entry: entry)
-                            Rectangle().fill(Theme.separatorSoft).frame(height: 1)
+                            ClipRow(entry: entry, selected: entry.id == chosen?.id) { pick.id = entry.id }
                         }
                     }
+                    .padding(2)
                 }
             }
         }
+    }
+
+    // MARK: Detail and switches
+
+    private var side: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let entry = chosen { detail(entry) }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Text("Apply items from the phone automatically").font(Theme.Font.bodyMedium).foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    Toggle("Apply items from the phone automatically", isOn: $autoApply).labelsHidden().brandSwitch()
+                }
+                Text("Otherwise a banner offers Copy.").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+                Text("Copy on the Mac and the phone clipboard updates by itself. From the phone, use **Share ▸ Send to Mac**, the Quick Settings tile, or the button in the companion app. Android does not let apps read the clipboard in the background.")
+                    .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
+            .disabled(!enabled)
+            .glassCard(radius: 18, padding: 16)
+
+            if clip.phoneApplies == false && enabled {
+                Label("The phone has “Mac to phone” turned off, so copies here are not applied there. Turn it on in the app’s Clipboard tab.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(Theme.Font.caption).foregroundStyle(Theme.warnChipText)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.warnChipFill))
+            }
+            if !clip.problem.isEmpty {
+                Text(clip.problem).font(Theme.Font.caption).foregroundStyle(Tint.error)
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "lock.shield").accessibilityHidden(true)
+                Text("Passwords and one-time codes are detected and never shared.").font(Theme.font(Theme.Face.medium, 12.5, fallback: .medium))
+            }
+            .foregroundStyle(Theme.okChipText)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.okChipFill))
+        }
+    }
+
+    private func detail(_ entry: ClipboardHistory.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Chip(text: ClipRow.kind(entry), symbol: ClipRow.symbol(entry))
+                Chip(text: entry.fromPhone ? "From phone" : "From Mac", tone: .ok)
+                Spacer()
+                Text(entry.at, format: .relative(presentation: .named)).font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary)
+            }
+            if entry.isImage {
+                Group {
+                    if let data = entry.image, let image = NSImage(data: data) { Image(nsImage: image).resizable().scaledToFit() }
+                    else { Image(systemName: "photo").font(.system(size: 34)).foregroundStyle(Theme.iconGrey) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: 220)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.top, 22)
+                Text("Image · \(entry.width) × \(entry.height)").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 10)
+            } else {
+                Text(entry.text).font(Theme.font(Theme.Face.display, 22, fallback: .bold)).tracking(-0.3)
+                    .foregroundStyle(Theme.text).lineLimit(8).textSelection(.enabled).padding(.top, 22)
+            }
+            Text(entry.fromPhone ? "Copied on \(model.deviceName). Paste anywhere on your Mac." : "Copied on this Mac and sent to \(model.deviceName).")
+                .font(Theme.Font.body).foregroundStyle(Theme.textSecondary).padding(.top, 10)
+            HStack(spacing: 10) {
+                Button { clip.copy(entry) } label: { Label("Copy to Mac", systemImage: "doc.on.doc") }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button { clip.resend(entry) } label: { Label("Send to phone", systemImage: "paperplane") }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(!enabled)
+            }
+            .padding(.top, 22)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 24, padding: 22)
     }
 }
 
 struct ClipRow: View {
     @EnvironmentObject var clip: PhoneClipboard
     let entry: ClipboardHistory.Entry
+    var selected = false
+    var choose: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: entry.fromPhone ? "arrow.down" : "arrow.up").font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.accent).frame(width: 28, height: 28).background(Circle().fill(Theme.accentChip))
-                .accessibilityHidden(true)
-            if entry.isImage {
-                Group {
-                    if let data = entry.image, let image = NSImage(data: data) { Image(nsImage: image).resizable().scaledToFill() }
-                    else { Image(systemName: "photo").foregroundStyle(Theme.iconGrey) }
+        Button(action: choose) {
+            HStack(spacing: 12) {
+                if entry.isImage, let data = entry.image, let image = NSImage(data: data) {
+                    Image(nsImage: image).resizable().scaledToFill().frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
+                } else {
+                    IconTile(symbol: Self.symbol(entry), tile: Self.tile(entry), size: 38)
                 }
-                .frame(width: 44, height: 44).background(Theme.field).clipShape(RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.isImage ? "Image · \(entry.width) × \(entry.height)" : entry.text)
+                        .font(Theme.Font.bodyMedium).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
+                    Text("\(Self.kind(entry)) · \(entry.fromPhone ? "From phone" : "From Mac") · \(Self.age(entry.at))")
+                        .font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+                }
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(entry.fromPhone ? "From phone" : "To phone") · \(Self.age(entry.at))").font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
-                Text(entry.isImage ? "Image · \(entry.width) × \(entry.height)" : entry.text)
-                    .font(Theme.Font.body).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.cardGlass)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).strokeBorder(Theme.cardEdge))
+                        .shadow(color: Theme.cardShadow, radius: 14, y: 6)
+                }
             }
-            Spacer(minLength: 8)
-            if entry.fromPhone { Button("Copy again") { clip.copy(entry) }.buttonStyle(BorderedChrome()) }
-            else { Button("Send again") { clip.resend(entry) }.buttonStyle(BorderedChrome()) }
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Copy to Mac") { clip.copy(entry) }
+            Button("Send to phone") { clip.resend(entry) }
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
+
+    static func kind(_ e: ClipboardHistory.Entry) -> String { e.isImage ? "Image" : e.isLink ? "Link" : "Text" }
+    static func symbol(_ e: ClipboardHistory.Entry) -> String { e.isImage ? "photo" : e.isLink ? "link" : "text.alignleft" }
+    static func tile(_ e: ClipboardHistory.Entry) -> Theme.Tile { e.isImage ? .coral : e.isLink ? .softMint : e.fromPhone ? .mint : .amber }
 
     static func age(_ date: Date) -> String {
         let s = Int(Date().timeIntervalSince(date))
-        return s < 60 ? "now" : s < 3600 ? "\(s / 60)m" : "\(s / 3600)h"
+        return s < 60 ? "now" : s < 3600 ? "\(s / 60) min" : "\(s / 3600) h"
     }
 }
 
-/// The toolbar's buttons on the Clipboard screen.
+/// The toolbar on the Clipboard screen: the share switch, Send current clipboard, and its settings.
 struct ClipboardBar: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var clip: PhoneClipboard
+    @AppStorage(PhoneClipboard.Pref.enabled) private var enabled = true
 
     var body: some View {
         HStack(spacing: 10) {
-            Button { clip.sendCurrent() } label: { HStack(spacing: 6) { Image(systemName: "paperplane"); Text("Send current clipboard") } }
-                .buttonStyle(BorderedChrome()).disabled(!clip.capable || !clip.enabled)
+            if clip.capable {
+                Text("Share clipboard").font(Theme.font(Theme.Face.medium, 13, fallback: .medium)).foregroundStyle(Theme.textSecondary)
+                Toggle("Share clipboard with \(model.deviceName)", isOn: Binding(get: { enabled }, set: { enabled = $0; clip.setEnabled($0) }))
+                    .labelsHidden().brandSwitch()
+            }
+            Button { clip.sendCurrent() } label: { Image(systemName: "paperplane") }
+                .buttonStyle(IconChrome()).disabled(!clip.capable || !clip.enabled)
+                .help("Send current clipboard").accessibilityLabel("Send current clipboard")
             Button { UserDefaults.standard.set("clipboard", forKey: Prefs.tab)
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) } label: {
-                HStack(spacing: 6) { Image(systemName: "slider.horizontal.3"); Text("Settings…") }
-            }.buttonStyle(BorderedChrome())
+                Image(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(IconChrome()).help("Clipboard settings").accessibilityLabel("Clipboard settings")
         }
     }
 }
@@ -156,14 +251,14 @@ private struct ClipboardPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Share clipboard with \(model.deviceName)", isOn: Binding(get: { enabled }, set: { enabled = $0; clip.setEnabled($0) }))
-                .toggleStyle(.switch).tint(Theme.success)
+                .brandSwitch()
             Divider()
             if clip.history.entries.isEmpty {
                 Text("Nothing shared yet.").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
             }
             ForEach(clip.history.entries.prefix(3)) { entry in
                 HStack(spacing: 8) {
-                    Image(systemName: entry.fromPhone ? "arrow.down" : "arrow.up").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+                    Image(systemName: entry.fromPhone ? "arrow.down" : "arrow.up").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accentText)
                     Text(entry.isImage ? "Image · \(entry.width) × \(entry.height)" : entry.text)
                         .font(Theme.Font.caption).lineLimit(1).frame(maxWidth: 200, alignment: .leading)
                     Spacer(minLength: 4)
@@ -184,17 +279,13 @@ struct ClipToast: View {
     var body: some View {
         if let p = clip.pending {
             HStack(spacing: Space.m) {
-                Image(systemName: "doc.on.clipboard").accessibilityHidden(true)
+                IconTile(symbol: "doc.on.clipboard", tile: .mint, size: 30)
                 Text("From the phone: " + (p.isImage ? "image" : String(p.text.prefix(60)))).lineLimit(1).truncationMode(.tail)
                 Button("Not Now") { clip.dismissPending() }.smallButton()
-                Button("Copy") { clip.copy(p) }.smallButton()
+                Button("Copy") { clip.copy(p) }.buttonStyle(BorderedChrome(prominent: true, height: 28))
             }
-            .padding(.horizontal, Space.l).padding(.vertical, Space.s)
             .font(Theme.Font.caption).foregroundStyle(Theme.text)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .background(Theme.controlBg, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.separator))
-            .shadow(radius: Space.s, y: Space.xxs)
+            .toastSurface()
             .padding(Space.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }

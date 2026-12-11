@@ -85,7 +85,7 @@ final class PreviewOverlay: NSVisualEffectView {
             link.isBordered = false
             link.imagePosition = .imageLeading
             link.font = Theme.NSFonts.caption
-            link.contentTintColor = Theme.NS.accent
+            link.contentTintColor = Theme.NS.accentText
         }
         previewAppButton.title = "Open in Preview"
         hints.stringValue = "← → to move · Space to close"
@@ -96,12 +96,12 @@ final class PreviewOverlay: NSVisualEffectView {
         detail.textColor = Theme.NS.textSecondary
         detail.lineBreakMode = .byTruncatingTail
         message.alignment = .center
-        message.textColor = .secondaryLabelColor
+        message.textColor = Theme.NS.textSecondary
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
         note.alignment = .right
         note.font = Fonts.caption
-        note.textColor = .secondaryLabelColor
+        note.textColor = Theme.NS.textSecondary
         note.lineBreakMode = .byTruncatingMiddle
         undoButton.controlSize = .small
         undoButton.isHidden = true

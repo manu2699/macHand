@@ -105,7 +105,7 @@ final class ReviewController {
         let frame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let window = Window(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .black
+        window.backgroundColor = Theme.Stage.nsGround
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = NSHostingView(rootView: ReviewView(state: state, controller: self, stage: stage))
         window.setFrame(frame, display: true)
@@ -271,9 +271,9 @@ private struct ReviewView: View {
 
     private var session: ReviewSession { state.session }
 
-    private static let bg = Color(red: 0.067, green: 0.067, blue: 0.075)
-    private static let keep = Color(red: 0.42, green: 0.82, blue: 0.45)
-    private static let reject = Color(red: 0.95, green: 0.5, blue: 0.42)
+    private static let bg = Theme.Stage.ground
+    private static let keep = Theme.Stage.keep
+    private static let reject = Theme.Stage.reject
 
     var body: some View {
         VStack(spacing: 0) {
@@ -297,16 +297,16 @@ private struct ReviewView: View {
                     .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
             }.buttonStyle(.plain).help("Leave (Esc)").accessibilityLabel("Leave review")
             if let e = session.current, !state.summing {
-                Text(e.name).font(Theme.Font.bodyStrong).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                Text(e.name).font(Theme.Font.bodyStrong).foregroundStyle(Theme.Stage.text).lineLimit(1).truncationMode(.middle)
                     .help(([Format.bytes(e.size), Format.date(ms: e.takenMs > 0 ? e.takenMs : e.modifiedMs), state.info])
                         .filter { !$0.isEmpty }.joined(separator: "  ·  "))
             } else {
-                Text("Review").font(Theme.Font.bodyStrong).foregroundStyle(.white)
+                Text("Review").font(Theme.Font.bodyStrong).foregroundStyle(Theme.Stage.text)
             }
             Text("\(min(session.index + 1, session.items.count)) of \(session.items.count)")
                 .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
+                Capsule().fill(Theme.Stage.text.opacity(0.12))
                 GeometryReader { g in
                     Capsule().fill(Theme.accent)
                         .frame(width: g.size.width * CGFloat(session.items.isEmpty ? 0 : Double(min(session.index + 1, session.items.count)) / Double(session.items.count)))
@@ -321,7 +321,7 @@ private struct ReviewView: View {
                 .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.Stage.text.opacity(0.08)).frame(height: 1) }
     }
 
     /// Reject on the left, Keep on the right, as the arrow keys are.
@@ -344,9 +344,9 @@ private struct ReviewView: View {
 
     private func key(_ k: String, _ label: String) -> some View {
         HStack(spacing: 6) {
-            Text(k).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+            Text(k).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.Stage.text)
                 .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)))
+                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.Stage.text.opacity(0.14)))
             Text(label).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
         }
     }
@@ -360,7 +360,7 @@ private struct ReviewView: View {
             Button("Finish") { controller.sum() }.buttonStyle(BorderedChrome(prominent: true))
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Stage.text.opacity(0.08)).frame(height: 1) }
     }
 
     private func count(_ n: Int, _ label: String, _ color: Color) -> some View {
@@ -375,7 +375,7 @@ private struct ReviewView: View {
         let size: ([FileEntry]) -> String = { Format.bytes($0.reduce(0) { $0 + $1.size }) }
         let rest = session.items.count - kept.count - rejected.count
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Review finished").font(Theme.Font.titleSmall).foregroundStyle(.white)
+            Text("Review finished").font(Theme.Font.titleSmall).foregroundStyle(Theme.Stage.text)
             Text("\(session.items.count) items reviewed. Each original goes to the phone’s Trash only after its copy has been checked, and you can put them back for 30 days.")
                 .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 10)
             HStack { count(kept.count, "Keep", Self.keep); count(rejected.count, "Reject", Self.reject); count(rest, "Skipped", Theme.textSecondary) }
@@ -393,7 +393,7 @@ private struct ReviewView: View {
             }.font(Theme.Font.caption).frame(maxWidth: .infinity).padding(.top, 14)
         }
         .padding(20).frame(width: 400)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.Stage.text.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.Stage.text.opacity(0.1)))
     }
 }

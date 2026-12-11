@@ -41,6 +41,9 @@ lipo -create $(for arch in $archs; do echo "$slices/$arch.share"; done) -output 
 cp Sources/MacDropShare/Info.plist "$appex/Contents/Info.plist"
 
 cp "$plist" "$app/Contents/"
+# Bricolage Grotesque and Inter (SIL OFL, licences beside them), registered at launch from Contents/Resources/Fonts.
+mkdir -p "$app/Contents/Resources/Fonts"
+cp Resources/Fonts/*.ttf Resources/Fonts/*.txt "$app/Contents/Resources/Fonts/"
 swift make-icon.swift dist/AppIcon.iconset
 iconutil -c icns dist/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 rm -rf dist/AppIcon.iconset

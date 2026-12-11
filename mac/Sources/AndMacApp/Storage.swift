@@ -60,7 +60,7 @@ extension AppModel {
 struct StorageView: View {
     @EnvironmentObject var model: AppModel
 
-    private static let palette: [Color] = [Theme.accent, Color(nsColor: .systemOrange), Color(nsColor: Theme.NS.warning), Color(red: 0.75, green: 0.35, blue: 0.95), Theme.success, Theme.badge, Color(red: 0.78, green: 0.78, blue: 0.8), Color(nsColor: .systemTeal)]
+    static let palette: [Color] = Theme.chart
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -99,7 +99,7 @@ struct StorageView: View {
                     }.labelsHidden().fixedSize()
                 }
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                    if i > 0 { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
+                    if i > 0 { Image(systemName: "chevron.compact.right").foregroundStyle(Theme.textTertiary) }
                     Button(step.name) { if i < steps.count - 1 { model.loadStorage(step.path) } }
                         .inlineButton().foregroundStyle(i == steps.count - 1 ? .primary : .secondary)
                 }
@@ -108,7 +108,7 @@ struct StorageView: View {
             }
             if let v = model.storageVolume, v.totalBytes > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Format.bytes(v.totalBytes >= v.freeBytes ? v.totalBytes - v.freeBytes : 0)).font(.system(size: 22, weight: .semibold))
+                    Text(Format.bytes(v.totalBytes >= v.freeBytes ? v.totalBytes - v.freeBytes : 0)).font(Theme.font(Theme.Face.display, 24, fallback: .bold))
                     Text(volumeLine(v)).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
             }
@@ -148,18 +148,18 @@ struct StorageView: View {
                         HStack(spacing: Space.xs) {
                             Circle().fill(Self.palette[i % Self.palette.count]).frame(width: Space.s, height: Space.s)
                             Text(Self.name(k.kind))
-                            Text(Format.bytes(k.bytes)).foregroundStyle(.secondary).monospacedDigit()
+                            Text(Format.bytes(k.bytes)).foregroundStyle(Theme.textSecondary).monospacedDigit()
                         }
                         .help(Format.count(Int(k.fileCount), "file"))
                         .accessibilityElement(children: .combine)
                     }
                 }
             }
-            .font(.subheadline)
+            .font(Theme.Font.caption)
         }
     }
 
-    private static func name(_ kind: Andmac_V1_FileKind) -> String {
+    static func name(_ kind: Andmac_V1_FileKind) -> String {
         switch kind {
         case .image: return "Images"
         case .video: return "Videos"
@@ -187,11 +187,11 @@ struct StorageView: View {
                         .resizable().frame(width: Metric.listIcon, height: Metric.listIcon)
                         .opacity(item.id.isEmpty ? 0.4 : 1).accessibilityHidden(true)
                     Text(item.name).lineLimit(1).truncationMode(.middle)
-                    if item.folder { Text(Format.count(Int(item.fileCount), "file")).foregroundStyle(.secondary) }
+                    if item.folder { Text(Format.count(Int(item.fileCount), "file")).foregroundStyle(Theme.textSecondary) }
                     Spacer(minLength: Space.l)
                     ZStack(alignment: .leading) {
                         Capsule().fill(Theme.toggleOff.opacity(0.6))
-                        Capsule().fill(Theme.accent)
+                        Capsule().fill(Theme.success)
                             .frame(width: largest > 0 ? max(2, 160 * Double(item.bytes) / Double(largest)) : 0)
                     }
                     .frame(width: 160, height: Space.s).accessibilityHidden(true)

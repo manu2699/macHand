@@ -1,10 +1,9 @@
 import SwiftUI
 import AppKit
 
-/// Finder's sidebar, as the system control it is: an AppKit source list. The text size and the column the
-/// symbols are centred in follow System Settings ▸ Appearance ▸ Sidebar icon size; the greying of an inactive
-/// window and the selection are the system's own. Finder draws its symbols a step larger, in rows 4 pt taller
-/// than a plain source list, and tints all of them with the accent; so does this (`Metric.sidebar`).
+/// Finder's sidebar, as the system control it is: an AppKit source list (drops onto folders and Trash work as in
+/// Finder), drawn as the design's sidebar: 32 pt rows, Inter Medium 13.5 in the secondary colour, a soft forest
+/// plate (cream in dark) behind the selected row with its text in ink, and caps section labels.
 struct SourceList: NSViewRepresentable {
     struct Row: Equatable {
         var title: String
@@ -32,7 +31,7 @@ struct SourceList: NSViewRepresentable {
         list.addTableColumn(column)
         list.outlineTableColumn = column
         list.headerView = nil
-        // The design draws its own rows: 28 pt, accent symbols, a soft accent plate for the selection.
+        // The design draws its own rows: 32 pt, secondary symbols, a soft plate for the selection.
         list.style = .plain
         list.rowSizeStyle = .custom
         list.rowHeight = Theme.Size.sidebarRow
@@ -115,6 +114,11 @@ struct SourceList: NSViewRepresentable {
             } else {
                 list.deselectAll(nil)
             }
+            for r in 0..<list.numberOfRows {
+                guard let row = (list.item(atRow: r) as? Node)?.row,
+                      let cell = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView else { continue }
+                Self.style(cell, selected: row.location == selection)
+            }
         }
 
         func outlineView(_ view: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -130,14 +134,15 @@ struct SourceList: NSViewRepresentable {
         func outlineView(_ view: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
 
         func outlineView(_ view: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-            (item as? Node)?.row == nil ? 31 : Theme.Size.sidebarRow
+            (item as? Node)?.row == nil ? 36 : Theme.Size.sidebarRow + 2
         }
 
         func outlineView(_ view: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
             (item as? Node)?.row == nil ? nil : PlateRow()
         }
 
-        /// The selected row: the accent at 14 % (28 % in dark), radius 6, the full width of the list.
+        /// The selected row: forest at 9 % (cream at 12 % in dark), radius 9, the full width of the list, with
+        /// 2 pt between rows.
         private final class PlateRow: NSTableRowView {
             override var isEmphasized: Bool { get { true } set {} }
             override func drawSelection(in dirtyRect: NSRect) {
@@ -145,20 +150,34 @@ struct SourceList: NSViewRepresentable {
                 var plate: NSColor?
                 effectiveAppearance.performAsCurrentDrawingAppearance { plate = Theme.NS.accentTint.usingColorSpace(.sRGB) }
                 (plate ?? Theme.NS.accentTint).setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
+                let r = bounds.insetBy(dx: 0, dy: 1)
+                NSBezierPath(roundedRect: r, xRadius: Theme.Radius.chip, yRadius: Theme.Radius.chip).fill()
             }
+        }
+
+        /// Secondary when resting, ink and semibold on the selection plate.
+        private static func style(_ cell: NSTableCellView, selected on: Bool) {
+            cell.textField?.textColor = on ? Theme.NS.text : Theme.NS.textSecondary
+            cell.textField?.font = on ? Theme.NSFonts.bodyStrong.withSize(13.5) : Theme.NSFonts.sidebar
+            cell.imageView?.contentTintColor = on ? Theme.NS.text : Theme.NS.textSecondary
         }
 
         func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
             guard let node = item as? Node else { return nil }
             let id = NSUserInterfaceItemIdentifier(node.row == nil ? "group" : "row")
             let cell = view.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? Self.cell(id, image: node.row != nil)
-            (cell.textField ?? cell.subviews.first as? NSTextField)?.stringValue = node.title
+            let field = cell.textField ?? cell.subviews.first as? NSTextField
             if let row = node.row {
+                field?.stringValue = node.title
                 cell.imageView?.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
-                cell.imageView?.symbolConfiguration = .init(pointSize: 14, weight: .regular)
-                cell.imageView?.contentTintColor = Theme.NS.accent
+                cell.imageView?.symbolConfiguration = .init(pointSize: 15, weight: .medium)
+                Self.style(cell, selected: row.location == selection)
                 cell.toolTip = row.help.isEmpty ? nil : row.help
+            } else {
+                // Caps, spaced +0.08 em; VoiceOver reads the words as written.
+                field?.attributedStringValue = NSAttributedString(string: node.title.uppercased(), attributes: [
+                    .font: Theme.NSFonts.section, .foregroundColor: Theme.NS.textTertiary, .kern: Theme.sectionTracking])
+                field?.setAccessibilityLabel(node.title)
             }
             return cell
         }
@@ -171,8 +190,8 @@ struct SourceList: NSViewRepresentable {
             text.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(text)
             if image {
-                text.font = Theme.NSFonts.body
-                text.textColor = Theme.NS.text
+                text.font = Theme.NSFonts.sidebar
+                text.textColor = Theme.NS.textSecondary
                 cell.textField = text
                 let view = NSImageView()
                 view.imageScaling = .scaleNone
@@ -180,21 +199,21 @@ struct SourceList: NSViewRepresentable {
                 cell.addSubview(view)
                 cell.imageView = view
                 NSLayoutConstraint.activate([
-                    view.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                    view.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
                     view.widthAnchor.constraint(equalToConstant: 18),
                     view.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    text.leadingAnchor.constraint(equalTo: view.trailingAnchor, constant: 8),
+                    text.leadingAnchor.constraint(equalTo: view.trailingAnchor, constant: 10),
                     text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -8),
                     text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 ])
             } else {
-                // A heading: 11 pt semibold, sentence case, near the bottom of its row.
+                // A heading: Inter SemiBold 11, caps, near the bottom of its row.
                 text.font = Theme.NSFonts.section
                 text.textColor = Theme.NS.textTertiary
                 NSLayoutConstraint.activate([
-                    text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+                    text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
                     text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
-                    text.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
+                    text.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -6),
                 ])
             }
             return cell

@@ -200,7 +200,7 @@ final class ThumbItem: NSCollectionViewItem {
                 .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
                     .applying(.init(paletteColors: [.white, NSColor.black.withAlphaComponent(0.5)])))
             duration.font = Theme.NSFonts.duration
-            duration.textColor = .white
+            duration.textColor = Theme.NS.onScrim
             duration.alignment = .center
             duration.wantsLayer = true
             duration.layer?.backgroundColor = Theme.NS.scrim.cgColor
@@ -227,7 +227,7 @@ final class ThumbItem: NSCollectionViewItem {
         }
 
         func restyle() {
-            label.textColor = selected && !compact ? .white : Theme.NS.text
+            label.textColor = selected && !compact && emphasized ? Theme.NS.onAccent : Theme.NS.text
             needsDisplay = true
         }
 
@@ -235,7 +235,7 @@ final class ThumbItem: NSCollectionViewItem {
             super.layout()
             let inner = box
             picture.frame = inner
-            picture.layer?.cornerRadius = Theme.Radius.control
+            picture.layer?.cornerRadius = Theme.Radius.thumb
             picture.layer?.masksToBounds = true
             icon.frame = compact ? inner.insetBy(dx: Space.xs, dy: Space.xs) : box.insetBy(dx: 28, dy: 28)
             badge.frame = NSRect(x: box.maxX - 20, y: box.maxY - 20, width: 16, height: 16)
@@ -279,9 +279,9 @@ final class ThumbItem: NSCollectionViewItem {
 
         override func draw(_ dirtyRect: NSRect) {
             if selected {
-                // 3 pt accent outline outside the picture, name in an accent pill.
-                let tone = emphasized ? Theme.NS.accent : Theme.NS.badge
-                let ring = NSBezierPath(roundedRect: box.insetBy(dx: -1.5, dy: -1.5), xRadius: Theme.Radius.control + 1.5, yRadius: Theme.Radius.control + 1.5)
+                // 3 pt accent outline 2 pt outside the picture (forest in light, amber in dark), name in an accent pill.
+                let tone = emphasized ? Theme.NS.accent : Theme.NS.selectionInactive
+                let ring = NSBezierPath(roundedRect: box.insetBy(dx: -3.5, dy: -3.5), xRadius: Theme.Radius.thumb + 3.5, yRadius: Theme.Radius.thumb + 3.5)
                 ring.lineWidth = 3
                 tone.setStroke()
                 ring.stroke()
@@ -303,7 +303,7 @@ final class ThumbItem: NSCollectionViewItem {
                 else { r.size.width = side * aspect; r.origin.x += (side - r.width) / 2 }
             }
             Theme.NS.thumbs[abs(name.hashValue) % Theme.NS.thumbs.count].setFill()
-            NSBezierPath(roundedRect: r, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
+            NSBezierPath(roundedRect: r, xRadius: Theme.Radius.thumb, yRadius: Theme.Radius.thumb).fill()
         }
     }
 }
@@ -333,7 +333,7 @@ final class GroupHeader: NSView, NSCollectionViewElement {
 
     override func layout() {
         super.layout()
-        label.frame = NSRect(x: Space.l, y: (bounds.height - 17) / 2, width: max(0, bounds.width - Space.xl * 2), height: 17)
+        label.frame = NSRect(x: Space.l, y: (bounds.height - 20) / 2, width: max(0, bounds.width - Space.xl * 2), height: 20)
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -202,14 +202,14 @@ enum DevDriver {
         case "transfers": view = AnyView(TransferPanel().environmentObject(model)); size = NSSize(width: 360, height: 300)
         case "settings": view = AnyView(SettingsView(model: model)); size = NSSize(width: Metric.settingsWidth, height: 320)
         case "toast": view = AnyView(Toast().environmentObject(model).frame(width: 520, height: 160, alignment: .bottom)
-            .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 520, height: 160)
+            .background(WindowGround())); size = NSSize(width: 520, height: 160)
         case "notifications":
             model.notifications.loadFixture()
             view = AnyView(VStack(spacing: 0) {
                 HStack { Text("Notifications").font(Theme.Font.title).foregroundStyle(Theme.text); NotificationsBar() }
                     .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight).background(Theme.barGlass).edge(.bottom)
                 NotificationsView()
-            }.environmentObject(model).environmentObject(model.notifications).background(Glass(tint: Theme.windowGlass)))
+            }.environmentObject(model).environmentObject(model.notifications).background(WindowGround()))
             size = NSSize(width: 880, height: 460)
         case "clipboard":
             model.phoneClip.loadFixture()
@@ -217,21 +217,21 @@ enum DevDriver {
                 HStack { Text("Clipboard").font(Theme.Font.title).foregroundStyle(Theme.text); Spacer(); ClipboardBar() }
                     .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight).background(Theme.barGlass).edge(.bottom)
                 ClipboardView()
-            }.environmentObject(model).environmentObject(model.phoneClip).background(Glass(tint: Theme.windowGlass)))
+            }.environmentObject(model).environmentObject(model.phoneClip).background(WindowGround()))
             size = NSSize(width: 880, height: 520)
         case "clipsettings":
             view = AnyView(ClipboardSettings(clip: model.phoneClip).font(Theme.Font.body).tint(Theme.accent)
-                .frame(width: Metric.settingsWidth).background(Glass(tint: Theme.windowGlass)))
+                .frame(width: Metric.settingsWidth).background(WindowGround()))
             size = NSSize(width: Metric.settingsWidth, height: 360)
         case "cliptoast":
             model.phoneClip.loadFixture()
             model.phoneClip.pending = model.phoneClip.history.entries.first { $0.fromPhone }
             view = AnyView(ClipToast().environmentObject(model.phoneClip).frame(width: 620, height: 120, alignment: .bottom)
-                .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 620, height: 120)
+                .background(WindowGround())); size = NSSize(width: 620, height: 120)
         case "clippopover":
             model.phoneClip.loadFixture()
             view = AnyView(ClipboardPopoverPreview().environmentObject(model).environmentObject(model.phoneClip)
-                .background(Glass(tint: Theme.windowGlass))); size = NSSize(width: 320, height: 220)
+                .background(WindowGround())); size = NSSize(width: 320, height: 220)
         case "conflict":
             view = AnyView(ConflictSheet(name: "IMG_2041.jpg", place: "Camera", note: "", replace: "Replace", sides: [
                 ConflictSide(title: "On the phone", name: "IMG_2041.jpg", size: 3_100_000, modifiedMs: 1_789_000_000_000),

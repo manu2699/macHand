@@ -7,6 +7,8 @@ struct AndMacApp: App {
     @StateObject private var model = AppModel.shared
 
     init() {
+        // Before any view asks for a font: Bricolage Grotesque and Inter, bundled (Theme, BrandFonts).
+        BrandFonts.register()
         Prefs.register()
         PhoneNotifications.register()
         PhoneClipboard.register()

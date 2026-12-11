@@ -13,12 +13,13 @@ struct RootView: View {
         }
         .navigationTitle(model.title)
         .tint(Theme.accent)
+        .background(AmbientBackground())
         .background(WindowChrome())
     }
 }
 
-/// The window the design draws: no title bar (the traffic lights float over the sidebar), content under it,
-/// and the glass behind showing through.
+/// The window the design draws: no title bar (the traffic lights float over the sidebar), content under it, on the
+/// ground and its ambient light.
 struct WindowChrome: NSViewRepresentable {
     private final class Anchor: NSView {
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); WindowChrome.apply(window) }
@@ -79,15 +80,34 @@ struct BrowserView: View {
     }
 }
 
-/// The 52 pt toolbar: back and forward, where you are, then the view, sort, filter, share, delete and search.
+/// The 60 pt toolbar: back and forward, where you are (Bricolage 20, with a line under it on the phone's own
+/// screens), then the view, sort, filter, share, delete, search and the one primary action.
 struct ToolbarBar: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var notes: PhoneNotifications
     @FocusState private var searchFocused: Bool
 
     private var inTrash: Bool { model.coversFiles }
 
+    /// The line under the title on the phone's own screens.
+    private var subtitle: String? {
+        switch model.location {
+        case .collections: return "Everything your phone and Mac do together"
+        case .notifications:
+            let apps = Set(notes.log.items.map(\.appName)).count
+            let today = notes.log.items.filter { Calendar.current.isDateInToday($0.posted) }.count
+            return apps == 0 ? "Phone alerts as Mac banners" : "\(Format.count(apps, "app")) · \(today.formatted()) today"
+        case .clipboard: return "Mac to phone is automatic"
+        case .macDrop: return "Quick send between your devices"
+        case .storage: return "What takes up space on \(model.deviceName)"
+        case .duplicates: return "Exact copies, burst shots and similar photos"
+        case .trash: return "Kept on the phone for 30 days"
+        default: return nil
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if !inTrash {
                 HStack(spacing: 2) {
                     Button { model.back() } label: { Image(systemName: "chevron.left") }
@@ -96,22 +116,32 @@ struct ToolbarBar: View {
                         .disabled(!model.canGoForward).help("Forward (⌘])").accessibilityLabel("Forward")
                 }.buttonStyle(GlyphChrome())
             }
-            Text(inTrash ? model.screenTitle : model.title).font(Theme.Font.title).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                .layoutPriority(0)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.location == .collections ? "Overview" : inTrash ? model.screenTitle : model.title)
+                    .font(Theme.Font.title).tracking(-0.3).foregroundStyle(Theme.text)
+                    .lineLimit(1).truncationMode(.middle)
+                if let subtitle {
+                    Text(subtitle).font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                }
+            }
+            .layoutPriority(0)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if model.location == .clipboard {
                 ClipboardBar()
             } else if model.location == .notifications {
                 NotificationsBar()
+            } else if model.location == .macDrop {
+                MacDropBar(drop: model.drop)
             } else if model.location == .collections {
-                Button { model.startReviewFromHub() } label: {
-                    HStack(spacing: 6) { Image(systemName: "play").font(.system(size: 11)); Text("Start review") }
-                        .font(Theme.Font.control).foregroundStyle(.white).padding(.horizontal, 11).frame(height: Theme.Size.controlHeight)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                            .fill(LinearGradient(colors: [Theme.accent, Color(red: 0.416, green: 0.361, blue: 1)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(.white.opacity(0.3)))
-                }.buttonStyle(.plain)
+                if model.phoneCan("search.filters") {
+                    Button { model.startReviewFromHub() } label: {
+                        HStack(spacing: 7) { Image(systemName: "play.fill").font(.system(size: 11)); Text("Start review") }
+                    }
+                    .buttonStyle(BorderedChrome())
+                    .help("Review the biggest collection of photos and videos, one at a time")
+                }
             } else if model.location == .trash {
                 HStack(spacing: 8) {
                     Button("Restore") { model.restore(Array(model.trashSelection)) }
@@ -131,38 +161,44 @@ struct ToolbarBar: View {
                 Menu { SortMenu(model: model); Picker("Group By", selection: $model.groupBy) {
                     ForEach(AppModel.GroupBy.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.menu).disabled(model.viewMode == .gallery) } label: {
-                    barLabel("Sort", "chevron.down")
-                }.barMenu().disabled(inTrash)
+                    barLabel("arrow.up.arrow.down")
+                }.barMenu().disabled(inTrash).help("Sort and group").accessibilityLabel("Sort")
 
                 Menu { FilterMenu(model: model) } label: {
-                    barLabel("Filter", "line.3.horizontal.decrease", tinted: model.filter != .all)
-                }.barMenu().disabled(inTrash)
+                    barLabel("line.3.horizontal.decrease", tinted: model.filter != .all)
+                }.barMenu().disabled(inTrash).help(model.filter == .all ? "Show only" : "Showing only \(model.filter.rawValue)")
+                    .accessibilityLabel("Filter")
 
                 Button { model.share() } label: { Image(systemName: "square.and.arrow.up") }
                     .buttonStyle(IconChrome()).disabled(model.selectionCount == 0 || inTrash).help("Share")
+                    .accessibilityLabel("Share")
                 Button { model.moveToTrash(model.selection()) } label: { Image(systemName: "trash") }
                     .buttonStyle(IconChrome()).disabled(model.selectionCount == 0 || inTrash)
                     .help("Delete (⌫). Goes to the phone’s Trash, where you can get it back for 30 days. ⇧⌫ deletes permanently.")
+                    .accessibilityLabel("Delete")
                 if !model.transfers.isEmpty { TransfersButton() }
                 SearchField(focused: $searchFocused)
+                Button { model.transferToFolder(model.selection()) } label: {
+                    HStack(spacing: 7) { Image(systemName: "arrow.down.to.line").font(.system(size: 12, weight: .semibold)); Text("Move to Mac") }
+                }
+                .buttonStyle(BorderedChrome(prominent: true))
+                .disabled(model.selectionCount == 0)
+                .help("Move the selection to a folder on this Mac (⇧⌘T). Copy to Mac (⌘S) keeps it on the phone too.")
             }
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 20).padding(.trailing, 24)
         .frame(height: Theme.Size.toolbarHeight)
-        .background(Theme.barGlass)
+        .background(Glass(tint: Theme.barGlass))
         .edge(.bottom)
         .onChange(of: model.searchFocusTick) { _ in searchFocused = true }
     }
 
-    private func barLabel(_ title: String, _ symbol: String, tinted: Bool = false) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(tinted ? Theme.accent : Theme.textSecondary)
-            Text(title)
-        }
-        .font(Theme.Font.control).foregroundStyle(Theme.text)
-        .padding(.horizontal, 11).frame(height: Theme.Size.controlHeight)
-        .controlChrome()
+    private func barLabel(_ symbol: String, tinted: Bool = false) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            .foregroundStyle(tinted ? Theme.accentText : Theme.text)
+            .frame(width: Theme.Size.iconButtonWidth, height: Theme.Size.controlHeight)
+            .controlChrome(fill: tinted ? Theme.warnChipFill : Theme.controlBg)
     }
 }
 
@@ -171,24 +207,24 @@ extension View {
     func barMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize() }
 }
 
-/// 140 × 26 search field: soft fill, glyph, placeholder.
+/// 180 × 34 search field: soft fill, glyph, placeholder.
 struct SearchField: View {
     @EnvironmentObject var model: AppModel
     var focused: FocusState<Bool>.Binding
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
-            TextField("Search", text: $model.search).textFieldStyle(.plain).font(Theme.Font.control)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textTertiary)
+            TextField("Search", text: $model.search).textFieldStyle(.plain).font(Theme.Font.body)
                 .foregroundStyle(Theme.text).focused(focused)
             if model.isSearching {
                 Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary) }
                     .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 11)
         .frame(width: Theme.Size.searchWidth, height: Theme.Size.controlHeight)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.field))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.field))
     }
 }
 
@@ -242,14 +278,20 @@ struct Sidebar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 38)          // room for the traffic lights
-            if model.state == .connected { DeviceCard().padding(.horizontal, 10).padding(.bottom, 4) }
-            SourceList(groups: groups, selection: model.collection != nil ? .collections : model.location, drop: drop) { target in
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 50)          // room for the traffic lights
+            if model.state == .connected {
+                DeviceCard().padding(.horizontal, 12).padding(.bottom, 4)
+                PhoneSection().padding(.horizontal, 12)
+            }
+            SourceList(groups: groups, selection: model.location, drop: drop) { target in
                 // After the table has finished with the click: opening a folder updates this list again.
                 DispatchQueue.main.async { if target != model.location { model.go(target) } }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
+            if model.state == .connected && !model.transfers.isEmpty {
+                TransfersRow().padding(.horizontal, 12).padding(.bottom, 10)
+            }
         }
         .background(Glass(tint: Theme.sidebarGlass, material: .sidebar))
         .edge(.trailing)
@@ -278,52 +320,62 @@ struct Sidebar: View {
     }
 
     private var groups: [SourceList.Group] {
-        // File sharing off: no volumes, no folders, no cleanup tools; the phone's card above keeps its other rows.
+        // File sharing off: no volumes, no folders, no cleanup tools; the phone's rows above stay.
         if !model.filesShared { return [] }
         let favorites = model.favorites.map {
             SourceList.Row(title: $0.name, symbol: $0.symbol, location: .folder($0.path))
         }
-        var places = model.volumes.map { v in
+        let places = model.volumes.map { v in
             SourceList.Row(title: model.name(of: v.rootPath), symbol: Symbol.volume(v), location: .folder(v.rootPath),
                            help: v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
         }
-        places.append(.init(title: "Trash", symbol: "trash", location: .trash))
-        var cleanup = [SourceList.Row(title: "Smart collections", symbol: "square.stack.3d.up", location: .collections,
-                                      help: "Largest files, large videos, screenshots and more")]
-        cleanup.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
+        var storage = [SourceList.Row(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space")]
+        storage.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
                              help: "Exact copies, burst shots and similar photos"))
-        cleanup.append(.init(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space"))
+        storage.append(.init(title: "Trash", symbol: "trash", location: .trash))
         return (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites)])
-            + [.init(title: "Locations", rows: places), .init(title: "Cleanup", rows: cleanup)]
+            + (places.isEmpty ? [] : [.init(title: "Locations", rows: places)])
+            + [.init(title: "Storage", rows: storage)]
     }
 }
 
-/// The phone at the top of the sidebar: its own name and how it is doing, then the Phone rows.
+/// The phone at the top of the sidebar: amber tile, its own name, and how it is connected.
 private struct DeviceCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: Symbol.phone, tile: .amber, size: Theme.Size.deviceChip)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.deviceName).font(Theme.font(Theme.Face.display, 13.5, fallback: .bold))
+                    .foregroundStyle(Theme.text).lineLimit(1)
+                HStack(spacing: 5) {
+                    StatusDot(color: Theme.success)
+                    Text(([model.linkName] + (model.batteryPercent > 0 ? ["\(model.batteryPercent)%"] : [])).filter { !$0.isEmpty }
+                        .joined(separator: " · "))
+                        .lineLimit(1).monospacedDigit()
+                }.font(Theme.font(Theme.Face.medium, 11.5, fallback: .medium)).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .glassCard(radius: Theme.Radius.large, padding: 10)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(model.deviceName), connected over \(model.linkName)"
+                            + (model.batteryPercent > 0 ? ", battery \(model.batteryPercent) percent" : ""))
+    }
+}
+
+/// The phone's own screens: Overview, then the features it supports.
+private struct PhoneSection: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var notes: PhoneNotifications
     @EnvironmentObject var clip: PhoneClipboard
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: Symbol.phone).font(.system(size: 14)).foregroundStyle(Theme.accent)
-                    .frame(width: Theme.Size.deviceChip, height: Theme.Size.deviceChip)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.chip).fill(Theme.accentChip))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.deviceName).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
-                    HStack(spacing: 5) {
-                        StatusDot()
-                        Text("Connected" + (model.batteryPercent > 0 ? " · \(model.batteryPercent)%" : ""))
-                            .lineLimit(1).monospacedDigit()
-                    }.font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4).padding(.bottom, 8)
-            if notes.capable || clip.capable || model.drop.capable {
-                Rectangle().fill(Theme.separatorSoft).frame(height: 1).padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 2) {
+            SectionLabel(text: "Phone").padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
+            CardRow(title: "Overview", symbol: "house", selected: model.location == .collections || model.collection != nil) {
+                model.go(.collections)
             }
             if notes.capable {
                 CardRow(title: "Notifications", symbol: "bell", selected: model.location == .notifications,
@@ -334,9 +386,6 @@ private struct DeviceCard: View {
             }
             DropRow(drop: model.drop, selected: model.location == .macDrop) { model.go(.macDrop) }
         }
-        .padding(.top, 8).padding(.horizontal, 6).padding(.bottom, 6)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.controlBg))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.separator, lineWidth: 1))
         .accessibilityElement(children: .contain)
     }
 }
@@ -350,18 +399,35 @@ private struct CardRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.accent).frame(width: 18)
-                Text(title).font(Theme.Font.body).foregroundStyle(Theme.text)
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(selected ? Theme.text : Theme.textSecondary).frame(width: 18)
+                Text(title).font(selected ? Theme.Font.rowTitle : Theme.Font.bodyMedium)
+                    .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
                 Spacer(minLength: 0)
                 if badge > 0 { CountBadge(count: badge) }
             }
-            .padding(.horizontal, 8).frame(height: Theme.Size.sidebarRow)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(selected ? Theme.accentTint : .clear))
+            .padding(.horizontal, 10).frame(height: Theme.Size.sidebarRow)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous).fill(selected ? Theme.accentTint : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(badge > 0 ? "\(badge) unread" : "")
+    }
+}
+
+/// Transfers at the foot of the sidebar while there are any: how many are moving, and the list on a click.
+private struct TransfersRow: View {
+    @EnvironmentObject var model: AppModel
+    private final class Pop: ObservableObject { @Published var open = false }
+    @StateObject private var pop = Pop()
+
+    var body: some View {
+        let active = model.transfers.filter { !$0.state.finished }.count
+        CardRow(title: "Transfers", symbol: "arrow.up.arrow.down", selected: pop.open, badge: active) { pop.open.toggle() }
+            .help("Transfers")
+            .popover(isPresented: $pop.open, arrowEdge: .trailing) { TransferPanel().environmentObject(model) }
     }
 }
 
@@ -416,20 +482,19 @@ private struct FolderState: View {
     }
 }
 
-/// Tabs, Clear all and Filter apps for the Notifications screen.
+/// Clear all and Filter apps for the Notifications screen (the category chips are on the screen itself).
 struct NotificationsBar: View {
     @EnvironmentObject var notes: PhoneNotifications
 
     var body: some View {
-        HStack(spacing: 8) {
-            Segmented(items: PhoneNotifications.Tab.allCases.map { .init(value: $0, title: $0.rawValue, help: $0.rawValue) },
-                      selection: $notes.tab)
-            Spacer(minLength: 8)
-            Button("Clear all") { notes.dismiss(notes.log.items.map(\.key)) }
-                .buttonStyle(BorderedChrome()).disabled(notes.log.items.isEmpty)
-            Button { notes.tab = notes.tab; UserDefaults.standard.set("notifications", forKey: Prefs.tab)
+        HStack(spacing: 10) {
+            Button { notes.dismiss(notes.log.items.map(\.key)) } label: {
+                HStack(spacing: 7) { Image(systemName: "checkmark.circle"); Text("Clear all") }
+            }
+            .buttonStyle(BorderedChrome()).disabled(notes.log.items.isEmpty)
+            Button { UserDefaults.standard.set("notifications", forKey: Prefs.tab)
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) } label: {
-                HStack(spacing: 5) { Image(systemName: "line.3.horizontal.decrease"); Text("Filter apps") }
+                HStack(spacing: 7) { Image(systemName: "line.3.horizontal.decrease"); Text("Filter apps") }
             }.buttonStyle(BorderedChrome())
         }
     }

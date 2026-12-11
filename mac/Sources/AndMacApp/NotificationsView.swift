@@ -1,8 +1,8 @@
 import SwiftUI
 import AndMacCore
 
-/// The Notifications item of the sidebar (006): what the phone has shown, newest first, with Reply, Dismiss and
-/// Open on phone on each row.
+/// The Notifications item of the sidebar (board Mac-4): category chips over what the phone has shown, newest first,
+/// each a glass card with Reply, Dismiss and Open on phone; per-app rules and the privacy note on the right.
 struct NotificationsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var notes: PhoneNotifications
@@ -37,42 +37,131 @@ struct NotificationsView: View {
                           message: "Turn them on in Settings ▸ Notifications to see the phone’s here.") {
                     Button("Turn On") { notes.setEnabled(true) }.primaryButton()
                 }
-            } else if shown.isEmpty {
-                if model.search.isEmpty {
-                    StateView(symbol: "bell", title: "No Notifications", message: "The phone’s notifications show here as they arrive.")
-                } else {
-                    StateView(symbol: "magnifyingglass", title: "No Results", message: "No notification matches “\(model.search)”.")
-                }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(groups, id: \.app) { group in
-                            Button {
-                                if notes.folded.contains(group.app) { notes.folded.remove(group.app) } else { notes.folded.insert(group.app) }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: notes.folded.contains(group.app) ? "chevron.right" : "chevron.down")
-                                        .font(.system(size: 9, weight: .semibold)).frame(width: 10)
-                                    Text("\(group.app) · \(group.items.count)").font(Theme.Font.section)
-                                    Spacer()
-                                }
-                                .foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(height: 26)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            if !notes.folded.contains(group.app) {
-                                ForEach(group.items) { item in
-                                    NotificationRow(item: item).padding(.horizontal, 14).padding(.vertical, 6)
-                                    Rectangle().fill(Theme.separatorSoft).frame(height: 1)
+                GeometryReader { box in
+                    HStack(alignment: .top, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(PhoneNotifications.Tab.allCases, id: \.self) { t in
+                                        FilterChip(title: t.rawValue, selected: notes.tab == t) { notes.tab = t }
+                                    }
                                 }
                             }
+                            list
+                        }
+                        .frame(maxWidth: .infinity)
+                        if box.size.width > 760 {
+                            ScrollView { NotificationSide(notes: notes).padding(.bottom, 4) }
+                                .frame(width: 300)
                         }
                     }
+                    .padding(24)
                 }
             }
         }
         .onAppear { notes.markAllRead() }
         .onChange(of: notes.log.unread) { _, _ in notes.markAllRead() }
         .onChange(of: model.location) { _, _ in notes.markAllRead() }
+    }
+
+    @ViewBuilder private var list: some View {
+        let all = groups
+        if all.isEmpty {
+            if !model.search.isEmpty {
+                StateView(symbol: "magnifyingglass", title: "No Results", message: "No notification matches “\(model.search)”.")
+            } else if notes.tab != .all {
+                StateView(symbol: "bell", title: "Nothing in \(notes.tab.rawValue)", message: "Other notifications are under All.")
+            } else {
+                StateView(symbol: "bell", title: "No Notifications", message: "The phone’s notifications show here as they arrive.")
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(all, id: \.app) { group in
+                        if all.count > 1 || group.items.count > 1 {
+                            Button {
+                                if notes.folded.contains(group.app) { notes.folded.remove(group.app) } else { notes.folded.insert(group.app) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: notes.folded.contains(group.app) ? "chevron.right" : "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold)).frame(width: 10)
+                                    Text("\(group.app.uppercased()) · \(group.items.count)").font(Theme.Font.section)
+                                        .tracking(Theme.sectionTracking)
+                                    Spacer()
+                                }
+                                .foregroundStyle(Theme.textTertiary).padding(.horizontal, 6).frame(height: 24)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(group.app), \(group.items.count)")
+                            .accessibilityHint(notes.folded.contains(group.app) ? "Shows them" : "Hides them")
+                        }
+                        if !notes.folded.contains(group.app) {
+                            ForEach(group.items) { item in NotificationRow(item: item) }
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+        }
+    }
+}
+
+/// The right column: per-app switches (the first few; the rest are in Settings) and the privacy note.
+private struct NotificationSide: View {
+    @ObservedObject var notes: PhoneNotifications
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if notes.capable {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Text("Per-app rules").font(Theme.Font.cardTitle).foregroundStyle(Theme.text)
+                        Spacer()
+                        Button("All apps") {
+                            UserDefaults.standard.set("notifications", forKey: Prefs.tab)
+                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                        }
+                        .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accentText)
+                    }
+                    .padding(.bottom, 4)
+                    let apps = Array(notes.apps.sorted { a, b in
+                        a.enabled != b.enabled ? a.enabled : a.name.localizedStandardCompare(b.name) == .orderedAscending
+                    }.prefix(6))
+                    if apps.isEmpty {
+                        Text(notes.appsLoaded ? "No apps yet." : "Loading apps…").font(Theme.Font.caption)
+                            .foregroundStyle(Theme.textSecondary).padding(.vertical, 9)
+                    }
+                    ForEach(Array(apps.enumerated()), id: \.element.packageName) { i, app in
+                        if i > 0 { Rectangle().fill(Theme.separatorSoft).frame(height: 1) }
+                        HStack(spacing: 12) {
+                            IconTile(letter: String(app.name.prefix(1)).uppercased(), tile: Theme.Tile.of(app.name), size: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(app.name).font(Theme.Font.rowTitle).foregroundStyle(Theme.text).lineLimit(1)
+                                Text(app.enabled ? "Sent to this Mac" : "Off").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+                            }
+                            Spacer(minLength: 6)
+                            Toggle(app.name, isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) }))
+                                .labelsHidden().brandSwitch()
+                        }
+                        .padding(.vertical, 9)
+                    }
+                }
+                .glassCard()
+            }
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(symbol: "lock.fill", tile: .mint, size: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Private by default").font(Theme.font(Theme.Face.display, 14, fallback: .bold)).foregroundStyle(Theme.text)
+                    Text("Only chosen apps are sent, and only to your paired Mac.").font(Theme.Font.caption)
+                        .foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(padding: 16)
+        }
+        .onAppear { if notes.capable { notes.loadApps() } }
     }
 }
 
@@ -91,50 +180,50 @@ private struct NotificationRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(alignment: .top, spacing: Space.m) {
-                Circle().fill(item.unread ? Theme.accent : .clear).frame(width: 6, height: 6).padding(.top, 11)
-                    .accessibilityHidden(true)
-                Text(String(item.appName.prefix(1)).uppercased())
-                    .font(Theme.Font.bodyStrong).foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Self.tint(item.appName)))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack {
-                        Text(item.title.isEmpty ? item.appName : item.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
-                        Spacer(minLength: Space.s)
-                        Text(item.posted, style: .relative).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
-                    }
-                    if !item.text.isEmpty { Text(item.text).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).lineLimit(4).textSelection(.enabled) }
-                }
-            }
-            HStack(spacing: Space.m) {
-                if item.canReply { Button(draft.replying ? "Cancel" : "Reply") { draft.replying.toggle(); focused = draft.replying }.inlineButton() }
-                Button("Dismiss") { notes.dismiss([item.key]) }.inlineButton()
-                if item.canOpen { Button("Open on Phone") { notes.openOnPhone(item.key) }.inlineButton() }
-            }
-            .font(.subheadline).padding(.leading, 28 + 6 + Space.m * 2)
-            if draft.replying {
+        HStack(alignment: .top, spacing: 14) {
+            IconTile(letter: String(item.appName.prefix(1)).uppercased(), tile: Theme.Tile.of(item.appName), size: 42)
+            VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    TextField("Reply", text: $draft.text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(send)
-                    Button("Send", action: send).smallButton().disabled(draft.text.isEmpty || draft.sending)
+                    Text(item.appName).font(Theme.font(Theme.Face.semibold, 12, fallback: .semibold)).tracking(0.24)
+                        .foregroundStyle(Theme.textTertiary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(item.posted, style: .relative).font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary)
                 }
-                .padding(.leading, 32 + Space.m)
-            }
-            if !draft.failure.isEmpty {
-                Text(draft.failure).font(.subheadline).foregroundStyle(Tint.error).padding(.leading, 32 + Space.m)
+                if !item.title.isEmpty {
+                    Text(item.title).font(Theme.font(Theme.Face.semibold, 14.5, fallback: .bold)).foregroundStyle(Theme.text)
+                        .lineLimit(1).padding(.top, 3)
+                }
+                if !item.text.isEmpty {
+                    Text(item.text).font(Theme.Font.body).foregroundStyle(Theme.textSecondary).lineLimit(4)
+                        .textSelection(.enabled).padding(.top, 2)
+                }
+                HStack(spacing: 8) {
+                    if item.canReply {
+                        Button(draft.replying ? "Cancel" : "Reply") { draft.replying.toggle(); focused = draft.replying }
+                            .buttonStyle(BorderedChrome(prominent: !draft.replying, height: 30))
+                    }
+                    Button("Dismiss") { notes.dismiss([item.key]) }.buttonStyle(BorderedChrome(height: 30))
+                    if item.canOpen { Button("Open on Phone") { notes.openOnPhone(item.key) }.buttonStyle(BorderedChrome(height: 30)) }
+                }
+                .padding(.top, 10)
+                if draft.replying {
+                    HStack(spacing: 8) {
+                        TextField("Reply", text: $draft.text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(send)
+                        Button("Send", action: send).buttonStyle(BorderedChrome(prominent: true, height: 28))
+                            .disabled(draft.text.isEmpty || draft.sending)
+                    }
+                    .padding(.top, 8)
+                }
+                if !draft.failure.isEmpty {
+                    Text(draft.failure).font(Theme.Font.caption).foregroundStyle(Tint.error).padding(.top, 6)
+                }
             }
         }
-        .padding(.vertical, Space.xs)
-        .opacity(item.unread ? 1 : 0.85)
-    }
-
-    /// One steady colour per app, from the design's avatar greens, blues and reds.
-    private static func tint(_ app: String) -> Color {
-        let palette: [Color] = [Color(red: 0.42, green: 0.62, blue: 0.43), Color(red: 0.39, green: 0.55, blue: 0.82),
-                                Color(red: 0.69, green: 0.35, blue: 0.29), Color(red: 0.55, green: 0.45, blue: 0.75)]
-        return palette[abs(app.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palette.count]
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 18, padding: 14)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(item.unread ? Theme.accent : Color.clear, lineWidth: 2))
+        .accessibilityElement(children: .contain)
     }
 
     private func send() {
@@ -159,8 +248,7 @@ struct NotificationsButton: View {
         .help(notes.unread > 0 ? "\(notes.unread) unread notifications" : "Notifications")
         .overlay(alignment: .topTrailing) {
             if notes.unread > 0 {
-                Text(notes.unread > 99 ? "99+" : "\(notes.unread)").font(.caption2.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 4).background(Capsule().fill(Tint.error)).offset(x: 6, y: -4).allowsHitTesting(false)
+                CountBadge(count: notes.unread).offset(x: 6, y: -4).allowsHitTesting(false)
             }
         }
     }
@@ -280,7 +368,7 @@ struct NotificationSettings: View {
                             Button(t.label) { search.tab = t }
                                 .buttonStyle(.plain).font(Theme.Font.meta)
                                 .padding(.horizontal, 9).padding(.vertical, 4)
-                                .foregroundStyle(search.tab == t ? Color.white : Theme.text)
+                                .foregroundStyle(search.tab == t ? Theme.onAccent : Theme.text)
                                 .background(Capsule().fill(search.tab == t ? Theme.accent : Theme.separatorSoft))
                                 .accessibilityAddTraits(search.tab == t ? .isSelected : [])
                         }

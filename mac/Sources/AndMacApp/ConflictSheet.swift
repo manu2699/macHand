@@ -37,8 +37,7 @@ struct ConflictSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 26, weight: .light))
-                    .foregroundStyle(Theme.warning).frame(width: 32)
+                IconTile(symbol: "exclamationmark.triangle", tile: .amber, size: 38)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("An item named “\(name)” already exists in \(place).")
                         .font(Theme.Font.titleSmall).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
@@ -49,8 +48,8 @@ struct ConflictSheet: View {
             if !sides.isEmpty {
                 HStack(spacing: 16) { ForEach(sides.indices, id: \.self) { card(sides[$0]) } }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.controlBg))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.separator))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous).fill(Theme.cardGlass))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous).strokeBorder(Theme.cardEdge))
                     .padding(.top, 14)
             }
             HStack {
@@ -66,7 +65,7 @@ struct ConflictSheet: View {
             }.padding(.top, 14)
         }
         .padding(20).frame(width: 460)
-        .background(Glass(tint: Theme.windowGlass, material: .popover))
+        .background(Glass(tint: Theme.panelSolid, material: .popover))
     }
 
     private func card(_ side: ConflictSide) -> some View {

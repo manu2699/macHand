@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Page ground under the Compose backdrop (docs/design/redesign/README.md). -->
+    <color name="ground">#FFF6DD</color>
+</resources>

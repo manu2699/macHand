@@ -108,7 +108,7 @@ private struct InfoView: View {
         .padding(.horizontal, 16)
         .frame(width: 380, alignment: .top)
         .frame(minHeight: 420)
-        .background(Glass(tint: Theme.windowGlass))
+        .background(WindowGround())
     }
 
     private func grid(_ rows: [(String, String)]) -> some View {

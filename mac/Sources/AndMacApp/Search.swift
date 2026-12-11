@@ -88,7 +88,7 @@ struct SearchBar: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Text("Search:").foregroundStyle(.secondary)
+            Text("Search:").foregroundStyle(Theme.textSecondary)
             Picker("Search", selection: $model.searchScope) {
                 Text("This Phone").tag(AppModel.SearchScope.phone)
                 Text("“\(model.name(of: model.path))”").tag(AppModel.SearchScope.folder)
@@ -97,7 +97,7 @@ struct SearchBar: View {
             Spacer()
             if model.searching { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
         }
-        .font(.subheadline)
+        .font(Theme.Font.caption)
         .padding(.horizontal, Space.m)
         .frame(height: Metric.barHeight + Space.s)
         .background(.bar)

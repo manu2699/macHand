@@ -5,8 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +20,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.machand.companion.ui.Design
 import app.machand.companion.ui.Glass
+import app.machand.companion.ui.Icons
 import app.machand.companion.ui.PrimaryButton
 import app.machand.companion.ui.TextAction
-import app.machand.companion.ui.Type
+import app.machand.companion.ui.TileRow
 
 fun ignoringBatteryOptimizations(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
@@ -40,13 +41,13 @@ internal fun BatteryCard(preview: String? = null) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { exempt = ignoringBatteryOptimizations(ctx) }
     if (exempt && preview != "home-battery") return
     Glass {
-        Text("Stay connected when the screen is off", style = Type.Title, color = Design.t.text)
-        Text(
+        TileRow(
+            Icons.Bolt, "Stay connected when the screen is off",
             "Clipboard, notifications and calls keep reaching your Mac. Uses almost no battery." +
                 if (isSamsung()) " On Samsung, also set Battery to Unrestricted." else "",
-            style = Type.Note, color = Design.t.secondary, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+            tileColor = Design.SoftAmber,
         )
-        PrimaryButton("Allow") {
+        PrimaryButton("Allow", Modifier.fillMaxWidth().padding(top = 14.dp)) {
             val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             runCatching { ctx.startActivity(ask) }.onFailure {
                 ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

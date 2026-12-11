@@ -50,7 +50,7 @@ enum FileIcon {
         NSImage(size: page.size, flipped: false) { rect in
             page.draw(in: rect)
             let style = NSImage.SymbolConfiguration(pointSize: rect.width, weight: .regular)
-                .applying(.init(paletteColors: [.systemGray]))
+                .applying(.init(paletteColors: [Theme.NS.iconGrey]))
             guard let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                 .withSymbolConfiguration(style) else { return true }
             let scale = rect.width * 0.5 / max(glyph.size.width, glyph.size.height)
@@ -299,7 +299,7 @@ final class FileTable: NSTableView {
         required init?(coder: NSCoder) { fatalError("not used") }
         /// Secondary grey; white on the accent plate of a selected row.
         override var backgroundStyle: NSView.BackgroundStyle {
-            didSet { label.textColor = backgroundStyle == .emphasized ? .white : Theme.NS.textSecondary }
+            didSet { label.textColor = backgroundStyle == .emphasized ? Theme.NS.onAccent : Theme.NS.textSecondary }
         }
         override func layout() {
             super.layout()
@@ -317,7 +317,7 @@ final class FileTable: NSTableView {
         }
     }
 
-    /// Stripes and the accent selection of the design: 24 pt rows, solid accent with white text when chosen.
+    /// Stripes and the accent selection of the design: a rounded accent plate (forest, amber in dark) with on-accent text.
     final class PlateRow: NSTableRowView {
         var odd = false
         override var isEmphasized: Bool { get { true } set {} }
@@ -328,7 +328,7 @@ final class FileTable: NSTableView {
         }
         override func drawSelection(in dirtyRect: NSRect) {
             Theme.NS.accent.setFill()
-            bounds.fill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: Theme.Radius.pill, yRadius: Theme.Radius.pill).fill()
         }
     }
 
@@ -351,7 +351,7 @@ final class FileTable: NSTableView {
             label.textColor = Theme.NS.text
             textField = label            // lets the table colour it on selection
             badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "On this Mac")
-            badge.contentTintColor = .secondaryLabelColor
+            badge.contentTintColor = Theme.NS.textTertiary
             badge.toolTip = "A copy of this file is on this Mac"
             thumb.layer?.cornerRadius = Theme.Radius.icon
             thumb.layer?.masksToBounds = true
@@ -377,7 +377,7 @@ final class FileTable: NSTableView {
         }
 
         override var backgroundStyle: NSView.BackgroundStyle {
-            didSet { label.textColor = backgroundStyle == .emphasized ? .white : Theme.NS.text }
+            didSet { label.textColor = backgroundStyle == .emphasized ? Theme.NS.onAccent : Theme.NS.text }
         }
 
         override func layout() {
