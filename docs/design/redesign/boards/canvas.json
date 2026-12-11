@@ -1,0 +1,192 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-11T12:00:00Z"
+ },
+ "title": "MacHand redesign: Android + Mac",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2700,
+   "title": "Foundations \u00b7 cream and forest"
+  },
+  "Android-1-Pair.dc.html": {
+   "x": 0,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 Pair with your Mac"
+  },
+  "Android-2-Home.dc.html": {
+   "x": 980,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 Home"
+  },
+  "Android-3-Alerts.dc.html": {
+   "x": 1960,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 Alerts"
+  },
+  "Android-4-Clipboard.dc.html": {
+   "x": 2940,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 Clipboard"
+  },
+  "Android-5-Drop.dc.html": {
+   "x": 3920,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 macDrop"
+  },
+  "Android-6-Settings.dc.html": {
+   "x": 4900,
+   "y": 3060,
+   "w": 900,
+   "h": 980,
+   "title": "Android \u00b7 Settings"
+  },
+  "Mac-1-Welcome-Light.dc.html": {
+   "x": 0,
+   "y": 4400,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Welcome and pairing \u00b7 Light"
+  },
+  "Mac-1-Welcome-Dark.dc.html": {
+   "x": 1260,
+   "y": 4400,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Welcome and pairing \u00b7 Dark"
+  },
+  "Mac-2-Overview-Light.dc.html": {
+   "x": 0,
+   "y": 5280,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Overview \u00b7 Light"
+  },
+  "Mac-2-Overview-Dark.dc.html": {
+   "x": 1260,
+   "y": 5280,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Overview \u00b7 Dark"
+  },
+  "Mac-3-Files-Light.dc.html": {
+   "x": 0,
+   "y": 6160,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Files \u00b7 Light"
+  },
+  "Mac-3-Files-Dark.dc.html": {
+   "x": 1260,
+   "y": 6160,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Files \u00b7 Dark"
+  },
+  "Mac-4-Notifications-Light.dc.html": {
+   "x": 0,
+   "y": 7040,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Notifications \u00b7 Light"
+  },
+  "Mac-4-Notifications-Dark.dc.html": {
+   "x": 1260,
+   "y": 7040,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Notifications \u00b7 Dark"
+  },
+  "Mac-5-Clipboard-Light.dc.html": {
+   "x": 0,
+   "y": 7920,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Clipboard \u00b7 Light"
+  },
+  "Mac-5-Clipboard-Dark.dc.html": {
+   "x": 1260,
+   "y": 7920,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 Clipboard \u00b7 Dark"
+  },
+  "Mac-6-macDrop-Light.dc.html": {
+   "x": 0,
+   "y": 8800,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 macDrop \u00b7 Light"
+  },
+  "Mac-6-macDrop-Dark.dc.html": {
+   "x": 1260,
+   "y": 8800,
+   "w": 1180,
+   "h": 780,
+   "title": "Mac \u00b7 macDrop \u00b7 Dark"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Android-1-Pair.dc.html",
+  "Android-2-Home.dc.html",
+  "Android-3-Alerts.dc.html",
+  "Android-4-Clipboard.dc.html",
+  "Android-5-Drop.dc.html",
+  "Android-6-Settings.dc.html",
+  "Mac-1-Welcome-Light.dc.html",
+  "Mac-1-Welcome-Dark.dc.html",
+  "Mac-2-Overview-Light.dc.html",
+  "Mac-2-Overview-Dark.dc.html",
+  "Mac-3-Files-Light.dc.html",
+  "Mac-3-Files-Dark.dc.html",
+  "Mac-4-Notifications-Light.dc.html",
+  "Mac-4-Notifications-Dark.dc.html",
+  "Mac-5-Clipboard-Light.dc.html",
+  "Mac-5-Clipboard-Dark.dc.html",
+  "Mac-6-macDrop-Light.dc.html",
+  "Mac-6-macDrop-Dark.dc.html"
+ ],
+ "notes": {
+  "t_fnd": {
+   "x": 0,
+   "y": -240,
+   "text": "MacHand redesign",
+   "kind": "title1",
+   "maxW": 1440
+  },
+  "t_and": {
+   "x": 0,
+   "y": 2820,
+   "text": "Android \u00b7 light and dark side by side",
+   "kind": "title1",
+   "maxW": 5800
+  },
+  "t_mac": {
+   "x": 0,
+   "y": 4160,
+   "text": "Mac \u00b7 light left, dark right",
+   "kind": "title1",
+   "maxW": 2440
+  }
+ },
+ "designSystems": []
+}
