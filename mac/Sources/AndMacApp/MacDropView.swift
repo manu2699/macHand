@@ -203,6 +203,7 @@ struct MacDropBar: View {
 private final class DropTarget: ObservableObject { @Published var over = false }
 
 /// Turns dropped or chosen files into one macDrop batch.
+@MainActor
 enum MacDropSend {
     static func urls(_ urls: [URL], drop: MacDrop) {
         let files = urls.filter(\.isFileURL)
@@ -222,7 +223,7 @@ enum MacDropSend {
                 group.leave()
             }
         }
-        group.notify(queue: .main) { urls(box.all, drop: drop) }
+        group.notify(queue: .main) { MainActor.assumeIsolated { urls(box.all, drop: drop) } }
         return true
     }
 
