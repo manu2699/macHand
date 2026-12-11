@@ -9,5 +9,5 @@ Every app icon, notification icon, opening-page logo and website image is genera
 | `mark.svg` | Mark without the tile (in-app opening pages, headers) |
 | `glyph.svg` | One-color silhouette (Android notification small icon, monochrome themed icon) |
 
-Colors: cream `#FFF4D6`, ink `#0B1B3A`, Android green `#3DDC84`, window `#FFFFFF`,
+Colors: cream `#FFF4D6`, ink (forest) `#12332A`, Android green `#3DDC84`, window `#FFFFFF`,
 red `#FF5F57`, yellow `#FEBC2E`, green dot `#28C840`.

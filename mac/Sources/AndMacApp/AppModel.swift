@@ -48,7 +48,7 @@ final class AppModel: ObservableObject {
     /// The owner's File sharing switch on the phone. Off: no file list, no volumes; the rest keeps working.
     @Published private(set) var filesShared = true
     /// Whether the screen on show is made of the phone's files (not Notifications, Clipboard or macDrop).
-    var showsFiles: Bool { location != .notifications && location != .clipboard && location != .macDrop }
+    var showsFiles: Bool { location != .notifications && location != .clipboard && location != .macDrop && location != .collections }
     /// File sharing is off and the window is on a files screen: it shows the calm explanation instead.
     var filesOff: Bool { !filesShared && showsFiles }
     @Published var favorites: [Favorite] = []
@@ -871,7 +871,7 @@ final class AppModel: ObservableObject {
         if state != .connected { return pairedDevices.first?.name ?? "Add Phone" }
         let here = location == .trash ? "Trash" : location == .storage ? "Storage"
             : location == .duplicates ? "Duplicates" : location == .notifications ? "Notifications"
-            : location == .clipboard ? "Clipboard" : location == .macDrop ? "macDrop" : location == .collections ? "Smart collections"
+            : location == .clipboard ? "Clipboard" : location == .macDrop ? "macDrop" : location == .collections ? "Overview"
             : collection?.title ?? name(of: path)
         return here == deviceName || here.isEmpty ? deviceName : "\(deviceName) ▸ \(here)"
     }
@@ -880,7 +880,7 @@ final class AppModel: ObservableObject {
     var screenTitle: String {
         location == .trash ? "Trash" : location == .storage ? "Storage" : location == .duplicates ? "Duplicates"
             : location == .notifications ? "Notifications" : location == .clipboard ? "Clipboard" : location == .macDrop ? "macDrop"
-            : location == .collections ? "Smart collections" : title
+            : location == .collections ? "Overview" : title
     }
 
     func name(of folder: String) -> String {

@@ -29,12 +29,11 @@ struct PathBar: View {
             HStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.offset) { i, crumb in
                     if i > 0 {
-                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Theme.textTertiary).padding(.horizontal, 4).accessibilityHidden(true)
+                        Text("›").foregroundStyle(Theme.textTertiary).padding(.horizontal, 5).accessibilityHidden(true)
                     }
                     Button { if i < list.count - 1 { model.go(crumb.target) } } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: crumb.symbol).font(.system(size: 11))
+                            Image(systemName: crumb.symbol).font(.system(size: 11, weight: .medium))
                             Text(crumb.name).lineLimit(1)
                         }
                         .contentShape(Rectangle())
@@ -43,11 +42,11 @@ struct PathBar: View {
                     .foregroundStyle(i == list.count - 1 ? Theme.text : Theme.textSecondary)
                     .accessibilityAddTraits(i == list.count - 1 ? .isSelected : [])
                 }
-            }.padding(.horizontal, 14)
+            }.padding(.horizontal, 22)
         }
-        .font(.system(size: 11.5))
+        .font(Theme.Font.subtitle)
         .frame(height: Theme.Size.barHeight)
-        .background(Theme.barGlass)
+        .background(Glass(tint: Theme.barGlass))
         .edge(.top)
     }
 }
@@ -66,10 +65,10 @@ struct StatusBar: View {
                 Text(model.statusText).lineLimit(1).truncationMode(.middle).monospacedDigit().help(model.statusText)
             }
         }
-        .padding(.horizontal, 14)
-        .font(.system(size: 11.5)).foregroundStyle(Theme.textSecondary)
-        .frame(height: 28)
-        .background(Theme.windowGlass.opacity(0.65))
+        .padding(.horizontal, 22)
+        .font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary)
+        .frame(height: Theme.Size.statusHeight)
+        .background(Glass(tint: Theme.barGlass))
         .edge(.top)
     }
 }
@@ -90,7 +89,7 @@ private struct ConnectionMenu: View {
             Button("Forget This Phone…") { model.forgetPhone() }
         } label: {
             HStack(spacing: 6) {
-                Circle().fill(Theme.success).frame(width: 7, height: 7)
+                StatusDot(color: Theme.success)
                 Text("Connected · \(text)")
             }
         }
@@ -111,7 +110,7 @@ struct Toast: View {
         VStack(spacing: Space.s) {
             if let e = model.error {
                 capsule {
-                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                         .accessibilityHidden(true)
                     Text(e).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     Button { model.error = nil } label: { Image(systemName: "xmark") }
@@ -149,12 +148,16 @@ struct Toast: View {
 
     private func capsule<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: Space.m, content: content)
-            .padding(.horizontal, Space.l).padding(.vertical, Space.s)
             .font(Theme.Font.caption).foregroundStyle(Theme.text)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .background(Theme.controlBg, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.separator))
-            .shadow(radius: Space.s, y: Space.xxs)
+            .toastSurface()
             .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+extension View {
+    /// A floating message: glass, radius 16, hairline edge and the soft card shadow.
+    func toastSurface() -> some View {
+        padding(.horizontal, Space.l).padding(.vertical, 10)
+            .glassCard(radius: Radius.large, padding: 0)
     }
 }

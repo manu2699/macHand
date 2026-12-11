@@ -160,8 +160,8 @@ private struct CallCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.m) {
-                Image(systemName: "phone.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 32, height: 32).background(Circle().fill(Theme.accent)).accessibilityHidden(true)
+                Image(systemName: "phone.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.Tile.mint.glyph)
+                    .frame(width: 32, height: 32).background(Circle().fill(Theme.Tile.mint.fill)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(call.appName.isEmpty ? "Phone" : call.appName) · Incoming call")
                         .font(Theme.Font.meta).foregroundStyle(Theme.textSecondary).lineLimit(1)
@@ -187,7 +187,7 @@ private struct CallCard: View {
         }
         .padding(Space.m)
         .frame(width: 340, height: 92, alignment: .topLeading)
-        .background(Glass(tint: Theme.windowGlass, material: .hudWindow))
+        .background(Glass(tint: Theme.windowGlass, material: .hudWindow, blending: .behindWindow))
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.large, style: .continuous).strokeBorder(Theme.separatorSoft, lineWidth: 1))
         .accessibilityElement(children: .contain)

@@ -13,10 +13,10 @@
             <path android:pathData="M74.5,21a4.5,4.5 0 1 0 9,0a4.5,4.5 0 1 0 -9,0z"
                   android:fillColor="#3DDC84" />
             <path android:pathData="M31,35h48a12,12 0 0 1 12,12v30a12,12 0 0 1 -12,12h-48a12,12 0 0 1 -12,-12v-30a12,12 0 0 1 12,-12z"
-                  android:fillColor="#0B1B3A" />
+                  android:fillColor="#12332A" />
             <path android:pathData="M26,30h48a12,12 0 0 1 12,12v30a12,12 0 0 1 -12,12h-48a12,12 0 0 1 -12,-12v-30a12,12 0 0 1 12,-12z"
                   android:fillColor="#FFFFFF"
-                  android:strokeColor="#0B1B3A"
+                  android:strokeColor="#12332A"
                   android:strokeWidth="1.5"
                   android:strokeAlpha="0.35" />
             <path android:pathData="M27,53q6,-7 12,0"

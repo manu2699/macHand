@@ -22,6 +22,9 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Bricolage Grotesque and Inter, in Contents/Resources/Fonts (build-app.sh); also registered in code at launch. -->
+    <key>ATSApplicationFontsPath</key>
+    <string>Fonts</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
