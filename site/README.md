@@ -64,10 +64,12 @@ Output is `mac/dist/macHand.dmg` (not in git).
 ## Before publishing
 
 - Choose a licence. The repository has none, so others may read the code but not reuse it.
-- Screenshots show sample files and made-up contacts only. Mac captures (`mac-*-light|dark.webp`) come from
-  `docs/design/screenshots/` at 2x (2200 px wide for the full windows); the page picks the one that matches the
-  visitor's theme. Android captures have the status bar cropped out. Never use the Android lock-screen shade,
-  Paired Macs or the full Apps list: they show a carrier, the owner's name and installed apps. `android-mirror*`
-  is only the top of the Apps tab, cropped before the first app row. Review mode is dark in both themes, so
-  there is one `mac-review-dark.webp`.
+- Screenshots show sample files and made-up contacts only.
+  - Mac (`mac-grid|preview|notifications-light|dark.webp`, 2x): a copy of the app under another bundle id, paired
+    with the JVM dev server (`./gradlew :server-core:runDevServer`) over a folder of generated pictures, driven
+    with `ANDMAC_DRIVE=1`. The page picks the one that matches the visitor's theme.
+  - Android (`android-home-dark.webp`, dark only, used in both themes): from a real phone with the status bar
+    cropped out and the paired Mac's name replaced with sample text. Never use the lock-screen shade or the app
+    list.
 - The page's colours, radii and type follow `docs/design/design-tokens.md` and `android-tokens.md`.
+  Bricolage Grotesque and Inter are served from `fonts/` (SIL Open Font License, texts beside them).
