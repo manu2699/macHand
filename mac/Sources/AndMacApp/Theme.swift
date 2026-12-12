@@ -31,13 +31,15 @@ enum Theme {
         static let coral: UInt32 = 0xFF6F61
         static let softMint: UInt32 = 0xBFE6CF
         static let softAmber: UInt32 = 0xF4DDA0
-        static let deepGreen: UInt32 = 0x1F6E54
         static let dotRed: UInt32 = 0xFF5F57
+        /// Dark only: the near-black surface (and the ink on cream), and the pale tint of fills and borders.
+        static let night: UInt32 = 0x121A16
+        static let haze: UInt32 = 0xE4F0E9
     }
 
     /// The dark stage behind media (Review, the preview): fixed, since photos read best on dark in both appearances.
     enum Stage {
-        static let nsGround = hex(0x071510)
+        static let nsGround = hex(0x080B0A)
         static let ground = Color(nsColor: nsGround)
         static let text = Color(nsColor: hex(Palette.cream))
         static let keep = Color(nsColor: hex(Palette.mint))
@@ -46,21 +48,21 @@ enum Theme {
 
     enum NS {
         // Ground and text
-        static let ground = pair(hex(0xFFF6DD), hex(0x091B15))
+        static let ground = pair(hex(0xFFF6DD), hex(0x0A0E0C))
         static let text = pair(hex(Palette.forest), hex(Palette.cream))
-        static let textSecondary = pair(hex(0x3C5A4F), hex(0xC3D3C9))
-        static let textTertiary = pair(hex(0x587066), hex(0x93A89D))
+        static let textSecondary = pair(hex(0x3C5A4F), hex(0xC5CCC8))
+        static let textTertiary = pair(hex(0x587066), hex(0x959D99))
         static let accentText = pair(hex(0x8A5A00), hex(Palette.amber))
-        static let iconGrey = pair(hex(0x587066), hex(0x93A89D))
+        static let iconGrey = pair(hex(0x587066), hex(0x959D99))
 
         /// Selection and focus: forest in light, amber in dark (the boards' 3 pt outline and the list plate).
         static let accent = pair(hex(Palette.forest), hex(Palette.amber))
         /// Text and glyphs on `accent`.
-        static let onAccent = pair(hex(Palette.cream), hex(Palette.forest))
+        static let onAccent = pair(hex(Palette.cream), hex(Palette.night))
         /// The soft plate behind a selected sidebar row.
-        static let accentTint = pair(hex(Palette.forest, 0.09), hex(Palette.cream, 0.12))
+        static let accentTint = pair(hex(Palette.forest, 0.09), hex(Palette.haze, 0.10))
         /// A neutral chip, and the soft fill behind a small glyph.
-        static let accentChip = pair(hex(Palette.forest, 0.07), hex(Palette.cream, 0.10))
+        static let accentChip = pair(hex(Palette.forest, 0.07), hex(Palette.haze, 0.09))
 
         // Status
         static let success = pair(hex(0x2FBF71), hex(Palette.mint))
@@ -73,30 +75,30 @@ enum Theme {
         static let errorChipFill = pair(hex(Palette.coral, 0.16), hex(Palette.coral, 0.18))
 
         // Glass
-        static let windowGlass = pair(hex(0xFFFBEE, 0.68), hex(0x0A1F19, 0.62))
-        static let sidebarGlass = pair(hex(0xFFF0C8, 0.45), hex(0x030C09, 0.40))
-        static let barGlass = pair(hex(0xFFFAEB, 0.55), hex(0x091B15, 0.55))
-        static let cardGlass = pair(NSColor.white.withAlphaComponent(0.58), hex(Palette.cream, 0.06))
-        static let cardEdge = pair(NSColor.white.withAlphaComponent(0.60), hex(Palette.cream, 0.12))
-        static let cardRing = pair(hex(Palette.forest, 0.07), hex(Palette.cream, 0.10))
+        static let windowGlass = pair(hex(0xFFFBEE, 0.68), hex(0x101513, 0.66))
+        static let sidebarGlass = pair(hex(0xFFF0C8, 0.45), hex(0x020303, 0.42))
+        static let barGlass = pair(hex(0xFFFAEB, 0.55), hex(0x0A0E0C, 0.55))
+        static let cardGlass = pair(NSColor.white.withAlphaComponent(0.58), hex(Palette.haze, 0.055))
+        static let cardEdge = pair(NSColor.white.withAlphaComponent(0.60), hex(Palette.haze, 0.10))
+        static let cardRing = pair(hex(Palette.forest, 0.07), hex(Palette.haze, 0.09))
         static let cardShadow = pair(hex(Palette.forest, 0.09), NSColor.black.withAlphaComponent(0.35))
-        static let cardHighlight = pair(NSColor.white.withAlphaComponent(0.9), hex(Palette.cream, 0.12))
+        static let cardHighlight = pair(NSColor.white.withAlphaComponent(0.9), hex(Palette.haze, 0.10))
         /// Glass with Reduce Transparency on: opaque, the same tone.
-        static let cardSolid = pair(hex(0xFFFBEF), hex(0x102A21))
-        static let panelSolid = pair(hex(0xFFF8E6), hex(0x0D231B))
+        static let cardSolid = pair(hex(0xFFFBEF), hex(0x161D1A))
+        static let panelSolid = pair(hex(0xFFF8E6), hex(0x121A16))
 
         // Controls
         static let primaryFill = pair(hex(Palette.forest), hex(Palette.cream))
-        static let primaryText = pair(hex(Palette.cream), hex(Palette.forest))
-        static let controlBg = pair(hex(Palette.forest, 0.07), hex(Palette.cream, 0.10))
-        static let controlBorder = pair(NSColor.white.withAlphaComponent(0.60), hex(Palette.cream, 0.12))
-        static let separator = pair(hex(Palette.forest, 0.12), hex(Palette.cream, 0.14))
-        static let separatorSoft = pair(hex(Palette.forest, 0.10), hex(Palette.cream, 0.12))
-        static let field = pair(hex(Palette.forest, 0.06), hex(Palette.cream, 0.08))
-        static let segmentTrack = pair(hex(Palette.forest, 0.06), hex(Palette.cream, 0.08))
-        static let segmentThumb = pair(NSColor.white.withAlphaComponent(0.58), hex(Palette.cream, 0.16))
-        static let rowStripe = pair(hex(Palette.forest, 0.03), hex(Palette.cream, 0.035))
-        static let track = pair(hex(Palette.forest, 0.12), hex(Palette.cream, 0.16))
+        static let primaryText = pair(hex(Palette.cream), hex(Palette.night))
+        static let controlBg = pair(hex(Palette.forest, 0.07), hex(Palette.haze, 0.09))
+        static let controlBorder = pair(NSColor.white.withAlphaComponent(0.60), hex(Palette.haze, 0.10))
+        static let separator = pair(hex(Palette.forest, 0.12), hex(Palette.haze, 0.12))
+        static let separatorSoft = pair(hex(Palette.forest, 0.10), hex(Palette.haze, 0.10))
+        static let field = pair(hex(Palette.forest, 0.06), hex(Palette.haze, 0.07))
+        static let segmentTrack = pair(hex(Palette.forest, 0.06), hex(Palette.haze, 0.07))
+        static let segmentThumb = pair(NSColor.white.withAlphaComponent(0.58), hex(Palette.haze, 0.14))
+        static let rowStripe = pair(hex(Palette.forest, 0.03), hex(Palette.haze, 0.03))
+        static let track = pair(hex(Palette.forest, 0.12), hex(Palette.haze, 0.14))
         static let switchOn = pair(hex(0x2FBF71), hex(Palette.mint))
         static let toggleOff = pair(hex(Palette.forest, 0.20), hex(Palette.cream, 0.24))
         /// Behind a video's duration on a thumbnail.
@@ -105,26 +107,26 @@ enum Theme {
         /// A count in the sidebar: the logo's red dot.
         static let badge = hex(Palette.dotRed)
         /// Selection while the view does not have the keyboard.
-        static let selectionInactive = pair(hex(0x587066, 0.55), hex(0x93A89D, 0.55))
+        static let selectionInactive = pair(hex(0x587066, 0.55), hex(0x959D99, 0.55))
 
         // Hero (one per screen)
         static let heroFill = pair(hex(Palette.forest), hex(Palette.cream))
-        static let heroText = pair(hex(Palette.cream), hex(Palette.forest))
-        static let heroSub = pair(hex(0xB7CCC0), hex(0x3C5A4F))
-        static let heroChip = pair(hex(Palette.cream, 0.14), hex(Palette.forest, 0.10))
-        static let heroDot = pair(hex(Palette.cream, 0.10), hex(Palette.forest, 0.10))
+        static let heroText = pair(hex(Palette.cream), hex(Palette.night))
+        static let heroSub = pair(hex(0xB7CCC0), hex(0x46524C))
+        static let heroChip = pair(hex(Palette.cream, 0.14), hex(Palette.night, 0.10))
+        static let heroDot = pair(hex(Palette.cream, 0.10), hex(Palette.night, 0.10))
         /// The hard offset shadow of the hero and the primary button.
         static let amber = hex(Palette.amber)
 
         // Ambient light behind each screen
-        static let glowA = pair(hex(Palette.amber, 0.45), hex(Palette.deepGreen, 0.65))
-        static let glowB = pair(hex(Palette.mint, 0.22), hex(Palette.amber, 0.14))
-        static let glowC = pair(hex(Palette.amber, 0.25), hex(Palette.deepGreen, 0.50))
+        static let glowA = pair(hex(Palette.amber, 0.45), hex(0x305C4A, 0.20))
+        static let glowB = pair(hex(Palette.mint, 0.22), hex(Palette.amber, 0.07))
+        static let glowC = pair(hex(Palette.amber, 0.25), hex(0x2C4C40, 0.14))
 
         /// Placeholders behind thumbnails that have not arrived: soft, warm, never blue.
         static let thumbs: [NSColor] = [
-            pair(hex(0xD9E8D6), hex(0x1E3D32)), pair(hex(0xF1E2BC), hex(0x3A3420)), pair(hex(0xE6DCC4), hex(0x2B352C)),
-            pair(hex(0xF0D6C8), hex(0x3D2E26)), pair(hex(0xCFE3D4), hex(0x24382F)), pair(hex(0xEADBB0), hex(0x33352A)),
+            pair(hex(0xD9E8D6), hex(0x232B27)), pair(hex(0xF1E2BC), hex(0x2E2C23)), pair(hex(0xE6DCC4), hex(0x272B26)),
+            pair(hex(0xF0D6C8), hex(0x302825)), pair(hex(0xCFE3D4), hex(0x222926)), pair(hex(0xEADBB0), hex(0x2B2C26)),
         ]
     }
 
@@ -234,30 +236,30 @@ enum Theme {
 
     enum Font {
         /// Screen title in the toolbar: Bricolage 20.
-        static let title = font(Face.display, 20, fallback: .bold)
+        static let title = font(Face.display, 18, fallback: .bold)
         /// Card title: Bricolage 16.
-        static let titleSmall = font(Face.display, 16, fallback: .bold)
-        static let cardTitle = font(Face.display, 16, fallback: .bold)
+        static let titleSmall = font(Face.display, 15, fallback: .bold)
+        static let cardTitle = font(Face.display, 15, fallback: .bold)
         /// The phone's name on the hero.
-        static let hero = font(Face.display, 28, fallback: .bold)
+        static let hero = font(Face.display, 20, fallback: .bold)
         /// Large heading of a screen of its own (Pair your phone).
-        static let display = font(Face.display, 30, fallback: .bold)
+        static let display = font(Face.display, 28, fallback: .bold)
         /// The welcome line.
-        static let welcome = font(Face.display, 44, fallback: .bold)
+        static let welcome = font(Face.display, 36, fallback: .bold)
         static let body = font(Face.regular, 13.5, fallback: .regular)
         static let bodyMedium = font(Face.medium, 13.5, fallback: .medium)
         static let bodyStrong = font(Face.semibold, 13, fallback: .semibold)
         static let rowTitle = font(Face.semibold, 13.5, fallback: .semibold)
         static let control = font(Face.semibold, 13, fallback: .semibold)
-        static let button = font(Face.semibold, 14, fallback: .semibold)
+        static let button = font(Face.semibold, 13, fallback: .semibold)
         static let caption = font(Face.regular, 12.5, fallback: .regular)
         static let subtitle = font(Face.medium, 12, fallback: .medium)
-        static let meta = font(Face.regular, 11.5, fallback: .regular)
-        static let section = font(Face.semibold, 11, fallback: .semibold)
-        static let chip = font(Face.semibold, 11.5, fallback: .semibold)
+        static let meta = font(Face.regular, 12, fallback: .regular)
+        static let section = font(Face.semibold, 12, fallback: .semibold)
+        static let chip = font(Face.semibold, 12, fallback: .semibold)
         static let badge = font(Face.semibold, 11, fallback: .bold)
         static let duration = font(Face.semibold, 10.5, fallback: .semibold)
-        static let metaCaps = font(Face.semibold, 11.5, fallback: .semibold)
+        static let metaCaps = font(Face.semibold, 12, fallback: .semibold)
     }
 
     enum NSFonts {
@@ -267,13 +269,13 @@ enum Theme {
         static let bodyStrong = nsFont(Face.semibold, 13, fallback: .semibold)
         static let control = nsFont(Face.semibold, 13, fallback: .semibold)
         static let caption = nsFont(Face.medium, 12, fallback: .regular)
-        static let meta = nsFont(Face.regular, 11.5, fallback: .regular)
-        static let section = nsFont(Face.semibold, 11, fallback: .semibold)
+        static let meta = nsFont(Face.regular, 12, fallback: .regular)
+        static let section = nsFont(Face.semibold, 12, fallback: .semibold)
         static let duration = nsFont(Face.semibold, 10.5, fallback: .semibold)
     }
 
-    /// Caps labels are spaced +0.08 em (at 11 pt).
-    static let sectionTracking: CGFloat = 0.88
+    /// Caps labels are spaced +0.08 em (at 12 pt).
+    static let sectionTracking: CGFloat = 0.96
 
     // MARK: Metrics
 
@@ -281,9 +283,9 @@ enum Theme {
         static let sidebarWidth: CGFloat = 224
         static let sidebarRow: CGFloat = 32
         static let toolbarHeight: CGFloat = 60
-        static let controlHeight: CGFloat = 34
-        static let iconButtonWidth: CGFloat = 34
-        static let segmentSize = CGSize(width: 36, height: 28)
+        static let controlHeight: CGFloat = 30
+        static let iconButtonWidth: CGFloat = 30
+        static let segmentSize = CGSize(width: 32, height: 26)
         static let searchWidth: CGFloat = 160
         static let listRow: CGFloat = 24
         static let barHeight: CGFloat = 26
@@ -405,7 +407,7 @@ struct VisualEffect: NSViewRepresentable {
     func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material; v.blendingMode = blending }
 }
 
-/// The flat ground of every screen with its soft ambient glows (amber and mint; deep green in dark). A background
+/// The flat ground of every screen with its soft ambient glows (amber and mint; a faint green in dark). A background
 /// layer: it never scrolls. With Reduce Transparency the glows go, leaving the flat ground.
 struct AmbientBackground: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -459,7 +461,7 @@ struct CountBadge: View {
     }
 }
 
-/// The boards' small button: 34 pt, radius 10. Prominent is the solid forest (cream in dark) primary without the
+/// The boards' small button: 30 pt in toolbars, radius 10. Prominent is the solid forest (cream in dark) primary without the
 /// offset shadow, for toolbars and rows; the rest is the soft secondary.
 struct BorderedChrome: ButtonStyle {
     var prominent = false
@@ -480,7 +482,7 @@ struct BorderedChrome: ButtonStyle {
     }
 }
 
-/// 34 × 34 icon button, the same chrome.
+/// 30 × 30 icon button, the same chrome.
 struct IconChrome: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {

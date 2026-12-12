@@ -55,6 +55,8 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -94,7 +96,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.machand.companion.R
 
 // ---------------------------------------------------------------------------------------------
-// Tokens: "Forest + Amber", cream by day, deep forest by night. docs/design/redesign/README.md is the spec,
+// Tokens: "Forest + Amber", cream by day, near black by night. docs/design/redesign/README.md is the spec,
 // docs/design/android-tokens.md the readable version of what is implemented here.
 // ---------------------------------------------------------------------------------------------
 
@@ -125,6 +127,9 @@ class Tokens(
 
 private val ForestInk = Color(0xFF12332A)
 private val CreamInk = Color(0xFFFFF4D6)
+// Dark only: the near-black surface (and the ink on cream), and the pale tint of fills and borders.
+private val NightInk = Color(0xFF121A16)
+private val Haze = Color(0xFFE4F0E9)
 
 private val Light = Tokens(
     dark = false,
@@ -148,22 +153,22 @@ private val Light = Tokens(
 
 private val Dark = Tokens(
     dark = true,
-    ground = Color(0xFF091B15),
-    text = CreamInk, secondary = Color(0xFFC3D3C9), muted = Color(0xFF93A89D),
-    primary = CreamInk, onPrimary = ForestInk,
+    ground = Color(0xFF0A0E0C),
+    text = CreamInk, secondary = Color(0xFFC5CCC8), muted = Color(0xFF959D99),
+    primary = CreamInk, onPrimary = NightInk,
     accent = Color(0xFFFEBC2E),
-    glassFill = CreamInk.copy(alpha = .06f), glassEdge = CreamInk.copy(alpha = .12f), glassRing = CreamInk.copy(alpha = .10f),
-    glassShadow = Color.Black.copy(alpha = .35f), glassHighlight = CreamInk.copy(alpha = .12f),
-    heroFill = CreamInk, heroText = ForestInk, heroSub = Color(0xFF3C5A4F), heroDot = ForestInk.copy(alpha = .10f), heroChip = ForestInk.copy(alpha = .10f),
-    chip = CreamInk.copy(alpha = .10f),
+    glassFill = Haze.copy(alpha = .055f), glassEdge = Haze.copy(alpha = .10f), glassRing = Haze.copy(alpha = .09f),
+    glassShadow = Color.Black.copy(alpha = .35f), glassHighlight = Haze.copy(alpha = .10f),
+    heroFill = CreamInk, heroText = NightInk, heroSub = Color(0xFF46524C), heroDot = NightInk.copy(alpha = .10f), heroChip = NightInk.copy(alpha = .10f),
+    chip = Haze.copy(alpha = .09f),
     okBg = Color(0xFF3DDC84).copy(alpha = .16f), okFg = Color(0xFF7BF0AE),
     warnBg = Color(0xFFFEBC2E).copy(alpha = .16f), warnFg = Color(0xFFFFD27A),
     errBg = Color(0xFFFF6F61).copy(alpha = .16f), errFg = Color(0xFFFFB4A9),
     switchOn = Color(0xFF3DDC84), switchOff = CreamInk.copy(alpha = .24f),
-    track = CreamInk.copy(alpha = .16f), divider = CreamInk.copy(alpha = .12f),
-    inkTile = CreamInk, inkTileIcon = ForestInk,
-    tabFill = Color(0xFF0E261E), scanFill = Color(0xFF0F3B2F),
-    sheetFill = Color(0xFF0E261E),
+    track = Haze.copy(alpha = .14f), divider = Haze.copy(alpha = .10f),
+    inkTile = CreamInk, inkTileIcon = NightInk,
+    tabFill = Color(0xFF131816), scanFill = Color(0xFF0F3B2F),
+    sheetFill = Color(0xFF121A16),
 )
 
 val LocalTokens = compositionLocalOf { Light }
@@ -237,29 +242,29 @@ private fun style(family: FontFamily, size: Float, weight: Int, line: Float? = n
 )
 
 object Type {
-    /** Top-level screen title: Home greeting, Alerts, Clipboard, macDrop, Settings. */
-    val ScreenTitle = style(Bricolage, 30f, 700, 1.1f, Design.Tracking)
+    /** Top-level screen title: Home greeting, Notifications, Clipboard, macDrop, Settings. */
+    val ScreenTitle = style(Bricolage, 22f, 700, 1.15f, Design.Tracking)
     /** Title of a pushed page, beside its back button. */
-    val Header = style(Bricolage, 24f, 700, 1.15f, Design.Tracking)
+    val Header = ScreenTitle
     /** Onboarding and pairing title. */
-    val Hero = style(Bricolage, 32f, 700, 1.08f, Design.Tracking)
+    val Hero = style(Bricolage, 28f, 700, 1.1f, Design.Tracking)
     /** The paired Mac's name on the hero card. */
-    val HeroName = style(Bricolage, 17f, 700, 1.3f, -.01f)
-    val DialogTitle = style(Bricolage, 20f, 700, 1.2f, -.01f)
+    val HeroName = style(Bricolage, 18f, 700, 1.25f, -.01f)
+    val DialogTitle = style(Bricolage, 18f, 700, 1.25f, -.01f)
     /** Card and feature tile title. */
     val CardTitle = style(Bricolage, 16f, 700, 1.3f)
     /** List row title and other strong Inter text. */
-    val Title = style(Inter, 15f, 600, 1.3f)
-    val Button = style(Inter, 15f, 600)
+    val Title = style(Inter, 15f, 500, 1.3f)
+    val Button = style(Inter, 14f, 600)
     val Subtitle = style(Inter, 13f, 500, 1.3f)
     val Note = style(Inter, 12.5f, 400, 1.35f)
     val Body = style(Inter, 14f, 400, 1.45f)
     val BodyMedium = style(Inter, 14.5f, 500, 1.3f)
-    val Row = style(Inter, 15f, 600, 1.3f)
+    val Row = style(Inter, 15f, 500, 1.3f)
     val Section = style(Inter, 12.5f, 600, 1f, .08f)
     val Chip = style(Inter, 12f, 600)
     val Filter = style(Inter, 13f, 600)
-    val Tab = style(Inter, 10.5f, 600)
+    val Tab = style(Inter, 11.5f, 600)
 }
 
 @Composable
@@ -289,9 +294,9 @@ fun Backdrop(modifier: Modifier = Modifier.fillMaxSize(), content: @Composable (
             drawRect(t.ground)
             // The boards list the glows top layer first; draw the bottom layer first.
             if (t.dark) {
-                glow(0f, 1f, .50f, .24f, Color(0xFF1F5A48).copy(alpha = .50f))
-                glow(1f, .40f, .40f, .22f, Design.Amber.copy(alpha = .14f))
-                glow(.08f, .04f, .46f, .24f, Color(0xFF1F6E54).copy(alpha = .65f))
+                glow(0f, 1f, .50f, .24f, Color(0xFF2C4C40).copy(alpha = .14f))
+                glow(1f, .40f, .40f, .22f, Design.Amber.copy(alpha = .07f))
+                glow(.08f, .04f, .46f, .24f, Color(0xFF305C4A).copy(alpha = .20f))
             } else {
                 glow(0f, 1f, .50f, .24f, Design.Amber.copy(alpha = .25f))
                 glow(1f, .38f, .40f, .22f, Design.Mint.copy(alpha = .22f))
@@ -391,13 +396,41 @@ fun HeroButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? =
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(15.dp)
     Row(
-        modifier.pressScale(source, .96f).height(46.dp).alpha(if (enabled) 1f else .5f).clip(shape).background(t.heroText)
+        modifier.pressScale(source, .96f).height(40.dp).alpha(if (enabled) 1f else .5f).clip(shape).background(t.heroText)
             .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Glyph(icon, t.heroFill, 18.dp)
-        Text(text, style = Type.Button.copy(fontSize = 14.5.sp), color = t.heroFill, maxLines = 1)
+        Text(text, style = Type.Button, color = t.heroFill, maxLines = 1)
+    }
+}
+
+/**
+ * The overflow button of a hero card: a round "more" chip in the hero's own colours that opens a short menu
+ * (Disconnect, Turn off). Rare actions live here instead of a full-width button under the page.
+ */
+@Composable
+fun HeroMenu(items: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
+    val t = Design.t
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(t.heroChip).clickable { open = true }
+                .semantics { contentDescription = "More" },
+            contentAlignment = Alignment.Center,
+        ) { Glyph(Icons.More, t.heroText, 20.dp) }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            modifier = Modifier.background(t.sheetFill),
+        ) {
+            items.forEach { (label, action) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label, style = Type.Title, color = t.text) },
+                    onClick = { open = false; action() },
+                )
+            }
+        }
     }
 }
 
@@ -418,9 +451,11 @@ private fun icon(name: String, width: Float, vararg paths: String): ImageVector 
 
 object Icons {
     val Laptop = icon("laptop", 1.9f, "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M2 20h20")
-    val Sliders = icon(
-        "sliders", 1.9f, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12",
-        "M18 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "M12 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0z", "M20 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0z",
+    /** Cog with a hub: reads as Settings (the sliders it replaced read as filters). */
+    val Gear = icon(
+        "gear", 1.8f,
+        "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z",
+        "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
     )
     val Transfer = icon("transfer", 1.9f, "m17 3 4 4-4 4", "M3 7h18", "m7 21-4-4 4-4", "M21 17H3")
     val Folder = icon("folder", 1.9f, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
@@ -430,6 +465,7 @@ object Icons {
     val ChevronRight = icon("chevron-right", 2f, "M9 6l6 6-6 6")
     val ChevronLeft = icon("chevron-left", 2f, "M15 6l-6 6 6 6")
     val Close = icon("close", 2f, "M6 6l12 12M18 6L6 18")
+    val More = icon("more", 2.6f, "M5 12h.01", "M12 12h.01", "M19 12h.01")
     val Home = icon("home", 1.9f, "M3 11l9-8 9 8", "M5 10v10h14V10", "M10 20v-6h4v6")
     val Grid = icon("grid", 1.8f, "M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z")
     val Search = icon("search", 1.9f, "M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0z", "M21 21l-4.3-4.3")
@@ -501,7 +537,7 @@ fun Chip(text: String, kind: ChipKind = ChipKind.Ok, icon: ImageVector? = null) 
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Glyph(icon, fg, 12.dp)
-        Text(text, style = Type.Chip.copy(fontSize = 11.5.sp), color = fg, maxLines = 1)
+        Text(text, style = Type.Chip, color = fg, maxLines = 1)
     }
 }
 
@@ -519,7 +555,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), ic
     Box(modifier.alpha(if (enabled) 1f else .5f).padding(end = 3.dp, bottom = 3.dp), propagateMinConstraints = true) {
         Box(Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp).clip(Design.ButtonShape).background(Design.OffsetShadow))
         Row(
-            Modifier.offset(x = sink, y = sink).heightIn(min = 52.dp).clip(Design.ButtonShape).background(t.primary)
+            Modifier.offset(x = sink, y = sink).heightIn(min = 46.dp).clip(Design.ButtonShape).background(t.primary)
                 .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick)
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
@@ -536,7 +572,7 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), 
     val t = Design.t
     val source = remember { MutableInteractionSource() }
     Row(
-        modifier.pressScale(source, .96f).alpha(if (enabled) 1f else .5f).heightIn(min = 52.dp).clip(Design.ButtonShape).background(t.chip)
+        modifier.pressScale(source, .96f).alpha(if (enabled) 1f else .5f).heightIn(min = 46.dp).clip(Design.ButtonShape).background(t.chip)
             .border(1.dp, t.glassEdge, Design.ButtonShape)
             .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -559,21 +595,21 @@ fun TonalButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), icon
 
 /** A quiet text action: accent colour, no container. */
 @Composable
-fun TextAction(text: String, modifier: Modifier = Modifier, color: Color = Design.t.accent, onClick: () -> Unit) =
+fun TextAction(text: String, modifier: Modifier = Modifier, color: Color = Design.t.accent, vertical: Dp = 10.dp, onClick: () -> Unit) =
     Text(
         text, style = Type.Filter, color = color,
-        modifier = modifier.clip(Design.ButtonShape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier.clip(Design.ButtonShape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = vertical),
     )
 
 private fun Modifier.label(desc: String): Modifier = semantics { contentDescription = desc }
 
-/** A 44 dp glass circle holding one icon: the header's settings, search, back and close buttons. */
+/** A 40 dp glass circle holding one icon: the header's settings, search, back and close buttons. */
 @Composable
 fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     val t = Design.t
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(44.dp).pressScale(source, .9f).clip(CircleShape).background(t.glassFill).border(1.dp, t.glassEdge, CircleShape)
+        Modifier.size(40.dp).pressScale(source, .9f).clip(CircleShape).background(t.glassFill).border(1.dp, t.glassEdge, CircleShape)
             .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
             .label(description),
         contentAlignment = Alignment.Center,
@@ -684,23 +720,32 @@ fun TileRow(
 @Composable
 fun ListRow(
     icon: ImageVector?, title: String, subtitle: String?, tileColor: Color? = null, subtitleColor: Color = Design.t.muted,
-    titleStyle: TextStyle = Type.Title, letter: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable RowScope.() -> Unit = {},
+    titleStyle: TextStyle = Type.Title, letter: String? = null, onClick: (() -> Unit)? = null,
+    /** Replaces the tile (an app's own icon, say). */
+    leading: (@Composable () -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (letter != null) {
-            val bg = tileColor ?: Design.t.inkTile
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(bg), contentAlignment = Alignment.Center) {
-                Text(letter, style = Type.CardTitle.copy(fontSize = 17.sp, lineHeight = 17.sp), color = if (tileColor == null) Design.t.inkTileIcon else tileIcon(tileColor))
-            }
-        } else if (icon != null) Tile(icon, 38.dp, 10.dp, 19.dp, color = tileColor)
+        if (leading != null) leading()
+        else if (letter != null) LetterTile(letter, tileColor)
+        else if (icon != null) Tile(icon, 38.dp, 10.dp, 19.dp, color = tileColor)
         Column(Modifier.weight(1f)) {
             Text(title, style = titleStyle, color = Design.t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = Type.Note, color = subtitleColor, modifier = Modifier.padding(top = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         trailing()
+    }
+}
+
+/** A 40 dp tile with one letter: the stand-in for an icon that is not there. */
+@Composable
+fun LetterTile(letter: String, tileColor: Color?) {
+    val bg = tileColor ?: Design.t.inkTile
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Text(letter, style = Type.CardTitle.copy(fontSize = 17.sp, lineHeight = 17.sp), color = if (tileColor == null) Design.t.inkTileIcon else tileIcon(tileColor))
     }
 }
 
@@ -730,7 +775,7 @@ fun FeatureTile(
             if (trailing != null) trailing() else Glyph(Icons.ChevronRight, Design.t.muted, 18.dp)
         }
         Spacer(Modifier.weight(1f))
-        Text(title, style = Type.CardTitle.copy(fontSize = 15.5.sp), color = Design.t.text, maxLines = 1)
+        Text(title, style = Type.CardTitle, color = Design.t.text, maxLines = 1)
         Text(status, style = Type.Note, color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
     }
 }
@@ -790,13 +835,13 @@ fun PageHeader(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp, start = 4.dp),
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp, start = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = if (subtitle != null) Alignment.Top else Alignment.CenterVertically,
     ) {
         if (back != null) CircleButton(Icons.ChevronLeft, "Back", back)
         Column(Modifier.weight(1f).padding(top = if (back != null && subtitle != null) 6.dp else 0.dp)) {
             Text(title, style = if (back != null) Type.Header else Type.ScreenTitle, color = Design.t.text)
-            if (subtitle != null) Text(subtitle, style = Type.Subtitle, color = Design.t.muted, modifier = Modifier.padding(top = 4.dp))
+            if (subtitle != null) Text(subtitle, style = Type.Subtitle, color = Design.t.muted, modifier = Modifier.padding(top = 2.dp))
         }
         trailing()
         if (close != null) CircleButton(Icons.Close, "Close", close)
@@ -810,7 +855,7 @@ fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val m = if (selected) Modifier.background(t.primary) else Modifier.background(t.glassFill).border(1.dp, t.glassEdge, Design.ChipShape)
     Text(
         text, style = Type.Filter, color = if (selected) t.onPrimary else t.secondary, maxLines = 1,
-        modifier = Modifier.clip(Design.ChipShape).then(m).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.clip(Design.ChipShape).then(m).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -818,7 +863,7 @@ fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
 fun SearchPill(value: String, onChange: (String) -> Unit, placeholder: String = "Search apps") {
     val t = Design.t
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(t.glassFill).border(1.dp, t.glassEdge, CircleShape).padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(t.glassFill).border(1.dp, t.glassEdge, CircleShape).padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(Icons.Search, t.muted, 20.dp)
@@ -832,7 +877,7 @@ fun SearchPill(value: String, onChange: (String) -> Unit, placeholder: String = 
     }
 }
 
-/** A dialog sheet: near-opaque cream (forest in dark), hairline ring, 26 dp corners. */
+/** A dialog sheet: near-opaque cream (near black in dark), hairline ring, 26 dp corners. */
 @Composable
 fun DialogSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val t = Design.t
@@ -851,7 +896,7 @@ fun DialogSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Un
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Home), Alerts("Alerts", Icons.Bell), Clipboard("Clipboard", Icons.Clipboard), MacDrop("Drop", Icons.Send),
+    Home("Home", Icons.Home), Alerts("Alerts", Icons.Bell), Clipboard("Clipboard", Icons.Clipboard), MacDrop("macDrop", Icons.Send),
 }
 
 /** Height of the floating [TabBar] plus the gap below it: content scrolls this far clear of it (the nav bar is added). */
@@ -873,9 +918,9 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
             .shadow(16.dp, outer, clip = false, ambientColor = t.glassShadow, spotColor = t.glassShadow)
             .border(1.dp, t.glassRing, outer).padding(1.dp)
             .clip(outer)
-            // The boards' 72 % fill relies on backdrop blur, which Compose cannot do here on minSdk 30; a denser
-            // fill keeps the labels readable over scrolling content.
-            .background(t.tabFill.copy(alpha = .92f))
+            // The boards' 72 % fill relies on backdrop blur, which Compose cannot do here on minSdk 30; a fully opaque
+            // fill keeps the labels readable over scrolling content (anything less lets list rows ghost through).
+            .background(t.tabFill)
             .border(1.dp, t.glassEdge, outer)
             .height(66.dp).padding(horizontal = 8.dp, vertical = 7.dp),
     ) {
@@ -903,9 +948,9 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
     }
 }
 
-/** The settings button at the top right of each top-level tab: a glass circle with the sliders icon. */
+/** The settings button at the top right of each top-level tab: a glass circle with the gear icon. */
 @Composable
-fun SettingsGear(onClick: () -> Unit) = CircleButton(Icons.Sliders, "Settings", onClick)
+fun SettingsGear(onClick: () -> Unit) = CircleButton(Icons.Gear, "Settings", onClick)
 
 @Composable
 fun Spacer(h: Dp) = Spacer(Modifier.height(h))

@@ -6,32 +6,31 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The owner's "File sharing" switch: persisted, on by default. The server enforces it (every file route refuses
+ * The owner's "File sharing" switch. It is deliberately not saved: every time the app starts it is off, and the
+ * owner turns it on for as long as they want it. It also goes back off when macHand is turned off, so file access
+ * never comes back by itself after a quit, a restart or a reboot. The server enforces it (every file route refuses
  * while it is off) and tells connected Macs the moment it changes.
  */
 object FileSharing {
-    private val sw = FileSharingSwitch()
-    private val state = MutableStateFlow(true)
-    @Volatile private var loaded = false
+    private val sw = FileSharingSwitch(initial = false)
+    private val state = MutableStateFlow(false)
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("andmac", Context.MODE_PRIVATE)
+    /** The server's switch. */
+    @Suppress("UNUSED_PARAMETER")
+    fun switch(ctx: Context): FileSharingSwitch = sw
 
-    /** The server's switch, loaded from the saved choice the first time. */
-    fun switch(ctx: Context): FileSharingSwitch {
-        if (!loaded) synchronized(this) {
-            if (!loaded) {
-                val on = prefs(ctx).getBoolean("file_sharing", true)
-                sw.set(on); state.value = on; loaded = true
-            }
-        }
-        return sw
+    @Suppress("UNUSED_PARAMETER")
+    fun enabled(ctx: Context): StateFlow<Boolean> = state
+
+    @Suppress("UNUSED_PARAMETER")
+    fun set(ctx: Context, on: Boolean) {
+        sw.set(on)
+        state.value = on
     }
 
-    fun enabled(ctx: Context): StateFlow<Boolean> { switch(ctx); return state }
-
-    fun set(ctx: Context, on: Boolean) {
-        switch(ctx).set(on)
-        state.value = on
-        prefs(ctx).edit().putBoolean("file_sharing", on).apply()
+    /** Off again: called when macHand is turned off. */
+    fun reset() {
+        sw.set(false)
+        state.value = false
     }
 }

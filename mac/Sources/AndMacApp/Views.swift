@@ -58,8 +58,8 @@ struct BrowserView: View {
                     // Stays alive behind Trash and Storage, so coming back is instant.
                     ThumbGrid().opacity(inTrash || model.filesOff ? 0 : 1).accessibilityHidden(inTrash || model.filesOff)
                     if model.filesOff {
-                        StateView(symbol: "lock", title: "File sharing is off on \(model.deviceName)",
-                                  message: "Turn it on in macHand on your phone.")
+                        StateView(symbol: "lock", title: "Files are off on \(model.deviceName)",
+                                  message: "Turn on Files in macHand on your phone. Notifications, Clipboard and macDrop keep working.")
                     }
                     else if model.location == .trash { TrashView() }
                     else if model.location == .storage { StorageView() }
@@ -117,7 +117,7 @@ struct ToolbarBar: View {
                 }.buttonStyle(GlyphChrome())
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.location == .collections ? "Overview" : inTrash ? model.screenTitle : model.title)
+                Text(model.location == .collections ? "Overview" : inTrash ? model.screenTitle : (model.title.components(separatedBy: " ▸ ").last ?? model.title))
                     .font(Theme.Font.title).tracking(-0.3).foregroundStyle(Theme.text)
                     .lineLimit(1).truncationMode(.middle)
                 if let subtitle {
@@ -135,7 +135,7 @@ struct ToolbarBar: View {
             } else if model.location == .macDrop {
                 MacDropBar(drop: model.drop)
             } else if model.location == .collections {
-                if model.phoneCan("search.filters") {
+                if model.filesShared && model.phoneCan("search.filters") {
                     Button { model.startReviewFromHub() } label: {
                         HStack(spacing: 7) { Image(systemName: "play.fill").font(.system(size: 11)); Text("Start review") }
                     }
@@ -149,7 +149,7 @@ struct ToolbarBar: View {
                     Button("Empty Trash…") { model.emptyTrash() }
                         .buttonStyle(BorderedChrome(destructive: true)).disabled(model.trashed.isEmpty)
                 }
-            } else if !inTrash {
+            } else if !inTrash && model.filesShared {
             HStack(spacing: 8) {
                 Segmented(items: [
                     .init(value: .icons, symbol: "square.grid.2x2", help: "Icons (⌘1)"),
@@ -179,9 +179,15 @@ struct ToolbarBar: View {
                 if !model.transfers.isEmpty { TransfersButton() }
                 SearchField(focused: $searchFocused)
                 Button { model.transferToFolder(model.selection()) } label: {
-                    HStack(spacing: 7) { Image(systemName: "arrow.down.to.line").font(.system(size: 12, weight: .semibold)); Text("Move to Mac") }
+                    // Full label when there is room, the glyph alone when the window is narrow; never taller than the bar's other controls.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 7) { Image(systemName: "arrow.down.to.line").font(.system(size: 12, weight: .semibold)); Text("Move to Mac").lineLimit(1) }
+                            .fixedSize()
+                        Image(systemName: "arrow.down.to.line").font(.system(size: 13, weight: .semibold)).fixedSize()
+                    }
                 }
                 .buttonStyle(BorderedChrome(prominent: true))
+                .fixedSize(horizontal: false, vertical: true)
                 .disabled(model.selectionCount == 0)
                 .help("Move the selection to a folder on this Mac (⇧⌘T). Copy to Mac (⌘S) keeps it on the phone too.")
             }
@@ -290,7 +296,8 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 12)
             if model.state == .connected && !model.transfers.isEmpty {
-                TransfersRow().padding(.horizontal, 12).padding(.bottom, 10)
+                Divider().padding(.horizontal, 12).opacity(0.5)
+                TransfersRow().padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
         .background(Glass(tint: Theme.sidebarGlass, material: .sidebar))
@@ -320,21 +327,28 @@ struct Sidebar: View {
     }
 
     private var groups: [SourceList.Group] {
-        // File sharing off: no volumes, no folders, no cleanup tools; the phone's rows above stay.
-        if !model.filesShared { return [] }
+        // File sharing off: the places stay listed so the Mac still shows where the files are; opening one says
+        // that sharing is off on the phone.
+        // Greyed with a tooltip when the phone has file sharing off, so nothing looks usable that is not.
+        let off = !model.filesShared
+        let offHelp = "Files are off on your phone"
         let favorites = model.favorites.map {
-            SourceList.Row(title: $0.name, symbol: $0.symbol, location: .folder($0.path))
+            SourceList.Row(title: $0.name, symbol: $0.symbol, location: .folder($0.path), help: off ? offHelp : "", dimmed: off)
         }
         let places = model.volumes.map { v in
             SourceList.Row(title: model.name(of: v.rootPath), symbol: Symbol.volume(v), location: .folder(v.rootPath),
-                           help: v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "")
+                           help: off ? offHelp : v.totalBytes > 0 ? "\(Format.bytes(v.freeBytes)) of \(Format.bytes(v.totalBytes)) available" : "",
+                           dimmed: off)
         }
-        var storage = [SourceList.Row(title: "Storage", symbol: "chart.pie", location: .storage, help: "What takes up space")]
+        var storage = [SourceList.Row(title: "Storage", symbol: "chart.pie", location: .storage,
+                                      help: off ? offHelp : "What takes up space", dimmed: off)]
         storage.append(.init(title: "Duplicates", symbol: "square.on.square", location: .duplicates,
-                             help: "Exact copies, burst shots and similar photos"))
-        storage.append(.init(title: "Trash", symbol: "trash", location: .trash))
-        return (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites)])
-            + (places.isEmpty ? [] : [.init(title: "Locations", rows: places)])
+                             help: off ? offHelp : "Exact copies, burst shots and similar photos", dimmed: off))
+        storage.append(.init(title: "Trash", symbol: "trash", location: .trash, help: off ? offHelp : "", dimmed: off))
+        // Files folds away while sharing is off (the rows stay one click away). A lone Locations entry would only
+        // repeat the device card above, which opens the phone itself, so Locations shows for two or more volumes.
+        return (favorites.isEmpty ? [] : [.init(title: "Files", rows: favorites, collapsible: true, collapsed: off)])
+            + (places.count > 1 ? [.init(title: "Locations", rows: places)] : [])
             + [.init(title: "Storage", rows: storage)]
     }
 }
@@ -344,6 +358,18 @@ private struct DeviceCard: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        Button(action: openPhone) { card }
+            .buttonStyle(.plain)
+            .help(model.filesShared ? "Open \(model.deviceName)" : "Overview")
+            .accessibilityHint(model.filesShared ? "Opens the phone's storage" : "Opens the overview")
+    }
+
+    /// The phone's own storage when Files is on, otherwise the Overview (there is nothing to browse).
+    private func openPhone() {
+        if model.filesShared, let root = model.volumes.first?.rootPath { model.go(.folder(root)) } else { model.go(.collections) }
+    }
+
+    private var card: some View {
         HStack(spacing: 10) {
             IconTile(symbol: Symbol.phone, tile: .amber, size: Theme.Size.deviceChip)
             VStack(alignment: .leading, spacing: 3) {
@@ -354,7 +380,7 @@ private struct DeviceCard: View {
                     Text(([model.linkName] + (model.batteryPercent > 0 ? ["\(model.batteryPercent)%"] : [])).filter { !$0.isEmpty }
                         .joined(separator: " · "))
                         .lineLimit(1).monospacedDigit()
-                }.font(Theme.font(Theme.Face.medium, 11.5, fallback: .medium)).foregroundStyle(Theme.textSecondary)
+                }.font(Theme.font(Theme.Face.medium, 12, fallback: .medium)).foregroundStyle(Theme.textSecondary)
             }
             Spacer(minLength: 0)
         }
@@ -482,20 +508,26 @@ private struct FolderState: View {
     }
 }
 
-/// Clear all and Filter apps for the Notifications screen (the category chips are on the screen itself).
+/// App rules and Clear all for the Notifications screen (the category chips are on the screen itself).
 struct NotificationsBar: View {
     @EnvironmentObject var notes: PhoneNotifications
+    @AppStorage(Prefs.showAppRules) private var showRules = false
 
     var body: some View {
         HStack(spacing: 10) {
+            // Only where the panel can show: with notifications off or revoked the screen is a single message.
+            if notes.enabled && notes.access != .revoked {
+                Button { showRules.toggle() } label: {
+                    HStack(spacing: 7) { Image(systemName: "slider.horizontal.3"); Text("App rules") }
+                }
+                .buttonStyle(BorderedChrome(prominent: showRules))
+                .help(showRules ? "Hide the app rules" : "Show which apps send notifications here")
+                .accessibilityAddTraits(showRules ? .isSelected : [])
+            }
             Button { notes.dismiss(notes.log.items.map(\.key)) } label: {
                 HStack(spacing: 7) { Image(systemName: "checkmark.circle"); Text("Clear all") }
             }
             .buttonStyle(BorderedChrome()).disabled(notes.log.items.isEmpty)
-            Button { UserDefaults.standard.set("notifications", forKey: Prefs.tab)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) } label: {
-                HStack(spacing: 7) { Image(systemName: "line.3.horizontal.decrease"); Text("Filter apps") }
-            }.buttonStyle(BorderedChrome())
         }
     }
 }

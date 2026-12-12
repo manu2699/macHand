@@ -70,8 +70,10 @@ struct HubView: View {
                 hero
                 tiles
                 HStack(alignment: .top, spacing: 14) {
-                    if model.filesShared { storage.layoutPriority(1.35) }
+                    if model.filesShared { storage.frame(maxWidth: .infinity, alignment: .topLeading).layoutPriority(1) }
+                    // Full width when there is no storage card beside it (file sharing off).
                     OverviewActivity(drop: model.drop)
+                        .frame(minWidth: 280, idealWidth: 320, maxWidth: model.filesShared ? 420 : .infinity, alignment: .topLeading)
                 }
                 if model.filesShared && model.phoneCan("search.filters") { collections }
             }
@@ -91,8 +93,7 @@ struct HubView: View {
 
     private var hero: some View {
         let volume = model.volumes.first
-        let line = (["Connected over \(model.linkName.isEmpty ? "Wi-Fi" : model.linkName)"]
-                    + (fingerprint.map { ["fingerprint \($0)"] } ?? [])).joined(separator: " · ")
+        let line = "Connected over \(model.linkName.isEmpty ? "Wi-Fi" : model.linkName)"
         return HeroCard {
             HStack(spacing: 22) {
                 RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.Tile.amber.fill)
@@ -101,24 +102,37 @@ struct HubView: View {
                         .foregroundStyle(Theme.Tile.amber.glyph))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(model.deviceName).font(Theme.Font.hero).tracking(-0.5).foregroundStyle(Theme.heroText).lineLimit(1)
+                    Text(model.deviceName).font(Theme.Font.hero).tracking(-0.3).foregroundStyle(Theme.heroText).lineLimit(1)
                     HStack(spacing: 8) {
                         StatusDot(color: Color(nsColor: Theme.NS.success), size: 9)
                         Text(line).font(Theme.font(Theme.Face.medium, 13.5, fallback: .medium)).foregroundStyle(Theme.heroSub)
                             .lineLimit(1).truncationMode(.tail).monospacedDigit()
                     }.padding(.top, 8)
                     HStack(spacing: 8) {
-                        if model.batteryPercent > 0 { Chip(text: "\(model.batteryPercent)%", symbol: "battery.75", tone: .hero) }
                         if let v = volume, v.totalBytes > 0 {
                             Chip(text: "\(Format.bytes(v.freeBytes)) free", symbol: "folder", tone: .hero)
                         }
+                        // The fingerprint is for checking a pairing, not for reading: it lives in the tooltip.
                         Chip(text: "Encrypted", symbol: "lock", tone: .hero)
+                            .help(fingerprint.map { "Fingerprint \($0)" } ?? "End-to-end encrypted")
                     }.padding(.top, 14)
                 }
                 Spacer(minLength: 12)
-                Button { if let v = volume { model.go(.folder(v.rootPath)) } } label: { Text("Open files") }
-                    .buttonStyle(HeroButtonStyle())
-                    .disabled(!model.filesShared || volume == nil)
+                if model.filesShared {
+                    Button { if let v = volume { model.go(.folder(v.rootPath)) } } label: { Text("Open files") }
+                        .buttonStyle(HeroButtonStyle())
+                        .disabled(volume == nil)
+                } else {
+                    // Not a dead button: say what is off and where to turn it on.
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Label("Files are off", systemImage: "lock").font(Theme.font(Theme.Face.semibold, 13, fallback: .semibold))
+                            .foregroundStyle(Theme.heroText)
+                        Text("Turn on Files in macHand on your phone to browse them here.").font(Theme.Font.caption)
+                            .foregroundStyle(Theme.heroSub).multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: 230, alignment: .trailing)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -127,7 +141,7 @@ struct HubView: View {
     // MARK: Feature tiles
 
     private var tiles: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 120), spacing: 14, alignment: .top), count: 4),
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 120), spacing: 14, alignment: .top), count: 3),
                   alignment: .leading, spacing: 14) {
             FeatureTile(symbol: "bell", tile: .amber, title: "Notifications", detail: "Phone alerts as Mac banners",
                         status: notesStatus.text, statusTone: notesStatus.tone,
@@ -139,9 +153,6 @@ struct HubView: View {
                         isOn: clip.capable ? Binding(get: { clip.enabled }, set: { clip.setEnabled($0) }) : nil,
                         open: clip.capable ? { model.go(.clipboard) } : nil)
             DropTile(drop: model.drop)
-            FeatureTile(symbol: "bubble.left", tile: .softMint, title: "Messages", detail: "Read and reply to SMS",
-                        status: "Coming later", statusTone: .neutral)
-                .opacity(0.85)
         }
     }
 
@@ -262,15 +273,15 @@ struct HubView: View {
     }
 }
 
-/// The hero's own button: the inverse of the hero (cream on forest in light, forest on cream in dark), 44 pt.
+/// The hero's own button: the inverse of the hero (cream on forest in light, ink on cream in dark), 34 pt.
 struct HeroButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.Font.button)
             .foregroundStyle(Theme.heroFill)
-            .padding(.horizontal, 20).frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.heroText))
+            .padding(.horizontal, 16).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.heroText))
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
             .contentShape(Rectangle())
     }

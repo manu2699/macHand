@@ -1,6 +1,6 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <!-- Secondary button on the dark scanner: cream 10 % fill, cream 12 % hairline, 16 dp corners (docs/design/redesign). -->
     <corners android:radius="16dp" />
-    <solid android:color="#1AFFF4D6" />
-    <stroke android:width="1dp" android:color="#1FFFF4D6" />
+    <solid android:color="#17E4F0E9" />
+    <stroke android:width="1dp" android:color="#1AE4F0E9" />
 </shape>

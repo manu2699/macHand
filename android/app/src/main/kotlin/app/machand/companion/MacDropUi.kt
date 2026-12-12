@@ -8,21 +8,19 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -36,19 +34,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.machand.companion.ui.Chip
 import app.machand.companion.ui.ChipKind
 import app.machand.companion.ui.Design
-import app.machand.companion.ui.DialogSheet
 import app.machand.companion.ui.FeatureTile
 import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Glyph
@@ -133,40 +128,17 @@ internal fun MacDropPage(openSettings: () -> Unit) {
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { sendUris(it) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { sendUris(it) }
-    var typing by remember { mutableStateOf(false) }
     var guideOpen by remember { mutableStateOf(false) }
+    val tips = remember { ctx.getSharedPreferences("tips", Context.MODE_PRIVATE) }
+    var guideDismissed by remember { mutableStateOf(tips.getBoolean("macdrop_guide_dismissed", false)) }
+    fun dismissGuide() {
+        guideDismissed = true
+        guideOpen = false
+        tips.edit().putBoolean("macdrop_guide_dismissed", true).apply()
+    }
     val mac = MacDrop.macName(ctx)
     val items = "$pending item${if (pending == 1) "" else "s"}"
-
-    PageHeader(
-        "macDrop",
-        subtitle = if (listening > 0) {
-            if (pending > 0) "Sending $items to $mac" else "Connected to $mac"
-        } else {
-            if (pending > 0) "$items waiting for $mac · up to 15 min" else "$mac isn’t connected · items wait up to 15 min"
-        },
-        trailing = { SettingsGear(openSettings) },
-    )
-
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DropArt(mac, listening > 0) }
-    Text("Send to your Mac", Modifier.fillMaxWidth(), style = Type.Header.copy(fontSize = 22.sp), color = t.text, textAlign = TextAlign.Center)
-    Text(
-        "Files land in Downloads on $mac. Text goes to its clipboard.", Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        style = Type.Body, color = t.secondary, textAlign = TextAlign.Center,
-    )
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PrimaryButton("Choose files", Modifier.weight(1f), Icons.Plus) { filePicker.launch("*/*") }
-        SecondaryButton("Photos", Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp), Icons.Image) { photoPicker.launch("image/*") }
-    }
-    TextAction("Send text or a link", Modifier.fillMaxWidth().wrapContentWidth()) { typing = true }
-
-    Glass(onClick = { guideOpen = !guideOpen }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("How to share from other apps", Modifier.weight(1f), style = Type.Title, color = t.text)
-            val turn by androidx.compose.animation.core.animateFloatAsState(if (guideOpen) 90f else 0f, label = "guide-chevron")
-            Glyph(Icons.ChevronRight, t.muted, 18.dp, Modifier.graphicsLayer { rotationZ = turn })
-        }
-    }
+    val GuideSteps: @Composable () -> Unit = {
     androidx.compose.animation.AnimatedVisibility(
         guideOpen,
         enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
@@ -180,14 +152,45 @@ internal fun MacDropPage(openSettings: () -> Unit) {
                 ShareMock(listOf("macHand" to true, "AirDrop" to false, "Messages" to false), "Mac Share menu")
             }
             Step(3, "Where it lands", "On your Mac: files in Downloads, text on the clipboard, links as a banner.")
+            if (!guideDismissed) TextAction("Got it", Modifier.fillMaxWidth().wrapContentWidth()) { dismissGuide() }
         }
     }
-    if (typing) TextDropDialog(onDismiss = { typing = false }) { text ->
-        typing = false
-        ServerService.start(ctx)
-        val app = ctx.applicationContext
-        thread(name = "macdrop-text") { MacDrop.send(app, listOf(MacDrop.Item.Words(text))) }
     }
+    PageHeader(
+        "macDrop",
+        // The Mac's name is on the art below; the subtitle only says how the link is.
+        subtitle = if (listening > 0) {
+            if (pending > 0) "Sending $items" else "Connected"
+        } else {
+            if (pending > 0) "$items waiting · up to 15 min" else "Not connected · items wait up to 15 min"
+        },
+        trailing = { SettingsGear(openSettings) },
+    )
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DropArt(mac, listening > 0) }
+    Text(
+        "Files and photos land in Downloads on your Mac.", Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        style = Type.Body, color = t.secondary, textAlign = TextAlign.Center,
+    )
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PrimaryButton("Choose files", Modifier.weight(1f), Icons.Plus) { filePicker.launch("*/*") }
+        SecondaryButton("Photos", Modifier.weight(1f).padding(end = 3.dp, bottom = 3.dp), Icons.Image) { photoPicker.launch("image/*") }
+    }
+    // Text and links have one home: the Clipboard tab's Send to Mac (and the share sheet below still works for both).
+    Text(
+        "To send text or a link, copy it and use Clipboard.", Modifier.fillMaxWidth(),
+        style = Type.Note, color = t.muted, textAlign = TextAlign.Center,
+    )
+
+    // A one-time tip: "Got it" hides it; a quiet link at the bottom of the page brings it back.
+    if (!guideDismissed) Glass(onClick = { guideOpen = !guideOpen }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tip: share from other apps", Modifier.weight(1f), style = Type.Subtitle, color = t.secondary)
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (guideOpen) 90f else 0f, label = "guide-chevron")
+            Glyph(Icons.ChevronRight, t.muted, 18.dp, Modifier.graphicsLayer { rotationZ = turn })
+        }
+    }
+    if (!guideDismissed) GuideSteps()
 
     SectionLabel("Recent") { if (history.isNotEmpty()) TextAction("Clear") { MacDrop.clearHistory() } }
     Glass(padding = 0.dp) {
@@ -208,6 +211,10 @@ internal fun MacDropPage(openSettings: () -> Unit) {
             Glyph(Icons.ChevronRight, t.muted, 18.dp)
         }
     }
+    if (guideDismissed) {
+        TextAction("How to share from other apps", Modifier.fillMaxWidth().wrapContentWidth()) { guideOpen = !guideOpen }
+        GuideSteps()
+    }
 }
 
 /** The Drop board's art: an amber glow, three ink rings, the Mac on an ink tile and its name on a glass pill. */
@@ -217,19 +224,19 @@ private fun DropArt(mac: String, live: Boolean) {
     val ink = t.text
     val glow = Design.Amber.copy(alpha = if (t.dark) .18f else .30f)
     Box(
-        Modifier.size(250.dp).drawBehind {
+        Modifier.size(150.dp).drawBehind {
             val c = Offset(size.width / 2, size.height / 2)
             drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), c, size.minDimension / 2), size.minDimension / 2, c)
             val sw = 1.5.dp.toPx()
-            listOf(240.dp to .10f, 176.dp to .16f, 112.dp to .26f).forEach { (d, a) ->
+            listOf(144.dp to .10f, 108.dp to .16f, 76.dp to .26f).forEach { (d, a) ->
                 drawCircle(ink.copy(alpha = a), d.toPx() / 2, c, style = Stroke(sw))
             }
         },
         contentAlignment = Alignment.Center,
     ) {
-        Tile(Icons.Laptop, 76.dp, 24.dp, 36.dp)
+        Tile(Icons.Laptop, 56.dp, 18.dp, 28.dp)
         Row(
-            Modifier.align(Alignment.BottomCenter).offset(y = (-6).dp).glass(t, CircleShape, 8.dp).padding(horizontal = 14.dp, vertical = 7.dp),
+            Modifier.align(Alignment.BottomCenter).wrapContentWidth(unbounded = true).widthIn(max = 280.dp).offset(y = (-2).dp).glass(t, CircleShape, 8.dp).padding(horizontal = 14.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             if (live) LiveDot(t.switchOn, 6.dp) else Box(Modifier.size(6.dp).clip(CircleShape).background(t.muted))
@@ -296,29 +303,5 @@ private fun openFolder(ctx: Context) {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(ctx, "Open Files and look in ${MacDrop.FOLDER}", Toast.LENGTH_LONG).show()
-    }
-}
-
-/** Send text or a link: the dialog sheet with one text box. */
-@Composable
-private fun TextDropDialog(onDismiss: () -> Unit, send: (String) -> Unit) {
-    val t = Design.t
-    var text by remember { mutableStateOf("") }
-    DialogSheet(onDismiss) {
-        Text("Send text or a link", style = Type.DialogTitle, color = t.text, textAlign = TextAlign.Center)
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(RoundedCornerShape(16.dp)).background(t.chip)
-                .border(1.dp, t.glassEdge, RoundedCornerShape(16.dp)).padding(14.dp),
-        ) {
-            if (text.isEmpty()) Text("Paste or type here", style = Type.Body, color = t.muted)
-            BasicTextField(
-                text, { text = it }, Modifier.fillMaxWidth(), textStyle = Type.Body.copy(color = t.text),
-                cursorBrush = SolidColor(t.text), minLines = 2,
-            )
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            TextAction("Cancel", color = t.secondary, onClick = onDismiss)
-            PrimaryButton("Send", Modifier, Icons.Send, enabled = text.isNotBlank()) { if (text.isNotBlank()) send(text.trim()) }
-        }
     }
 }

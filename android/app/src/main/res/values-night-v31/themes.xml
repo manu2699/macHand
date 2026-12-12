@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark mode: the deep forest ground (Design.kt), so there is no cream flash before a dark UI. The icon keeps its cream tile. -->
+    <!-- Dark mode: the near-black ground (Design.kt), so there is no cream flash before a dark UI. The icon keeps its cream tile. -->
     <style name="Theme.MacHand" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
-        <item name="android:windowSplashScreenBackground">#091B15</item>
+        <item name="android:windowSplashScreenBackground">#0A0E0C</item>
     </style>
 </resources>

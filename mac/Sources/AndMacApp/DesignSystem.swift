@@ -71,7 +71,7 @@ enum Fonts {
     static var title: NSFont { Theme.nsFont(Theme.Face.display, 15, fallback: .bold) }
     /// 12 pt Inter Medium: grid names, gallery text.
     static var label: NSFont { Theme.NSFonts.caption }
-    /// 11.5 pt Inter: metadata.
+    /// 12 pt Inter: metadata.
     static var caption: NSFont { Theme.NSFonts.meta }
 }
 
@@ -95,30 +95,30 @@ enum Tint {
 // MARK: - Controls
 //
 // Five, and no others:
-//   primary      the one thing a screen is asking for: solid forest (cream in dark), 3 pt amber offset shadow, Return
+//   primary      the one thing a screen is asking for: solid forest (cream in dark), 2 pt amber offset shadow, Return
 //   secondary    every other push button: soft forest 7 % fill, hairline edge
 //   destructive  removes something that cannot be undone from here
 //   inline       borderless: icon buttons and quiet text actions inside bars, rows and toasts
-//   toolbar      the small 34 pt versions (`BorderedChrome`) in the 60 pt bar
+//   toolbar      the small 30 pt versions (`BorderedChrome`) in the 60 pt bar
 // The offset shadow is the design's signature: only the hero and the primary button carry it.
 
 extension View {
     func primaryButton() -> some View { buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction) }
     func secondaryButton() -> some View { buttonStyle(SecondaryButtonStyle()) }
     /// Secondary beside the controls of a form.
-    func formButton() -> some View { buttonStyle(BorderedChrome(height: 28)) }
+    func formButton() -> some View { buttonStyle(BorderedChrome(height: 26)) }
     /// Compact secondary, for bars and popovers.
-    func smallButton() -> some View { buttonStyle(BorderedChrome(height: 28)) }
+    func smallButton() -> some View { buttonStyle(BorderedChrome(height: 26)) }
     func destructiveButton() -> some View { buttonStyle(SecondaryButtonStyle(destructive: true)) }
     func inlineButton() -> some View { buttonStyle(.borderless) }
     /// The design's switch: the system switch in the palette's green.
-    func brandSwitch() -> some View { toggleStyle(.switch).tint(Theme.switchOn) }
+    func brandSwitch() -> some View { toggleStyle(BrandSwitchStyle()) }
 }
 
-/// Solid primary: 40 pt, radius 12, Inter SemiBold 14, the hard 3 pt amber shadow drawn as a second shape.
+/// Solid primary: 34 pt, radius 10, Inter SemiBold 13, the hard 2 pt amber shadow drawn as a second shape.
 struct PrimaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 40
-    var radius: CGFloat = 12
+    var height: CGFloat = 34
+    var radius: CGFloat = 10
     /// The amber offset shadow; off for the small primaries of toolbars and rows.
     var offsetShadow = true
     @Environment(\.isEnabled) private var enabled
@@ -127,31 +127,31 @@ struct PrimaryButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed && enabled
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return configuration.label
-            .font(height < 36 ? Theme.Font.control : Theme.Font.button)
+            .font(Theme.Font.button)
             .foregroundStyle(Theme.primaryText)
-            .padding(.horizontal, height < 36 ? 14 : 20)
+            .padding(.horizontal, 16)
             .frame(minHeight: height)
             .background(shape.fill(Theme.primaryFill))
-            .offset(x: pressed && offsetShadow ? 2 : 0, y: pressed && offsetShadow ? 2 : 0)
+            .offset(x: pressed && offsetShadow ? 1 : 0, y: pressed && offsetShadow ? 1 : 0)
             .background {
-                if offsetShadow && enabled { shape.fill(Theme.amber).offset(x: 3, y: 3) }
+                if offsetShadow && enabled { shape.fill(Theme.amber).offset(x: 2, y: 2) }
             }
-            .padding(.trailing, offsetShadow ? 3 : 0).padding(.bottom, offsetShadow ? 3 : 0)
+            .padding(.trailing, offsetShadow ? 2 : 0).padding(.bottom, offsetShadow ? 2 : 0)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
     }
 }
 
-/// Soft secondary: 40 pt, radius 12, forest 7 % (cream 10 % in dark), hairline edge.
+/// Soft secondary: 34 pt, radius 10, forest 7 % (cream 10 % in dark), hairline edge.
 struct SecondaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 40
-    var radius: CGFloat = 12
+    var height: CGFloat = 34
+    var radius: CGFloat = 10
     var destructive = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(height < 36 ? Theme.Font.control : Theme.Font.button)
+            .font(Theme.Font.button)
             .foregroundStyle(destructive ? Theme.error : Theme.text)
             .padding(.horizontal, 18)
             .frame(minHeight: height)
@@ -469,4 +469,26 @@ enum Format {
     }
 
     static func count(_ n: Int, _ noun: String) -> String { "\(n.formatted()) \(noun)\(n == 1 ? "" : "s")" }
+}
+
+
+/// The boards' switch: a flat capsule, mint when on, a soft track when off, a cream knob. Drawn by hand because the
+/// native switch greys out in a background window and mutes its tint on glass.
+struct BrandSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        Button { configuration.isOn.toggle() } label: {
+            Capsule().fill(on ? Theme.switchOn : Theme.text.opacity(0.22))
+                .frame(width: 40, height: 24)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle().fill(Color.white).frame(width: 18, height: 18).padding(3)
+                        .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+                }
+                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: on)
+                .opacity(enabled ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
 }

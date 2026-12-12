@@ -1,5 +1,6 @@
 package app.machand.companion
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -18,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -26,7 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.andmac.proto.NotificationApp
 import app.machand.companion.ui.CircleButton
@@ -36,6 +43,7 @@ import app.machand.companion.ui.FeatureTile
 import app.machand.companion.ui.FilterChip
 import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Icons
+import app.machand.companion.ui.LetterTile
 import app.machand.companion.ui.ListDivider
 import app.machand.companion.ui.ListRow
 import app.machand.companion.ui.PageHeader
@@ -67,12 +75,12 @@ internal fun NotificationsAccessAlert(preview: String? = null) {
     val granted = realGranted && preview != "home-revoked"
     if (granted) return
     if (!notificationAccessEverGranted(ctx) && preview != "home-revoked") return
-    ErrorCard("Notification sync stopped", "Notification access was turned off.") {
+    ErrorCard("Notifications stopped", "Notification access was turned off.") {
         PrimaryButton("Turn it back on") { openAccessSettings(ctx) }
     }
 }
 
-/** Home tile: whether notifications reach the Mac, with the switch. Opens the Alerts tab. */
+/** Home tile: whether notifications reach the Mac, with the switch. Opens the Notifications tab (labelled Alerts in the tab bar). */
 @Composable
 internal fun NotificationsTile(preview: String? = null, modifier: Modifier = Modifier, open: () -> Unit) {
     val realGranted by NotificationHub.granted.collectAsState()
@@ -107,10 +115,44 @@ private fun ago(ms: Long): String = when {
     else -> "${ms / 3_600_000}h ago"
 }
 
-/** Letter tiles cycle the flat palette; null is the ink tile. */
+/** The icons already loaded, newest kept: scrolling a list of 170 apps asks PackageManager once per app. */
+private object AppIcons {
+    private val cache = object : android.util.LruCache<String, ImageBitmap>(256) {}
+    private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun peek(pkg: String): ImageBitmap? = cache.get(pkg)
+    fun known(pkg: String) = pkg in missing
+
+    /** The app's own launcher icon at 96 px, or null when the phone has none (uninstalled, hidden). */
+    fun load(ctx: android.content.Context, pkg: String): ImageBitmap? {
+        cache.get(pkg)?.let { return it }
+        return runCatching {
+            val d = ctx.packageManager.getApplicationIcon(pkg)
+            val px = 96
+            val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, px, px)
+            d.draw(android.graphics.Canvas(bitmap))
+            bitmap.asImageBitmap().also { cache.put(pkg, it) }
+        }.getOrNull().also { if (it == null) missing.add(pkg) }
+    }
+}
+
+/** An app's real icon in a rounded square, loaded off the main thread; the letter tile shows until it is there. */
+@Composable
+private fun AppIcon(pkg: String, letter: String, tile: Color?) {
+    val app = LocalContext.current.applicationContext
+    val icon by produceState(AppIcons.peek(pkg), pkg) {
+        if (value == null && !AppIcons.known(pkg)) value = withContext(Dispatchers.IO) { AppIcons.load(app, pkg) }
+    }
+    val img = icon
+    if (img == null) LetterTile(letter, tile)
+    else Image(img, null, Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)))
+}
+
+/** Letter tiles cycle the flat palette; null is the ink tile. They stand in while an icon loads or when there is none. */
 private val TILES: List<Color?> = listOf(Design.Amber, Design.Mint, Design.Coral, Design.SoftMint, null, Design.SoftAmber)
 
-/** A bulk change on the Alerts tab that the owner can take back for a few seconds: each app's state before it. */
+/** A bulk change on the Notifications screen that the owner can take back for a few seconds: each app's state before it. */
 internal data class RulesUndo(val text: String, val before: Map<String, Boolean>)
 
 internal object AppsUndo {
@@ -163,13 +205,21 @@ private fun UndoBarBody(shown: RulesUndo) {
     }
 }
 
+/** Lets a child reach [by] past the page padding on both sides: for rows that scroll edge to edge. */
+private fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx() * 2
+    val wide = constraints.maxWidth + extra
+    val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-by.roundToPx(), 0) }
+}
+
 private const val ALL = "All"
 private const val ON = "On"
 private const val ESSENTIALS = "Essentials"
 private val TABS = listOf(ALL, ON, ESSENTIALS) + AppGroups.Group.entries.map { it.label }
 
 /**
- * The Alerts tab (006/008): notification sync on or off, which apps send, essentials in one tap, a filter per kind
+ * The Notifications screen, the "Alerts" tab (006/008): sync on or off, which apps send, essentials in one tap, a filter per kind
  * of app with Select all for it, one switch per app, and calls.
  */
 @Composable
@@ -191,7 +241,7 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
     DisposableEffect(Unit) { onDispose { AppsUndo.pending.value = null } }
     val t = Design.t
 
-    PageHeader("Alerts", subtitle = "Phone notifications on your Mac") {
+    PageHeader("Notifications", subtitle = "Phone notifications on your Mac") {
         CircleButton(if (searching) Icons.Close else Icons.Search, if (searching) "Close search" else "Search apps") {
             searching = !searching
             if (!searching) query = ""
@@ -203,12 +253,18 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
     }
 
     val list = apps
+    // The chips scroll edge to edge (the page padding is 18 dp), with the same padding inside, so the last chip is
+    // never cut at the page margin and a half-visible chip hints that the row scrolls.
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().bleed(18.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) { TABS.forEach { name -> FilterChip(name, name == tab) { tab = name } } }
 
-    val shown = list.orEmpty().filter { a ->
+    // Apps that are on come first, then the suggested ones, then A to Z. The "on" set is taken when the list or the
+    // filter changes, so flipping a switch does not make its row jump away under the finger.
+    val lead = remember(tab, list == null) { list.orEmpty().filter { it.enabled }.map { it.package_name }.toSet() }
+    val order = compareBy<NotificationApp>({ if (it.package_name in lead) 0 else if (it.suggested) 1 else 2 }, { it.name.lowercase() })
+    val shown = list.orEmpty().sortedWith(order).filter { a ->
         (query.isBlank() || a.name.contains(query, ignoreCase = true)) && when (tab) {
             ALL -> true
             ON -> a.enabled
@@ -224,9 +280,9 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     when {
-                        !enabled -> "Notification sync is off"
+                        !enabled -> "Notifications are off"
                         list != null -> "Syncing ${list.count { it.enabled }} of ${list.size} apps"
-                        else -> "Notification sync is on"
+                        else -> "Notifications are on"
                     },
                     style = Type.CardTitle, color = t.text,
                 )
@@ -242,17 +298,22 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
             Switch(enabled, { NotificationHub.setMirrorEnabled(it) }, enabled = granted)
         }
         if (list != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             ListDivider()
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The overall count is in the title above; this line only says what Select all applies to.
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (query.isBlank()) "$shownOn of ${shown.size} on" else "${shown.size} ${if (shown.size == 1) "match" else "matches"} · $shownOn on",
+                    when {
+                        query.isNotBlank() -> "${shown.size} ${if (shown.size == 1) "match" else "matches"} · $shownOn on"
+                        tab != ALL -> "$shownOn of ${shown.size} in $tab"
+                        else -> ""
+                    },
                     style = Type.Note, color = t.secondary, modifier = Modifier.weight(1f),
                 )
-                TextAction("Select all", color = if (shownOn < shown.size) t.accent else t.muted) {
+                TextAction("Select all", color = if (shownOn < shown.size) t.accent else t.muted, vertical = 6.dp) {
                     AppsUndo.bulk(shown, true) { "Turned on ${countApps(it)}" }
                 }
-                TextAction("Deselect all", color = if (shownOn > 0) t.accent else t.muted) {
+                TextAction("Deselect all", color = if (shownOn > 0) t.accent else t.muted, vertical = 6.dp) {
                     AppsUndo.bulk(shown, false) { "Turned off ${countApps(it)}" }
                 }
             }
@@ -267,12 +328,9 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
     val essentials = list.filter { it.essential.isNotEmpty() }
     if (essentials.isNotEmpty() && tab != ESSENTIALS) {
         val off = essentials.count { !it.enabled }
-        Glass {
-            if (off == 0) {
-                TileRow(Icons.Check, "Essentials are on", countApps(essentials.size), tileColor = Design.Mint) {
-                    TextAction("See which") { tab = ESSENTIALS; query = "" }
-                }
-            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Only while something is off: "Essentials are on" repeated the count above and the Essentials chip.
+        if (off > 0) Glass {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TileRow(
                     Icons.Bell, "Essentials · ${countApps(essentials.size)}",
                     "Messaging, calls, email, calendar · $off off", tileColor = Design.Amber,
@@ -293,9 +351,11 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
                 if (i > 0) ListDivider()
                 val note = if (tab == ESSENTIALS) a.essential.let { if (it == AppGroups.Reason.Banking.label) "$it · sent this week" else it }
                 else if (a.suggested) "Suggested" else null
+                val letter = a.name.firstOrNull()?.uppercase() ?: "?"
+                val tile = TILES[(a.package_name.hashCode() and 0x7fffffff) % TILES.size]
                 ListRow(
-                    null, a.name, note, tileColor = TILES[(a.package_name.hashCode() and 0x7fffffff) % TILES.size],
-                    letter = a.name.firstOrNull()?.uppercase() ?: "?",
+                    null, a.name, note, tileColor = tile, letter = letter,
+                    leading = { AppIcon(a.package_name, letter, tile) },
                 ) { Switch(a.enabled, { NotificationHub.setRule(a.package_name, it) }, compact = true) }
             }
             if (shown.isEmpty()) Text(

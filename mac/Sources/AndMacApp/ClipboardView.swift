@@ -9,26 +9,37 @@ struct ClipboardView: View {
     @EnvironmentObject var clip: PhoneClipboard
     @AppStorage(PhoneClipboard.Pref.enabled) private var enabled = true
     @AppStorage(PhoneClipboard.Pref.autoApply) private var autoApply = false
+    @AppStorage("clipboardHowOpen") private var howOpen = false
     /// An object, not `@State`: the macro that property wrapper became is missing from the command line tools.
-    private final class Pick: ObservableObject { @Published var id: String? }
+    private final class Pick: ObservableObject {
+        @Published var id: String?
+        /// The tab: items that came from the phone, or that were copied on this Mac.
+        @Published var fromPhone = true
+    }
     @StateObject private var pick = Pick()
 
-    private var chosen: ClipboardHistory.Entry? {
-        clip.history.entries.first { $0.id == pick.id } ?? clip.history.entries.first
-    }
+    /// The items of the open tab, newest first.
+    private var entries: [ClipboardHistory.Entry] { clip.history.entries.filter { $0.fromPhone == pick.fromPhone } }
+    private var chosen: ClipboardHistory.Entry? { entries.first { $0.id == pick.id } ?? entries.first }
 
     var body: some View {
         if !clip.capable {
             StateView(symbol: "doc.on.clipboard", title: "Clipboard Needs a Newer macHand App",
                       message: "Update the macHand app on the phone to share the clipboard.")
         } else {
-            GeometryReader { box in
-                HStack(alignment: .top, spacing: 22) {
-                    history.frame(width: box.size.width > 860 ? 400 : max(260, box.size.width * 0.42))
-                    ScrollView { side.padding(.bottom, 4) }.frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 8) {
+                    FilterChip(title: "From phone", selected: pick.fromPhone) { pick.fromPhone = true }
+                    FilterChip(title: "From Mac", selected: !pick.fromPhone) { pick.fromPhone = false }
                 }
-                .padding(24)
+                GeometryReader { box in
+                    HStack(alignment: .top, spacing: 22) {
+                        history.frame(width: box.size.width > 860 ? 400 : max(260, box.size.width * 0.42))
+                        ScrollView { side.padding(.bottom, 4) }.frame(maxWidth: .infinity)
+                    }
+                }
             }
+            .padding(24)
         }
     }
 
@@ -37,20 +48,21 @@ struct ClipboardView: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                SectionLabel(text: "History · last 24 hours")
+                SectionLabel(text: pick.fromPhone ? "From your phone · last 24 hours" : "From this Mac · last 24 hours")
                 Spacer()
                 Button("Clear") { clip.clearHistory() }.buttonStyle(.plain).font(Theme.Font.caption)
                     .foregroundStyle(Theme.accentText).disabled(clip.history.entries.isEmpty)
             }
             .padding(.leading, 6).padding(.bottom, 10)
-            if clip.history.entries.isEmpty {
-                Text(enabled ? "Nothing has been shared yet." : "Clipboard sharing is off.")
+            if entries.isEmpty {
+                Text(!enabled ? "Clipboard sharing is off."
+                     : pick.fromPhone ? "Nothing has come from the phone yet." : "Nothing has been copied on this Mac yet.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.horizontal, 6).padding(.vertical, 8)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(clip.history.entries) { entry in
+                        ForEach(entries) { entry in
                             ClipRow(entry: entry, selected: entry.id == chosen?.id) { pick.id = entry.id }
                         }
                     }
@@ -65,21 +77,9 @@ struct ClipboardView: View {
     private var side: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let entry = chosen { detail(entry) }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 10) {
-                    Text("Apply items from the phone automatically").font(Theme.Font.bodyMedium).foregroundStyle(Theme.text)
-                    Spacer(minLength: 8)
-                    Toggle("Apply items from the phone automatically", isOn: $autoApply).labelsHidden().brandSwitch()
-                }
-                Text("Otherwise a banner offers Copy.").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
-                Text("Copy on the Mac and the phone clipboard updates by itself. From the phone, use **Share ▸ Send to Mac**, the Quick Settings tile, or the button in the companion app. Android does not let apps read the clipboard in the background.")
-                    .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
-            .disabled(!enabled)
-            .glassCard(radius: 18, padding: 16)
+            if pick.fromPhone { fromPhoneCard } else { toPhoneCard }
 
-            if clip.phoneApplies == false && enabled {
+            if clip.phoneApplies == false && enabled && !pick.fromPhone {
                 Label("The phone has “Mac to phone” turned off, so copies here are not applied there. Turn it on in the app’s Clipboard tab.",
                       systemImage: "exclamationmark.triangle")
                     .font(Theme.Font.caption).foregroundStyle(Theme.warnChipText)
@@ -89,15 +89,57 @@ struct ClipboardView: View {
             if !clip.problem.isEmpty {
                 Text(clip.problem).font(Theme.Font.caption).foregroundStyle(Tint.error)
             }
-            HStack(spacing: 10) {
-                Image(systemName: "lock.shield").accessibilityHidden(true)
-                Text("Passwords and one-time codes are detected and never shared.").font(Theme.font(Theme.Face.medium, 12.5, fallback: .medium))
-            }
-            .foregroundStyle(Theme.okChipText)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.okChipFill))
+            howItWorks
         }
+    }
+
+    /// The explanations, said once and folded until asked for: how items travel, and what is never shared.
+    private var howItWorks: some View {
+        DisclosureGroup(isExpanded: $howOpen) {
+            VStack(alignment: .leading, spacing: 6) {
+                if pick.fromPhone {
+                    Text("From the phone, use **Share ▸ Send to Mac**, the Quick Settings tile, or the button in the companion app. Android does not let apps read the clipboard in the background.")
+                } else {
+                    Text("Copy on the Mac and the phone clipboard updates by itself. Nothing to tap.")
+                }
+                Text("Passwords and one-time codes are detected and never shared.")
+            }
+            .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 8)
+        } label: {
+            Label("How it works", systemImage: "info.circle").font(Theme.Font.bodyStrong).foregroundStyle(Theme.textSecondary)
+        }
+        .tint(Theme.textSecondary)
+        .glassCard(radius: 18, padding: 14)
+    }
+
+    /// Phone to Mac: how items arrive, and the switch that applies them without a banner.
+    private var fromPhoneCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text("Copy phone items without asking").font(Theme.Font.bodyMedium).foregroundStyle(Theme.text)
+                Spacer(minLength: 8)
+                Toggle("Copy phone items without asking", isOn: $autoApply).labelsHidden().brandSwitch()
+            }
+            Text("Otherwise a banner offers Copy.").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+        }
+        .disabled(!enabled)
+        .glassCard(radius: 18, padding: 16)
+    }
+
+    /// Mac to phone: what happens, as a status line. The one switch for sharing lives in the toolbar, so the two
+    /// tabs do not carry near-identical toggles.
+    private var toPhoneCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(enabled ? "Mac to phone is automatic" : "Mac to phone is off",
+                  systemImage: enabled ? "checkmark.circle" : "pause.circle")
+                .font(Theme.Font.bodyMedium).foregroundStyle(Theme.text)
+            Text(enabled ? "Whatever you copy here is on the phone's clipboard a moment later."
+                         : "Turn on Share clipboard in the toolbar. It also stops items arriving from the phone.")
+                .font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 18, padding: 16)
     }
 
     private func detail(_ entry: ClipboardHistory.Entry) -> some View {
@@ -118,17 +160,20 @@ struct ClipboardView: View {
                 .padding(.top, 22)
                 Text("Image · \(entry.width) × \(entry.height)").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).padding(.top, 10)
             } else {
-                Text(entry.text).font(Theme.font(Theme.Face.display, 22, fallback: .bold)).tracking(-0.3)
+                Text(entry.text).font(Theme.Font.cardTitle)
                     .foregroundStyle(Theme.text).lineLimit(8).textSelection(.enabled).padding(.top, 22)
             }
             Text(entry.fromPhone ? "Copied on \(model.deviceName). Paste anywhere on your Mac." : "Copied on this Mac and sent to \(model.deviceName).")
                 .font(Theme.Font.body).foregroundStyle(Theme.textSecondary).padding(.top, 10)
             HStack(spacing: 10) {
-                Button { clip.copy(entry) } label: { Label("Copy to Mac", systemImage: "doc.on.doc") }
-                    .buttonStyle(PrimaryButtonStyle())
-                Button { clip.resend(entry) } label: { Label("Send to phone", systemImage: "paperplane") }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(!enabled)
+                if entry.fromPhone {
+                    Button { clip.copy(entry) } label: { Label("Copy to Mac", systemImage: "doc.on.doc") }
+                        .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    Button { clip.resend(entry) } label: { Label("Send to phone again", systemImage: "paperplane") }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!enabled)
+                }
             }
             .padding(.top, 22)
         }
@@ -200,6 +245,7 @@ struct ClipboardBar: View {
         HStack(spacing: 10) {
             if clip.capable {
                 Text("Share clipboard").font(Theme.font(Theme.Face.medium, 13, fallback: .medium)).foregroundStyle(Theme.textSecondary)
+                    .help("Both directions: copies from this Mac go to the phone, and items from the phone are accepted")
                 Toggle("Share clipboard with \(model.deviceName)", isOn: Binding(get: { enabled }, set: { enabled = $0; clip.setEnabled($0) }))
                     .labelsHidden().brandSwitch()
             }
@@ -306,7 +352,7 @@ struct ClipboardSettings: View {
             Toggle("Share the clipboard with the phone", isOn: Binding(get: { enabled }, set: { enabled = $0; clip.setEnabled($0) }))
             Toggle("Copies made on this Mac go to the phone", isOn: $toPhone).disabled(!enabled)
             Toggle("Accept items sent from the phone", isOn: $fromPhone).disabled(!enabled)
-            Toggle("Apply items from the phone automatically", isOn: $autoApply).disabled(!enabled || !fromPhone)
+            Toggle("Copy phone items without asking", isOn: $autoApply).disabled(!enabled || !fromPhone)
             SettingsNote("Off: a banner offers Copy and nothing changes on the pasteboard until you choose it.")
             Divider()
             Toggle("Keep clipboard history on this Mac", isOn: Binding(get: { history }, set: { history = $0; clip.setKeepsHistory($0) }))

@@ -39,8 +39,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -102,7 +100,7 @@ import app.machand.companion.ui.DialogSheet
 import app.machand.companion.ui.Glass
 import app.machand.companion.ui.Glyph
 import app.machand.companion.ui.HeroCard
-import app.machand.companion.ui.HeroChip
+import app.machand.companion.ui.HeroMenu
 import app.machand.companion.ui.Icons
 import app.machand.companion.ui.InfoBanner
 import app.machand.companion.ui.ListDivider
@@ -110,7 +108,6 @@ import app.machand.companion.ui.ListRow
 import app.machand.companion.ui.LiveDot
 import app.machand.companion.ui.LocalStagger
 import app.machand.companion.ui.MachandTheme
-import app.machand.companion.ui.OutlinedButton
 import app.machand.companion.ui.PageHeader
 import app.machand.companion.ui.PillLabel
 import app.machand.companion.ui.PrimaryButton
@@ -136,15 +133,19 @@ import app.machand.server.PairedPeer
 import app.machand.server.PairingManager
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    /** Leaving macHand with Back is closing it: File sharing goes back off (a rotation is not leaving). */
+    override fun onDestroy() {
+        if (isFinishing) FileSharing.reset()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -158,7 +159,7 @@ private enum class Step { Alerts, Files, Access, Places }
 
 /**
  * Pushed pages. [Notifications], [Clipboard] and [MacDrop] are not pages: Home and Settings ask for them and the
- * Alerts, Clipboard or Drop tab opens instead.
+ * Alerts (Notifications), Clipboard or macDrop tab opens instead.
  */
 private enum class Page { None, PairedMacs, Background, Notifications, Clipboard, MacDrop, Files, Settings }
 
@@ -327,10 +328,10 @@ private fun notificationsAllowed(ctx: Context) = allowed(ctx, Manifest.permissio
 private fun BrandMark(size: Dp, modifier: Modifier = Modifier) =
     Image(painterResource(R.drawable.ic_brand_mark), null, modifier.size(size))
 
-/** The mark on its tile: cream in light, forest in dark (brand/icon.svg and its dark variant). */
+/** The mark on its tile: cream in light, near black in dark (brand/icon.svg and its dark variant). */
 @Composable
 private fun BrandTile(size: Dp) {
-    val bg = if (Design.t.dark) Color(0xFF1B4A3B) else Design.Cream
+    val bg = if (Design.t.dark) Color(0xFF1F2A25) else Design.Cream
     Box(Modifier.size(size).clip(RoundedCornerShape(size * .22f)).background(bg), contentAlignment = Alignment.Center) { BrandMark(size * .86f) }
 }
 
@@ -341,7 +342,7 @@ private fun BrandHeader(trailing: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         BrandTile(40.dp)
-        Text("macHand", Modifier.weight(1f), style = Type.HeroName.copy(fontSize = 19.sp), color = Design.t.text)
+        Text("macHand", Modifier.weight(1f), style = Type.HeroName, color = Design.t.text)
         trailing()
     }
 }
@@ -408,12 +409,8 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 }
 
 @Composable
-private fun HomeHeader(peers: Int, openSettings: () -> Unit) {
-    PageHeader(
-        greeting(),
-        subtitle = when (peers) { 0 -> "Not paired yet"; 1 -> "Paired with 1 Mac"; else -> "Paired with $peers Macs" },
-        trailing = { SettingsGear(openSettings) },
-    )
+private fun HomeHeader(openSettings: () -> Unit) {
+    PageHeader(greeting(), trailing = { SettingsGear(openSettings) })
 }
 
 @Composable
@@ -428,12 +425,11 @@ private fun HomeTab(
     val turnOff = { Prefs.setWanted(ctx, false); ServerService.stop(ctx) }
     val running = status.running || preview?.startsWith("home-") == true
     val paired = peers.isNotEmpty() || preview?.startsWith("home-") == true
-    val shownPeers = if (peers.isEmpty() && paired) 1 else peers.size
     val openSettings = { open(Page.Settings) }
 
     when {
         !hasFiles -> {
-            HomeHeader(shownPeers, openSettings)
+            HomeHeader(openSettings)
             Glass {
                 TileRow(Icons.Folder, "Allow file access", "Your Mac needs it to show this phone’s photos, videos and documents.", tileColor = Design.SoftMint)
                 PrimaryButton("Allow access", Modifier.fillMaxWidth().padding(top = 14.dp)) {
@@ -443,7 +439,7 @@ private fun HomeTab(
             TextAction("Show setup again", Modifier.fillMaxWidth().wrapContentWidth(), onClick = retry)
         }
         !running && !adding -> {
-            HomeHeader(shownPeers, openSettings)
+            HomeHeader(openSettings)
             StateHero("macHand is off", "Turn it on so your Mac can find this phone.", live = false)
             PrimaryButton("Turn on") { Prefs.setWanted(ctx, true); ServerService.start(ctx) }
             if (status.error.isNotEmpty()) Text("Couldn’t turn on. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -452,23 +448,24 @@ private fun HomeTab(
             ConnectMac(status, preview, cancel = if (adding) ({ setAdding(false) }) else null, openSettings = openSettings) { setAdding(false) }
         }
         here.isNotEmpty() -> {
-            HomeHeader(shownPeers, openSettings)
-            ConnectedHero(here.first().name, here.size, here.first().fingerprint, preview)
+            HomeHeader(openSettings)
+            ConnectedHero(here.first().name, here.size, here.first().fingerprint, preview) { ServerState.disconnectAll?.invoke() }
             TransfersCard(preview)
             NotificationsAccessAlert(preview)
             FeatureTiles(preview, open)
             BatteryCard(preview)
             RecentActivity(open)
-            Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Disconnect") { ServerState.disconnectAll?.invoke() } }
         }
         else -> {
-            HomeHeader(shownPeers, openSettings)
-            StateHero("Looking for ${peers.firstOrNull()?.name ?: "your Mac"}", "Open macHand on your Mac. It connects by itself on the same Wi-Fi.", live = true)
+            HomeHeader(openSettings)
+            StateHero(
+                "Looking for ${peers.firstOrNull()?.name ?: "your Mac"}", "Open macHand on your Mac. It connects by itself on the same Wi-Fi.", live = true,
+                menu = listOf("Turn off" to turnOff),
+            )
             NotificationsAccessAlert(preview)
             FeatureTiles(preview, open)
             BatteryCard(preview)
             RecentActivity(open)
-            Column(Modifier.padding(top = 4.dp)) { OutlinedButton("Turn off", onClick = turnOff) }
         }
     }
 }
@@ -499,12 +496,12 @@ private fun FilesTile(modifier: Modifier, open: () -> Unit) {
         Icons.Folder, Design.SoftMint, "Files",
         if (!sharing) "Off" else if (total > 0) "${gb(used)} of ${gb(total)} used" else "Browse from your Mac",
         modifier, onClick = open,
-    )
+    ) { Switch(sharing, { FileSharing.set(ctx, it) }, compact = true) }
 }
 
 /** The hero for the states without a connected Mac: off, or looking for it. */
 @Composable
-private fun StateHero(title: String, text: String, live: Boolean) {
+private fun StateHero(title: String, text: String, live: Boolean, menu: List<Pair<String, () -> Unit>>? = null) {
     val t = Design.t
     HeroCard {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -516,21 +513,16 @@ private fun StateHero(title: String, text: String, live: Boolean) {
                     Text(text, style = Type.Note.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = t.heroSub)
                 }
             }
+            if (menu != null) HeroMenu(menu)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectedHero(name: String, count: Int, fingerprint: String, preview: String?) {
-    val ctx = LocalContext.current
+private fun ConnectedHero(name: String, count: Int, fingerprint: String, preview: String?, disconnect: () -> Unit) {
     val t = Design.t
     val views by ServerState.views.collectAsState()
     val speed by ServerState.speed.collectAsState()
-    val sharing by FileSharing.enabled(ctx).collectAsState()
-    val mirror by NotificationHub.mirrorEnabled.collectAsState()
-    val granted by NotificationHub.granted.collectAsState()
-    val apply by ClipboardHub.applyFromMac.collectAsState()
     val view = views[fingerprint]
     val line = if (preview == "home-connected" || preview == "home-revoked") "Wi-Fi · 42 MB/s · in DCIM / Camera" else listOfNotNull(
         if (view?.usb == true) "USB" else "Wi-Fi",
@@ -541,7 +533,7 @@ private fun ConnectedHero(name: String, count: Int, fingerprint: String, preview
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Tile(Icons.Laptop, 46.dp, 12.dp, 23.dp, color = Design.Amber)
             Column(Modifier.weight(1f)) {
-                Text(name, style = Type.HeroName, color = t.heroText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = Type.HeroName, color = t.heroText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Design.Mint))
                     Text(
@@ -551,16 +543,7 @@ private fun ConnectedHero(name: String, count: Int, fingerprint: String, preview
                     )
                 }
             }
-        }
-        val chips = listOfNotNull(
-            if (sharing) "Files ready" to Icons.Folder else null,
-            if (mirror && (granted || preview == "home-connected")) "Alerts on" to Icons.Bell else null,
-            if (apply) "Clipboard live" to Icons.Clipboard else null,
-        )
-        if (chips.isNotEmpty()) {
-            FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                chips.forEach { (text, icon) -> HeroChip(text, icon) }
-            }
+            HeroMenu(listOf("Disconnect" to disconnect))
         }
     }
 }
@@ -615,8 +598,8 @@ private fun FilesPage(hasFiles: Boolean, back: () -> Unit, grant: () -> Unit) {
     }
     Glass {
         TileRow(
-            Icons.Folder, "File sharing",
-            if (sharing) "Your Mac can browse and open files" else "Off · your Mac can’t see your files", tileColor = Design.SoftMint,
+            Icons.Folder, "Files",
+            if (sharing) "Your Mac can browse this phone" else "Off · your Mac can’t see your files", tileColor = Design.SoftMint,
         ) { Switch(sharing, { FileSharing.set(ctx, it) }) }
     }
     StorageCard()
@@ -729,7 +712,7 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
         Text("Pair with your Mac", Modifier.padding(top = 18.dp, start = 4.dp, end = 4.dp).appear(0), style = Type.Hero, color = t.text)
         Text(
             "One scan. After that, macHand reconnects by itself.", Modifier.padding(horizontal = 4.dp).appear(1),
-            style = Type.Body.copy(fontSize = 14.5.sp), color = t.secondary,
+            style = Type.Body, color = t.secondary,
         )
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).appear(2), contentAlignment = Alignment.Center) { ScanArt() }
         Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp).appear(3)) {
@@ -873,7 +856,7 @@ private fun GlassDialog(
             TextAction(dismiss, color = t.secondary, onClick = onDismiss)
             if (destructive) {
                 Box(
-                    Modifier.height(48.dp).clip(Design.ButtonShape).background(Design.Coral).clickable(onClick = onConfirm).padding(horizontal = 20.dp),
+                    Modifier.height(46.dp).clip(Design.ButtonShape).background(Design.Coral).clickable(onClick = onConfirm).padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(confirm, style = Type.Button, color = tileIcon(Design.Coral)) }
             } else PrimaryButton(confirm, Modifier, onClick = onConfirm)
@@ -930,15 +913,8 @@ private fun SettingsPage(
     hasFiles: Boolean, hasNotif: Boolean, hasPlaces: Boolean, access: Boolean, peers: List<PairedPeer>,
     back: () -> Unit, open: (Page) -> Unit, act: (String) -> Unit,
 ) {
-    val ctx = LocalContext.current
     val t = Design.t
     val connected by ServerState.connected.collectAsState()
-    val sharing by FileSharing.enabled(ctx).collectAsState()
-    val mirror by NotificationHub.mirrorEnabled.collectAsState()
-    val rules by NotificationHub.rules.collectAsState()
-    val apply by ClipboardHub.applyFromMac.collectAsState()
-    var apps by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(rules) { apps = withContext(Dispatchers.IO) { runCatching { NotificationHub.apps().apps.count { it.enabled } }.getOrNull() } }
 
     PageHeader("Settings", close = back)
 
@@ -956,34 +932,19 @@ private fun SettingsPage(
                         Text("${if (on) "Connected" else "Not connected"} · fingerprint ${shortFingerprint(mac.fingerprint)}", style = Type.Note.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = t.secondary)
                     } else Text("Pair one from Home", style = Type.Note, color = t.secondary)
                 }
+                if (peers.size > 1) {
+                    Text("${peers.size} Macs paired · tap to manage", style = Type.Note, color = t.muted, modifier = Modifier.padding(top = 2.dp))
+                } else if (mac != null) {
+                    Text("Tap to manage or forget", style = Type.Note, color = t.muted, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             Glyph(Icons.ChevronRight, t.muted, 18.dp)
         }
     }
 
-    SectionLabel("Features")
-    Glass(padding = 0.dp) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            ListRow(Icons.Folder, "File access", if (sharing) "Your Mac can browse files" else "Off", tileColor = Design.SoftMint) {
-                Switch(sharing, { FileSharing.set(ctx, it) }, compact = true)
-            }
-            ListDivider()
-            ListRow(
-                Icons.Bell, "Notification sync",
-                when { !access -> "Needs notification access"; !mirror -> "Off"; else -> apps?.let { if (it == 1) "1 app chosen" else "$it apps chosen" } ?: "On" },
-                tileColor = Design.Amber, subtitleColor = if (!access) t.accent else t.muted,
-                onClick = { open(Page.Notifications) },
-            ) { Switch(mirror, { NotificationHub.setMirrorEnabled(it) }, enabled = access, compact = true) }
-            ListDivider()
-            ListRow(Icons.Clipboard, "Clipboard", if (apply) "Mac to phone automatic" else "Off", tileColor = Design.Mint, onClick = { open(Page.Clipboard) }) {
-                Switch(apply, { ClipboardHub.setApplyFromMac(it) }, compact = true)
-            }
-            ListDivider()
-            ListRow(Icons.Send, "macDrop", "Share to and from your Mac", tileColor = Design.Coral, onClick = { open(Page.MacDrop) }) {
-                Glyph(Icons.ChevronRight, t.muted, 18.dp)
-            }
-        }
-    }
+    // The switches for Files, Notifications, Clipboard and macDrop live on Home; repeating them here made two places
+    // to flip the same thing.
+    Text("Turn Files, Notifications and Clipboard on or off from Home.", style = Type.Note, color = t.muted, modifier = Modifier.padding(horizontal = 6.dp))
 
     SectionLabel("Connection")
     Glass(padding = 0.dp) {
@@ -991,20 +952,15 @@ private fun SettingsPage(
             ListRow(Icons.Bolt, "Stay connected", "When the screen is off", tileColor = Design.SoftAmber, onClick = { open(Page.Background) }) {
                 Glyph(Icons.ChevronRight, t.muted, 18.dp)
             }
-            ListDivider()
-            ListRow(
-                Icons.Shield, "Paired Macs", if (peers.isEmpty()) "None yet" else "${peers.size} trusted",
-                tileColor = Design.Mint, onClick = { open(Page.PairedMacs) },
-            ) { Glyph(Icons.ChevronRight, t.muted, 18.dp) }
         }
     }
 
     SectionLabel("Permissions")
     Glass(padding = 0.dp) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            PermissionRow("Files", "Browse from your Mac", hasFiles) { act("files") }
+            PermissionRow("Files", "Lets your Mac browse this phone", hasFiles) { act("files") }
             ListDivider()
-            PermissionRow("Read notifications", "Notification sync", access) { act("access") }
+            PermissionRow("Notification access", "Lets macHand send notifications to your Mac", access) { act("access") }
             ListDivider()
             PermissionRow("Status notification", "Shows when macHand is on", hasNotif) { act("alerts") }
             if (hasFiles) {

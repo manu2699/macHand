@@ -26,7 +26,6 @@ struct MacDropView: View {
                 .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 14) {
                     folderCard
-                    incomingNote
                     guide
                 }
                 .frame(width: 300)
@@ -41,27 +40,35 @@ struct MacDropView: View {
         let ring = Theme.accent
         return ZStack {
             RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.cardGlass)
-            Circle().fill(RadialGradient(colors: [Theme.amber.opacity(target.over ? 0.5 : 0.35), Theme.amber.opacity(0)],
-                                         center: .center, startRadius: 0, endRadius: 126))
-                .frame(width: 360, height: 360)
-            ForEach(Array([(250.0, 0.14), (190.0, 0.22), (130.0, 0.32)].enumerated()), id: \.offset) { _, r in
-                Circle().strokeBorder(ring.opacity(r.1), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
-                    .frame(width: r.0, height: r.0)
+            // Art and caption are one centred column: the tile sits at the exact centre of the rings, the glow is only
+            // drawn behind them (it does not size anything), and the caption follows below, inside the zone.
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(RadialGradient(colors: [Theme.amber.opacity(target.over ? 0.5 : 0.35), Theme.amber.opacity(0)],
+                                                 center: .center, startRadius: 0, endRadius: 110))
+                        .frame(width: 220, height: 220)
+                    ForEach(Array([(200.0, 0.14), (156.0, 0.22), (112.0, 0.32)].enumerated()), id: \.offset) { _, r in
+                        Circle().strokeBorder(ring.opacity(r.1), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
+                            .frame(width: r.0, height: r.0)
+                    }
+                    RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.Tile.amber.fill)
+                        .frame(width: 72, height: 72)
+                        .overlay(Image(systemName: "paperplane.fill").font(.system(size: 26, weight: .medium))
+                            .foregroundStyle(Theme.Tile.amber.glyph))
+                        .scaleEffect(target.over ? 1.06 : 1)
+                }
+                .frame(width: 200, height: 200)
+                VStack(spacing: 4) {
+                    Text("Drop files on \(phone)").font(Theme.Font.title)
+                        .foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("or use Share, then macDrop, from any Mac app").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
-            RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Theme.Tile.amber.fill)
-                .frame(width: 84, height: 84)
-                .overlay(Image(systemName: "paperplane.fill").font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(Theme.Tile.amber.glyph))
-                .scaleEffect(target.over ? 1.06 : 1)
-            VStack(spacing: 4) {
-                Spacer()
-                Text("Drop files on \(phone)").font(Theme.font(Theme.Face.display, 20, fallback: .bold)).tracking(-0.3)
-                    .foregroundStyle(Theme.text)
-                Text("or use Share, then macDrop, from any Mac app").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 20)
         }
-        .frame(height: 290)
+        .frame(height: 300)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
             .strokeBorder(target.over ? Theme.accent : Theme.cardEdge, style: StrokeStyle(lineWidth: target.over ? 2 : 1.5, dash: [6, 5])))
@@ -148,19 +155,10 @@ struct MacDropView: View {
         .glassCard()
     }
 
-    private var incomingNote: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Chip(text: "Incoming", tone: .warn)
-            Text("Files from \(phone) are accepted automatically and saved in the Received folder. Text goes to the clipboard; links show a banner.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 18, padding: 14)
-    }
-
     private var guide: some View {
         DisclosureGroup(isExpanded: $guideOpen) {
             VStack(alignment: .leading, spacing: 6) {
+                Text("Files from \(phone) are accepted automatically and saved in the Received folder. Text goes to the clipboard; links show a banner.").foregroundStyle(Theme.textSecondary)
                 Text("**From your Mac:** drop files above, or choose Share, then macHand, in Finder or any app. Files, text and links all work.")
                 Text("**From your phone:** tap Share, then your Mac in the top row (or “Send to Mac”).")
                 Text("If the phone is away, items wait up to 15 minutes.").foregroundStyle(Theme.textSecondary)
@@ -168,7 +166,7 @@ struct MacDropView: View {
             .font(Theme.Font.caption).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
             .padding(.top, 8)
         } label: {
-            Text("Quick guide").font(Theme.Font.bodyStrong).foregroundStyle(Theme.text)
+            Text("How it works").font(Theme.Font.bodyStrong).foregroundStyle(Theme.text)
         }
         .tint(Theme.textSecondary)
         .glassCard(radius: 18, padding: 14)

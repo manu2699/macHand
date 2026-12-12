@@ -3,11 +3,14 @@ package app.machand.companion
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,9 +18,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,11 +33,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.andmac.proto.ClipItem
 import app.andmac.proto.ClipKind
 import app.machand.companion.ui.Design
+import app.machand.companion.ui.FilterChip
 import app.machand.companion.ui.Glass
+import app.machand.companion.ui.Glyph
 import app.machand.companion.ui.HeroButton
 import app.machand.companion.ui.HeroCard
 import app.machand.companion.ui.Icons
-import app.machand.companion.ui.InfoBanner
 import app.machand.companion.ui.ListDivider
 import app.machand.companion.ui.ListRow
 import app.machand.companion.ui.PageHeader
@@ -41,7 +48,6 @@ import app.machand.companion.ui.SquareIconButton
 import app.machand.companion.ui.Switch
 import app.machand.companion.ui.TextAction
 import app.machand.companion.ui.TileRow
-import app.machand.companion.ui.Tone
 import app.machand.companion.ui.Type
 import kotlinx.coroutines.delay
 import java.util.UUID
@@ -60,13 +66,14 @@ internal fun ClipboardTab(openSettings: () -> Unit) {
     val history by ClipboardHub.history.collectAsState()
     val macs by ClipboardHub.macs.collectAsState()
     val apply by ClipboardHub.applyFromMac.collectAsState()
-    val auto by ClipboardHub.autoSend.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var live by remember { mutableStateOf<ClipboardReader.Read?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var toPhone by rememberSaveable { mutableStateOf(false) }
     LaunchedWhileStarted { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     // The window needs focus before Android answers; give it a moment after the tab or the app comes up.
-    LaunchedEffect(tick) { delay(400); live = ClipboardReader.current(ctx, "tab") }
+    // Only the Phone to Mac tab reads the clipboard (each read shows Android's own notice).
+    LaunchedEffect(tick, toPhone) { if (!toPhone) { delay(400); live = ClipboardReader.current(ctx, "tab") } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
 
     fun send(item: ClipItem) {
@@ -79,63 +86,121 @@ internal fun ClipboardTab(openSettings: () -> Unit) {
         trailing = { SettingsGear(openSettings) },
     )
 
+    // Two tabs, named by where the clip comes from: each has its own switch or send card and its own history.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip("From phone", !toPhone) { toPhone = false }
+        FilterChip("From Mac", toPhone) { toPhone = true }
+    }
+
+    if (!toPhone) PhoneToMac(history, live, ::send, { tick++ }, now) else MacToPhone(history, apply, now)
+}
+
+@Composable
+private fun PhoneToMac(
+    history: List<ClipboardHub.Entry>, r: ClipboardReader.Read?, send: (ClipItem) -> Unit, refresh: () -> Unit, now: Long,
+) {
+    val t = Design.t
+    // The send card: what is on this phone's clipboard now, and the one tap that sends it.
+    HeroCard(radius = 26.dp, padding = 18.dp) {
+        val fromMacNow = history.firstOrNull()?.takeIf { it.fromMac }?.item?.let { it.text.isNotEmpty() && (r as? ClipboardReader.Read.Got)?.item?.text == it.text } == true
+        val got = (r as? ClipboardReader.Read.Got)?.item?.takeIf { !fromMacNow }
+        Text("PHONE TO MAC", style = Type.Section, color = t.heroSub)
+        // What is on the clipboard is content, not a headline: a quiet quote box of body text, two lines at most.
+        // A status line ("Copy something…") is guidance and keeps the card-title voice.
+        if (got != null) {
+            Text(
+                describe(got), style = Type.Body, color = t.heroText, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.heroChip)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        } else Text(
+            when {
+                r == ClipboardReader.Read.Sensitive -> "Looks like a password."
+                fromMacNow -> "This came from your Mac."
+                else -> "Copy something, then tap once."
+            },
+            style = Type.CardTitle, color = t.heroText, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        // Only a reason when something is wrong; why a tap is needed at all is in "How it works" below.
+        val problem = when {
+            r == ClipboardReader.Read.Sensitive -> "It’s hidden and won’t be sent."
+            r is ClipboardReader.Read.Failed -> r.why
+            else -> null
+        }
+        if (problem != null) Text(problem, style = Type.Note, color = t.heroSub, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (got != null) {
+                HeroButton("Send to Mac", Modifier.weight(1f), Icons.Send) { send(got) }
+                TextAction("Refresh", color = t.heroText) { refresh() }
+            } else HeroButton("Check again", Modifier.weight(1f)) { refresh() }
+        }
+    }
+
+    SectionLabel("From your phone") { if (history.any { !it.fromMac }) TextAction("Clear list") { ClipboardHub.clearHistory() } }
+    HistoryList(history.filter { !it.fromMac }, now, "Nothing yet. What you send from this phone shows up here.", send)
+    HowItWorks(
+        listOf(
+            "Android blocks background clipboard reads, so sending from this phone needs a tap.",
+            "From other apps, use Share › Copy to Mac, or the Send clipboard tile in Quick Settings.",
+            "Passwords are never sent. History stays in this phone’s memory only.",
+        ),
+    )
+
+    SectionLabel("Advanced")
+    AutoSendSection()
+}
+
+@Composable
+private fun MacToPhone(history: List<ClipboardHub.Entry>, apply: Boolean, now: Long) {
     Glass {
         TileRow(Icons.Clipboard, "Mac to phone", if (apply) "Copy on your Mac, paste here" else "Off", tileColor = Design.Mint) {
             Switch(apply, { ClipboardHub.setApplyFromMac(it) })
         }
     }
+    SectionLabel("From your Mac") { if (history.any { it.fromMac }) TextAction("Clear list") { ClipboardHub.clearHistory() } }
+    HistoryList(history.filter { it.fromMac }, now, "Nothing yet. What you copy on your Mac shows up here.", null)
+    HowItWorks(
+        listOf(
+            "What you copy on your Mac lands on this phone’s clipboard, ready to paste. Nothing to tap.",
+            "Passwords are never sent. History stays in this phone’s memory only.",
+        ),
+    )
+}
 
-    // The send card: what is on this phone's clipboard now, and the one tap that sends it.
-    HeroCard(radius = 26.dp, padding = 18.dp) {
-        val r = live
-        val fromMacNow = history.firstOrNull()?.takeIf { it.fromMac }?.item?.let { it.text.isNotEmpty() && (r as? ClipboardReader.Read.Got)?.item?.text == it.text } == true
-        val got = (r as? ClipboardReader.Read.Got)?.item?.takeIf { !fromMacNow }
-        Text("PHONE TO MAC", style = Type.Section, color = t.heroSub)
-        Text(
-            when {
-                got != null -> describe(got)
-                r == ClipboardReader.Read.Sensitive -> "Looks like a password."
-                fromMacNow -> "This came from your Mac."
-                else -> "Copy something, then tap once."
-            },
-            style = Type.CardTitle.copy(fontSize = 19.sp, lineHeight = 25.sp), color = t.heroText, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            when {
-                r == ClipboardReader.Read.Sensitive -> "It’s hidden and won’t be sent."
-                r is ClipboardReader.Read.Failed -> r.why
-                else -> "Android blocks background clipboard reads, so this needs a tap."
-            },
-            style = Type.Note, color = t.heroSub, modifier = Modifier.padding(top = 6.dp),
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (got != null) {
-                HeroButton("Send to Mac", Modifier.weight(1f), Icons.Send) { send(got) }
-                TextAction("Refresh", color = t.heroText) { tick++ }
-            } else HeroButton("Check again", Modifier.weight(1f)) { tick++ }
+/** The explanations, said once per tab and collapsed until asked for. */
+@Composable
+private fun HowItWorks(lines: List<String>) {
+    val t = Design.t
+    var open by rememberSaveable { mutableStateOf(false) }
+    Glass(onClick = { open = !open }, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(Icons.Info, t.muted, 18.dp)
+            Text("How it works", Modifier.weight(1f).padding(start = 10.dp), style = Type.Subtitle, color = t.secondary)
+            val turn by animateFloatAsState(if (open) 90f else 0f, label = "how-chevron")
+            Glyph(Icons.ChevronRight, t.muted, 18.dp, Modifier.graphicsLayer { rotationZ = turn })
+        }
+        if (open) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lines.forEach { Text(it, style = Type.Note, color = t.secondary) }
         }
     }
+}
 
-    if (!auto) InfoBanner(
-        "From other apps, use Share › Copy to Mac or the Send clipboard tile in Quick Settings.",
-        Icons.Info,
-    )
-
-    SectionLabel("History") { if (history.isNotEmpty()) TextAction("Clear list") { ClipboardHub.clearHistory() } }
+/** The clips of one direction. Items from the Mac also have Copy; [send] adds Send to Mac. */
+@Composable
+private fun HistoryList(entries: List<ClipboardHub.Entry>, now: Long, empty: String, send: ((ClipItem) -> Unit)?) {
+    val ctx = LocalContext.current
+    val t = Design.t
     Glass(padding = 0.dp) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
-            if (history.isEmpty()) Text(
-                "Nothing yet. What you send or receive shows up here.", style = Type.Body, color = t.secondary,
-                modifier = Modifier.padding(vertical = 16.dp),
-            )
-            history.forEachIndexed { i, e ->
+            if (entries.isEmpty()) Text(empty, style = Type.Body, color = t.secondary, modifier = Modifier.padding(vertical = 16.dp))
+            entries.forEachIndexed { i, e ->
                 if (i > 0) ListDivider()
                 val item = e.item
                 val what = when (item.kind) { ClipKind.CLIP_KIND_IMAGE -> "Image"; else -> if (isLink(item.text)) "Link" else "Text" }
                 ListRow(
                     if (e.fromMac) Icons.ArrowDown else Icons.ArrowUp, describe(item),
-                    listOf(if (e.fromMac) "From Mac" else "To Mac", what, tabAgo(now - item.created_ms)).joinToString(" · "),
+                    listOf(what, tabAgo(now - item.created_ms)).joinToString(" · "),
                     tileColor = if (e.fromMac) Design.Mint else Design.SoftMint,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,16 +208,12 @@ internal fun ClipboardTab(openSettings: () -> Unit) {
                             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("macHand", item.text))
                             Toast.makeText(ctx, "Copied.", Toast.LENGTH_SHORT).show()
                         }
-                        if (item.kind == ClipKind.CLIP_KIND_TEXT || e.imageKept) SquareIconButton(Icons.Send, "Send to Mac") { send(item) }
+                        if (send != null && (item.kind == ClipKind.CLIP_KIND_TEXT || e.imageKept)) SquareIconButton(Icons.Send, "Send to Mac") { send(item) }
                     }
                 }
             }
         }
     }
-    InfoBanner("Passwords are never sent. History stays in this phone’s memory only.", Icons.Lock, tone = Tone.Ok)
-
-    SectionLabel("Advanced")
-    AutoSendSection()
 }
 
 /** One line for a clip: its text, or an image's size. */

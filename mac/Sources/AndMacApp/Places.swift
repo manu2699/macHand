@@ -19,6 +19,14 @@ struct Favorite: Identifiable, Hashable {
         ("WhatsApp", "message", ["Android/media/com.whatsapp/WhatsApp/Media", "WhatsApp/Media"]),
     ]
 
+    /// The usual places by their usual paths, without asking the phone (it refuses file calls while File sharing is
+    /// off). Enough for the sidebar to show where the files are; opening one explains that sharing is off.
+    static func guesses(root: String) -> [Favorite] {
+        known.compactMap { name, symbol, candidates in
+            candidates.first.map { Favorite(name: name, symbol: symbol, path: root + "/" + $0) }
+        }
+    }
+
     static func present(root: String, client: AndMacClient) async -> [Favorite] {
         var out: [Favorite] = []
         for (name, symbol, candidates) in known {

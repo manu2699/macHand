@@ -1,6 +1,8 @@
-// Renders the app icon from the brand artwork: ../brand/icon.svg (the cream tile) is drawn into every size of an
+// Renders the app icon from the brand artwork: ../brand/icon-dark.svg (the forest tile) is drawn into every size of an
 // .iconset, on the macOS icon grid (the plate fills 824 of 1024 points, centred, with a soft shadow in the margin).
 // AppKit only; NSImage draws SVG natively, so the plate is crisp at every size.
+// Why the dark tile: an .icns holds one look, and macOS derives its Dark, Clear and Tinted icon styles from it. The cream
+// tile, and a solid cream window, washed out there. A real light/dark pair needs an asset catalog compiled by Xcode, which this build does not use.
 // Usage: swift make-icon.swift <out.iconset>   (run from mac/, as build-app.sh does)
 import AppKit
 
@@ -9,10 +11,10 @@ try FileManager.default.createDirectory(at: out, withIntermediateDirectories: tr
 
 // brand/ sits next to mac/: found from the working directory (mac/) or from this script's own location.
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let candidates = [URL(fileURLWithPath: "../brand/icon.svg"), here.appendingPathComponent("../brand/icon.svg")]
+let candidates = [URL(fileURLWithPath: "../brand/icon-dark.svg"), here.appendingPathComponent("../brand/icon-dark.svg")]
 guard let source = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }),
       let art = NSImage(contentsOf: source) else {
-    FileHandle.standardError.write(Data("make-icon: cannot load brand/icon.svg\n".utf8))
+    FileHandle.standardError.write(Data("make-icon: cannot load brand/icon-dark.svg\n".utf8))
     exit(1)
 }
 

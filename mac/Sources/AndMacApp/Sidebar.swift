@@ -10,10 +10,16 @@ struct SourceList: NSViewRepresentable {
         var symbol: String
         var location: AppModel.Location
         var help = ""
+        /// Greyed: the row leads to a screen that says why it has nothing to show.
+        var dimmed = false
     }
     struct Group: Equatable {
         var title: String
         var rows: [Row]
+        /// The heading folds its rows on a click (Finder's Show / Hide).
+        var collapsible = false
+        /// Starts folded; set again whenever the list is rebuilt.
+        var collapsed = false
     }
 
     var groups: [Group]
@@ -68,8 +74,11 @@ struct SourceList: NSViewRepresentable {
             let title: String
             let row: Row?
             let children: [Node]
-            init(_ title: String, row: Row? = nil, children: [Node] = []) {
+            let collapsible: Bool
+            let collapsed: Bool
+            init(_ title: String, row: Row? = nil, children: [Node] = [], collapsible: Bool = false, collapsed: Bool = false) {
                 self.title = title; self.row = row; self.children = children
+                self.collapsible = collapsible; self.collapsed = collapsed
             }
         }
 
@@ -104,9 +113,11 @@ struct SourceList: NSViewRepresentable {
             defer { syncing = false }
             if new != groups {
                 groups = new
-                nodes = new.map { g in Node(g.title, children: g.rows.map { Node($0.title, row: $0) }) }
+                nodes = new.map { g in
+                    Node(g.title, children: g.rows.map { Node($0.title, row: $0) }, collapsible: g.collapsible, collapsed: g.collapsed)
+                }
                 list.reloadData()
-                for node in nodes { list.expandItem(node) }
+                for node in nodes where !node.collapsed { list.expandItem(node) }
             }
             let wanted = (0..<list.numberOfRows).first { (list.item(atRow: $0) as? Node)?.row?.location == selection }
             if let wanted {
@@ -117,7 +128,7 @@ struct SourceList: NSViewRepresentable {
             for r in 0..<list.numberOfRows {
                 guard let row = (list.item(atRow: r) as? Node)?.row,
                       let cell = list.view(atColumn: 0, row: r, makeIfNecessary: false) as? NSTableCellView else { continue }
-                Self.style(cell, selected: row.location == selection)
+                Self.style(cell, selected: row.location == selection, dimmed: row.dimmed)
             }
         }
 
@@ -130,7 +141,7 @@ struct SourceList: NSViewRepresentable {
         func outlineView(_ view: NSOutlineView, isItemExpandable item: Any) -> Bool { (item as? Node)?.row == nil }
         func outlineView(_ view: NSOutlineView, isGroupItem item: Any) -> Bool { (item as? Node)?.row == nil }
         func outlineView(_ view: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? Node)?.row != nil }
-        func outlineView(_ view: NSOutlineView, shouldCollapseItem item: Any) -> Bool { false }
+        func outlineView(_ view: NSOutlineView, shouldCollapseItem item: Any) -> Bool { (item as? Node)?.collapsible ?? false }
         func outlineView(_ view: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
 
         func outlineView(_ view: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
@@ -156,10 +167,11 @@ struct SourceList: NSViewRepresentable {
         }
 
         /// Secondary when resting, ink and semibold on the selection plate.
-        private static func style(_ cell: NSTableCellView, selected on: Bool) {
-            cell.textField?.textColor = on ? Theme.NS.text : Theme.NS.textSecondary
+        private static func style(_ cell: NSTableCellView, selected on: Bool, dimmed: Bool = false) {
+            let rest = dimmed ? Theme.NS.textTertiary : Theme.NS.textSecondary
+            cell.textField?.textColor = on ? Theme.NS.text : rest
             cell.textField?.font = on ? Theme.NSFonts.bodyStrong.withSize(13.5) : Theme.NSFonts.sidebar
-            cell.imageView?.contentTintColor = on ? Theme.NS.text : Theme.NS.textSecondary
+            cell.imageView?.contentTintColor = on ? Theme.NS.text : rest
         }
 
         func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
@@ -171,13 +183,26 @@ struct SourceList: NSViewRepresentable {
                 field?.stringValue = node.title
                 cell.imageView?.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
                 cell.imageView?.symbolConfiguration = .init(pointSize: 15, weight: .medium)
-                Self.style(cell, selected: row.location == selection)
+                Self.style(cell, selected: row.location == selection, dimmed: row.dimmed)
                 cell.toolTip = row.help.isEmpty ? nil : row.help
             } else {
                 // Caps, spaced +0.08 em; VoiceOver reads the words as written.
                 field?.attributedStringValue = NSAttributedString(string: node.title.uppercased(), attributes: [
                     .font: Theme.NSFonts.section, .foregroundColor: Theme.NS.textTertiary, .kern: Theme.sectionTracking])
                 field?.setAccessibilityLabel(node.title)
+                // A foldable heading shows its state and folds on a click.
+                let chevron = cell.subviews.compactMap { $0 as? NSImageView }.first
+                chevron?.isHidden = !node.collapsible
+                if node.collapsible {
+                    let open = view.isItemExpanded(node)
+                    chevron?.image = NSImage(systemSymbolName: open ? "chevron.down" : "chevron.right",
+                                             accessibilityDescription: open ? "Hide" : "Show")
+                    cell.toolTip = open ? "Hide \(node.title)" : "Show \(node.title)"
+                    cell.gestureRecognizers = [NSClickGestureRecognizer(target: self, action: #selector(toggleGroup(_:)))]
+                } else {
+                    cell.gestureRecognizers = []
+                    cell.toolTip = nil
+                }
             }
             return cell
         }
@@ -207,16 +232,33 @@ struct SourceList: NSViewRepresentable {
                     text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 ])
             } else {
-                // A heading: Inter SemiBold 11, caps, near the bottom of its row.
+                // A heading: Inter SemiBold 12, caps, near the bottom of its row; foldable ones carry a chevron.
                 text.font = Theme.NSFonts.section
                 text.textColor = Theme.NS.textTertiary
+                let chevron = NSImageView()
+                chevron.imageScaling = .scaleNone
+                chevron.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+                chevron.contentTintColor = Theme.NS.textTertiary
+                chevron.translatesAutoresizingMaskIntoConstraints = false
+                cell.addSubview(chevron)
                 NSLayoutConstraint.activate([
                     text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-                    text.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
+                    text.trailingAnchor.constraint(lessThanOrEqualTo: chevron.leadingAnchor, constant: -6),
                     text.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -6),
+                    chevron.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+                    chevron.centerYAnchor.constraint(equalTo: text.centerYAnchor),
                 ])
             }
             return cell
+        }
+
+        /// A click on a foldable heading folds or unfolds its rows.
+        @objc private func toggleGroup(_ click: NSClickGestureRecognizer) {
+            guard let list, let cell = click.view else { return }
+            let row = list.row(for: cell)
+            guard row >= 0, let node = list.item(atRow: row) as? Node, node.collapsible else { return }
+            if list.isItemExpanded(node) { list.collapseItem(node) } else { list.expandItem(node) }
+            list.reloadItem(node, reloadChildren: false)
         }
 
         private func operation(_ info: NSDraggingInfo, _ item: Any?, perform: Bool) -> NSDragOperation {

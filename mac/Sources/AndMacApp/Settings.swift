@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// The user's choices, read where each behaviour lives. `register()` runs once, before the first read.
 enum Prefs {
     static let view = "view"
+    static let showAppRules = "showAppRules"
     static let showHidden = "showHidden"
     static let dragMoves = "dragMoves"
     static let deleteKeyTrashes = "deleteKeyTrashes"

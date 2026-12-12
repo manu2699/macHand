@@ -2,10 +2,12 @@ import SwiftUI
 import AndMacCore
 
 /// The Notifications item of the sidebar (board Mac-4): category chips over what the phone has shown, newest first,
-/// each a glass card with Reply, Dismiss and Open on phone; per-app rules and the privacy note on the right.
+/// each a glass card with Reply, Dismiss and Open on phone. "App rules" in the header opens a panel on the right with
+/// the per-app rules and the privacy note; it is closed until asked for, and the choice is kept.
 struct NotificationsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var notes: PhoneNotifications
+    @AppStorage(Prefs.showAppRules) private var showRules = false
 
     private var shown: [NotificationLog.Item] {
         let term = model.search
@@ -51,9 +53,9 @@ struct NotificationsView: View {
                             list
                         }
                         .frame(maxWidth: .infinity)
-                        if box.size.width > 760 {
+                        if showRules {
                             ScrollView { NotificationSide(notes: notes).padding(.bottom, 4) }
-                                .frame(width: 300)
+                                .frame(width: box.size.width > 760 ? 300 : 260)
                         }
                     }
                     .padding(24)
@@ -63,6 +65,12 @@ struct NotificationsView: View {
         .onAppear { notes.markAllRead() }
         .onChange(of: notes.log.unread) { _, _ in notes.markAllRead() }
         .onChange(of: model.location) { _, _ in notes.markAllRead() }
+    }
+
+    /// Settings ▸ Notifications, where every app has its switch.
+    static func openAppRules() {
+        UserDefaults.standard.set("notifications", forKey: Prefs.tab)
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
     }
 
     @ViewBuilder private var list: some View {
@@ -108,7 +116,7 @@ struct NotificationsView: View {
     }
 }
 
-/// The right column: per-app switches (the first few; the rest are in Settings) and the privacy note.
+/// The rules panel: per-app switches (the first few; the rest are in Settings) and the privacy note.
 private struct NotificationSide: View {
     @ObservedObject var notes: PhoneNotifications
 
@@ -119,10 +127,7 @@ private struct NotificationSide: View {
                     HStack {
                         Text("Per-app rules").font(Theme.Font.cardTitle).foregroundStyle(Theme.text)
                         Spacer()
-                        Button("All apps") {
-                            UserDefaults.standard.set("notifications", forKey: Prefs.tab)
-                            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                        }
+                        Button("All apps") { NotificationsView.openAppRules() }
                         .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accentText)
                     }
                     .padding(.bottom, 4)
@@ -130,8 +135,16 @@ private struct NotificationSide: View {
                         a.enabled != b.enabled ? a.enabled : a.name.localizedStandardCompare(b.name) == .orderedAscending
                     }.prefix(6))
                     if apps.isEmpty {
-                        Text(notes.appsLoaded ? "No apps yet." : "Loading apps…").font(Theme.Font.caption)
-                            .foregroundStyle(Theme.textSecondary).padding(.vertical, 9)
+                        if notes.appsFailed {
+                            HStack(spacing: 10) {
+                                Text("Couldn’t load the phone’s apps.").font(Theme.Font.caption).foregroundStyle(Theme.textSecondary)
+                                Spacer(minLength: 4)
+                                Button("Try Again") { notes.loadApps() }.buttonStyle(BorderedChrome(height: 28))
+                            }.padding(.vertical, 9)
+                        } else {
+                            Text(notes.appsLoaded ? "No apps yet." : "Loading apps…").font(Theme.Font.caption)
+                                .foregroundStyle(Theme.textSecondary).padding(.vertical, 9)
+                        }
                     }
                     ForEach(Array(apps.enumerated()), id: \.element.packageName) { i, app in
                         if i > 0 { Rectangle().fill(Theme.separatorSoft).frame(height: 1) }
@@ -139,7 +152,7 @@ private struct NotificationSide: View {
                             IconTile(letter: String(app.name.prefix(1)).uppercased(), tile: Theme.Tile.of(app.name), size: 34)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.name).font(Theme.Font.rowTitle).foregroundStyle(Theme.text).lineLimit(1)
-                                Text(app.enabled ? "Sent to this Mac" : "Off").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary)
+                                if !app.enabled { Text("Off").font(Theme.Font.meta).foregroundStyle(Theme.textTertiary) }
                             }
                             Spacer(minLength: 6)
                             Toggle(app.name, isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) }))
@@ -150,16 +163,17 @@ private struct NotificationSide: View {
                 }
                 .glassCard()
             }
-            HStack(alignment: .top, spacing: 12) {
-                IconTile(symbol: "lock.fill", tile: .mint, size: 36)
+            HStack(spacing: 12) {
+                IconTile(symbol: "shield", tile: .mint, size: 36)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Private by default").font(Theme.font(Theme.Face.display, 14, fallback: .bold)).foregroundStyle(Theme.text)
+                    Text("Private by default").font(Theme.Font.cardTitle).foregroundStyle(Theme.text)
                     Text("Only chosen apps are sent, and only to your paired Mac.").font(Theme.Font.caption)
                         .foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(padding: 16)
+            .glassCard()
+            .accessibilityElement(children: .combine)
         }
         .onAppear { if notes.capable { notes.loadApps() } }
     }
@@ -190,7 +204,7 @@ private struct NotificationRow: View {
                     Text(item.posted, style: .relative).font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary)
                 }
                 if !item.title.isEmpty {
-                    Text(item.title).font(Theme.font(Theme.Face.semibold, 14.5, fallback: .bold)).foregroundStyle(Theme.text)
+                    Text(item.title).font(Theme.Font.rowTitle).foregroundStyle(Theme.text)
                         .lineLimit(1).padding(.top, 3)
                 }
                 if !item.text.isEmpty {

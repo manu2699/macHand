@@ -177,10 +177,10 @@ private struct CallCard: View {
             HStack(spacing: Space.s) {
                 Spacer(minLength: 0)
                 if call.canDecline {
-                    Button("Decline") { calls.decline(call) }.buttonStyle(BorderedChrome(destructive: true))
+                    Button("Decline") { calls.decline(call) }.buttonStyle(BorderedChrome(destructive: true, height: 34))
                 }
                 if call.canAnswer {
-                    Button("Answer on phone") { calls.answer(call) }.buttonStyle(BorderedChrome(prominent: true))
+                    Button("Answer on phone") { calls.answer(call) }.buttonStyle(BorderedChrome(prominent: true, height: 34))
                 }
             }
             .disabled(calls.acting)

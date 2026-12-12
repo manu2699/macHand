@@ -28,6 +28,9 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     @Published private(set) var capable = false
     @Published private(set) var apps: [Andmac_V1_NotificationApp] = []
     @Published private(set) var appsLoaded = false
+    /// The last request for the app list failed or timed out (it used to leave "Loading apps…" up forever).
+    @Published private(set) var appsFailed = false
+    private var loadingApps = false
     /// 008: apps nobody chose are mirrored (off: only the chosen ones), and calls are shown. As the phone last said.
     @Published private(set) var newAppsOn = false
     @Published private(set) var callsEnabled = true
@@ -37,7 +40,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     @Published var problem = ""
     /// Whether macOS lets this app show banners: nil until asked.
     @Published private(set) var bannersAllowed: Bool?
-    /// macOS refused to even ask (a build without a developer signature): banners then go through `osascript`,
+    /// macOS refused to even ask (a build without a developer signature): banners then show in a macHand window (`FallbackBanner`),
     /// without the Reply, Dismiss and Open buttons.
     private var plainBanners = false
 
@@ -110,7 +113,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         client = nil
         capable = false
         access = .unknown
-        apps = []; appsLoaded = false
+        apps = []; appsLoaded = false; appsFailed = false; loadingApps = false
         callsCapable = false
     }
 
@@ -200,9 +203,12 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     }
 
     func loadApps() {
-        guard let client else { return }
+        guard let client, !loadingApps else { return }
+        loadingApps = true
+        appsFailed = false
         Task {
-            guard let list = try? await client.notificationApps() else { return }
+            defer { loadingApps = false }
+            guard let list = try? await client.notificationApps() else { appsFailed = true; return }
             apps = list.apps
             phoneMirrors = list.mirrorEnabled
             if callsCapable { newAppsOn = list.newAppsOn; callsEnabled = list.callsEnabled }
@@ -265,6 +271,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         guard UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
         let redact = UserDefaults.standard.bool(forKey: Pref.redact)
         if plainBanners || Self.center == nil {
+            if panelVisible() { return }
             for item in items { Self.plainBanner(title: item.title.isEmpty ? item.appName : item.title, subtitle: item.appName,
                                                   body: redact ? "New notification" : item.text) }
             return
@@ -297,13 +304,10 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         Self.center?.add(UNNotificationRequest(identifier: "clip-" + id, content: content, trigger: nil))
     }
 
-    /// A banner from `osascript`: the arguments are passed as data, never as script text.
+    /// A banner in macHand's own window, for a build macOS will not deliver notifications for. Not `osascript`:
+    /// macOS files those under "Script Editor".
     static func plainBanner(title: String, subtitle: String, body: String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", "on run argv", "-e", "display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)",
-                       "-e", "end run", "--", title, subtitle, body]
-        try? p.run()
+        FallbackBanner.show(title: title, subtitle: subtitle, body: body)
     }
 
     static func clearBanner(_ key: String) {

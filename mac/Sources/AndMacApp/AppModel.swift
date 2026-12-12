@@ -251,6 +251,7 @@ final class AppModel: ObservableObject {
         mainWindow.onChange = { [weak self] in self?.windowVisible = $0 }
         notifications.panelVisible = { [weak self] in NSApp.isActive && self?.location == .notifications }
         notifications.openPanel = { [weak self] in self?.show(.notifications) }
+        FallbackBanner.onClick = { [weak self] in self?.show(.notifications) }
         phoneClip.notifier = notifications
         phoneClip.openPanel = { [weak self] in self?.show(.clipboard) }
         notifications.callsSnapshot = { [weak self] in self?.calls.reconcile($0) }
@@ -624,7 +625,7 @@ final class AppModel: ObservableObject {
                 }
                 guard let self, !Task.isCancelled, self.conn?.client === client0 else { return }
                 self.loader = l
-                self.favorites = await Favorite.present(root: self.rootPath, client: c.client)
+                self.favorites = self.filesShared ? await Favorite.present(root: self.rootPath, client: c.client) : Favorite.guesses(root: self.rootPath)
                 guard !Task.isCancelled, self.mode == .active, self.conn?.client === client0 else { return }
                 self.updateCopies()
                 self.refreshTrashSize()

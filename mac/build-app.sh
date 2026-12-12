@@ -4,7 +4,8 @@
 # Version and minimum macOS come from Sources/AndMacApp/Info.plist, the only place they are written.
 # ARCHS="arm64 x86_64" builds a universal app (default: this Mac's processor).
 # SIGN_IDENTITY picks the signature: default is the first "Developer ID Application" identity in the
-# keychain, else "-" (ad hoc: runs here, but Gatekeeper warns on other Macs).
+# keychain, else an "Apple Development" one, else "-" (ad hoc: runs here, but Gatekeeper warns on other Macs, and
+# macOS refuses system notification banners, so the app shows its own window instead).
 set -eu
 cd "$(dirname "$0")"
 
@@ -12,7 +13,7 @@ plist=Sources/AndMacApp/Info.plist
 min=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")
 archs=${ARCHS:-$(uname -m)}
 identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
-    sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}
+    sed -n 's/.*"\(\(Developer ID Application\|Apple Development\): [^"]*\)".*/\1/p' | sort -r | head -1)}
 identity=${identity:--}
 
 app='dist/macHand.app'

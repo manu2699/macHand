@@ -108,7 +108,7 @@ struct StorageView: View {
             }
             if let v = model.storageVolume, v.totalBytes > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Format.bytes(v.totalBytes >= v.freeBytes ? v.totalBytes - v.freeBytes : 0)).font(Theme.font(Theme.Face.display, 24, fallback: .bold))
+                    Text(Format.bytes(v.totalBytes >= v.freeBytes ? v.totalBytes - v.freeBytes : 0)).font(Theme.font(Theme.Face.display, 20, fallback: .bold))
                     Text(volumeLine(v)).font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
             }

@@ -259,7 +259,14 @@ class ServerService : Service() {
         startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }
 
+    /** Swiping macHand away from recents is closing it: File sharing goes back off. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        FileSharing.reset()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        FileSharing.reset()
         ClipWatcher.stop(this)
         ServerState.disconnectAll = null
         watcher?.cancel(); watcher = null
