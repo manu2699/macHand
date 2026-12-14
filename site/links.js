@@ -6,6 +6,7 @@
   var urls = {
     repo: hasRepo && repo,
     dmg: hasRepo && repo + "/releases/latest/download/MacHands.dmg",
+    apk: hasRepo && repo + "/releases/latest/download/MacHands.apk",
     releases: hasRepo && repo + "/releases",
     issues: hasRepo && repo + "/issues",
     play: site.playLive && site.playUrl,

@@ -15,10 +15,12 @@ python3 -m http.server -d site 8000
 | Setting | Now | What to do |
 |---|---|---|
 | `repo` | `OWNER/REPO` | Nothing: the Pages workflow puts the real repository in on deploy. Links stay switched off locally. |
-| `playUrl` / `playLive` | built from `app.machand.companion`, `false` | When the Play listing is public, check the URL and set `playLive: true`. |
+| `playUrl` / `playLive` | built from `app.machand.companion`, `false` | Not used: the page offers the APK instead. Kept for a later Play listing. |
 
-The Google Play button is a plain button, not Google's badge. To use the official badge, download it under
-Google's badge guidelines and put it in place of the second button in `index.html`.
+The two download buttons point at `MacHands.dmg` and `MacHands.apk` in the latest GitHub Release
+(`links.js`). The Android app is installed from that file ("sideloaded"); the `#sideload` question explains the
+prompts. To switch to Google Play later, put `data-link="play"` back on the second button, set `playLive: true`,
+and use Google's badge under its badge guidelines if wanted.
 
 ## To go live
 
@@ -26,8 +28,10 @@ Google's badge guidelines and put it in place of the second button in `index.htm
    There is no remote yet.
 2. Settings → Pages → Source: **GitHub Actions**. Then run "Deploy website" (Actions tab) if the first push ran
    before this was set.
-3. Release the Mac app: check `CFBundleShortVersionString` and `CFBundleVersion` in
-   `mac/Sources/AndMacApp/Info.plist`, then push a matching tag:
+3. Release both apps: check `CFBundleShortVersionString` and `CFBundleVersion` in
+   `mac/Sources/AndMacApp/Info.plist`, raise `versionCode` (and `versionName`) in `android/app/build.gradle.kts`,
+   add the two Android signing secrets named at the top of `.github/workflows/release.yml` (once), then push a
+   matching tag:
 
    ```bash
    git tag v0.1
@@ -37,8 +41,10 @@ Google's badge guidelines and put it in place of the second button in `index.htm
    git push origin v0.1
    ```
 
-   The download button works once that release exists.
-4. Play Store: publish the Android app, then update `config.js`. Before uploading it needs a release signing key
+   The release workflow builds both files and publishes them together; the download buttons work once that
+   release exists. The APK is signed with the upload key, so every APK must come from that key or phones refuse
+   the update.
+4. Play Store (later): publish the Android app, then update `config.js`. Before uploading it needs a release signing key
    and an app bundle, a real `versionName` (now `0.0.1-p0`), Google's declaration for All files access
    (`MANAGE_EXTERNAL_STORAGE`, which Google can refuse), a data safety form, and the privacy policy URL
    (`privacy.html` on this site).
