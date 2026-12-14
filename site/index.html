@@ -13,169 +13,440 @@
 </head>
 <body>
 
-<header class="wrap top">
-  <div class="bar">
-    <a class="brand" href="./"><img src="img/icon.svg" alt="" width="28" height="28">MacHands</a>
-    <nav aria-label="Main">
-      <a class="hide-narrow" href="#features">Features</a>
-      <a href="#setup">Setup</a>
-      <a href="#faq">Questions</a>
-      <a data-link="repo" aria-disabled="true">GitHub</a>
-    </nav>
-  </div>
+<header class="top">
+  <a class="brand" href="#top"><img src="img/icon.svg" alt="" width="28" height="28">MacHands</a>
 </header>
 
 <main>
-<div class="wrap hero">
-  <div class="intro">
-    <h1>Your Android, part of your Mac</h1>
-    <div>
-      <p class="lead">Your phone and your Mac work as one set: notifications, clipboard and files move between them, over your own Wi‑Fi or a USB cable.</p>
+<div class="rail" id="rail">
+<div class="pin">
+<div class="track" id="track">
+
+  <!-- 1. The two devices, and three things that travel between them. -->
+  <section class="panel hero" id="top" aria-labelledby="title">
+    <div class="stage-col">
+      <div class="stage" id="stage">
+        <div class="laptop" aria-hidden="true">
+          <div class="screen">
+            <svg class="wallpaper" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice">
+              <rect class="w0" width="800" height="500"/>
+              <path class="w1" d="M0 190C130 150 230 300 420 290S660 130 800 170V500H0z"/>
+              <path class="w2" d="M0 300C160 250 280 410 480 390S690 280 800 290V500H0z"/>
+              <path class="w3" d="M0 420C200 370 300 480 520 465S720 410 800 405V500H0z"/>
+            </svg>
+            <div class="menubar"><i></i><i></i><i></i><span></span><i></i><img src="img/icon.svg" alt=""><b>9:41</b></div>
+            <div class="note" id="note">
+              <div class="dots"><i></i><i></i><i></i></div>
+              <p>Gate code for tonight</p>
+              <p><mark id="mac-text">4821, side door</mark></p>
+            </div>
+            <div class="banner" id="mac-banner">
+              <span class="app-tile coral"></span>
+              <div><b>Priya</b><p>Running ten minutes late</p></div>
+              <span class="reply">Reply</span>
+            </div>
+            <div class="desk-file" id="mac-file">
+              <span class="photo"></span>
+              <small>IMG_2043.jpg</small>
+            </div>
+            <div class="dock"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i><img src="img/icon.svg" alt=""></div>
+          </div>
+          <div class="base"></div>
+        </div>
+
+        <div class="handset" aria-hidden="true">
+          <div class="glass-face">
+            <div class="status"><b>9:41</b><span></span></div>
+            <div class="push" id="phone-push">
+              <span class="app-tile coral"></span>
+              <div><b>Priya</b><p>Running ten minutes late</p></div>
+            </div>
+            <div class="field" id="phone-field"><span>Paste here</span></div>
+            <div class="gallery">
+              <span class="photo" id="phone-photo"></span>
+              <span class="photo two"></span>
+              <span class="photo three"></span>
+              <span class="photo four"></span>
+            </div>
+            <div class="pill-bar"></div>
+          </div>
+        </div>
+
+        <div class="flyer" id="flyer" aria-hidden="true"></div>
+      </div>
+
+      <div class="try">
+        <p class="hand">try one
+          <svg viewBox="0 0 60 40" aria-hidden="true"><path d="M4 8c22-6 40 4 44 24M39 25l9 8 4-12"/></svg>
+        </p>
+        <button type="button" class="cap" data-send="notify">Get a message</button>
+        <button type="button" class="cap" data-send="copy">Copy on the Mac</button>
+        <button type="button" class="cap" data-send="drop">Drop a photo</button>
+      </div>
+      <p class="sr" role="status" id="said"></p>
+    </div>
+
+    <div class="intro">
+      <button type="button" class="mascot" id="mascot" aria-label="Wave at the MacHands icon"><img src="img/icon.svg" alt="" width="96" height="96"></button>
+      <h1 id="title">Your Android, part of your Mac</h1>
+      <p class="lead">Notifications, clipboard and files move between your phone and your Mac, over your own Wi‑Fi or a USB cable.</p>
       <div class="buttons">
         <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
         <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
       </div>
       <p class="small">Free, no account. Needs macOS 14 and Android 11, or later.</p>
     </div>
-  </div>
+  </section>
 
-  <figure class="look">
-    <figcaption>
-      <button type="button" id="space" class="key" aria-pressed="false" aria-controls="look">space</button>
-      <span>Press it: any file previews without being copied to your Mac.</span>
-    </figcaption>
-    <div class="window" id="look">
-      <picture>
-        <source srcset="img/mac-grid-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/mac-grid-light.webp" width="2200" height="1440" alt="MacHands showing the phone’s folders as a grid">
-      </picture>
-      <picture class="over">
-        <source srcset="img/mac-preview-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/mac-preview-light.webp" width="2200" height="1440" alt="">
-      </picture>
+  <!-- 2. What the pair does. -->
+  <section class="panel" id="features" aria-labelledby="features-title">
+    <div class="inner duo features">
+      <div class="words" data-depth="0.12">
+        <h2 id="features-title">One phone, one Mac, one set</h2>
+        <p>Pair once. Everything runs over the same private connection, and you switch on what you want.</p>
+      </div>
+      <div class="show">
+        <ul class="cards">
+        <li>
+          <svg class="art art-notify" viewBox="0 0 220 110" aria-hidden="true">
+            <rect class="dev" x="22" y="36" width="30" height="55" rx="7"/>
+            <rect class="dev" x="96" y="10" width="116" height="76" rx="8"/>
+            <path class="dev-line" d="M84 89h138"/>
+            <g class="hop">
+              <rect class="paper" x="12" y="52" width="66" height="22" rx="7"/>
+              <circle class="coral" cx="23" cy="63" r="5"/>
+              <path class="ink" d="M34 59h34M34 67h24"/>
+            </g>
+          </svg>
+          <h3>Notifications</h3><p>See what the phone shows. Reply or dismiss from the Mac.</p>
+        </li>
+        <li>
+          <svg class="art art-clip" viewBox="0 0 220 110" aria-hidden="true">
+            <rect class="paper" x="62" y="16" width="96" height="86" rx="10"/>
+            <rect class="dev" x="90" y="8" width="40" height="16" rx="6"/>
+            <rect class="sweep" x="74" y="47" width="72" height="14" rx="3"/>
+            <path class="ink" d="M76 40h52M76 54h68M76 68h60M76 82h40"/>
+            <path class="cursor" d="M0 0v20l5-4 4 9 5-2-4-9h7z"/>
+          </svg>
+          <h3>Clipboard</h3><p>Copy on the Mac, paste on the phone. One tap the other way.</p>
+        </li>
+        <li>
+          <svg class="art art-drop" viewBox="0 0 220 110" aria-hidden="true">
+            <rect class="dev" x="23" y="42" width="30" height="55" rx="7"/>
+            <rect class="dev" x="116" y="30" width="96" height="62" rx="8"/>
+            <path class="dev-line" d="M106 95h116"/>
+            <path class="dashes" d="M38 36C68 -8 130 -8 164 50"/>
+            <g class="throw">
+              <rect class="paper" x="-13" y="-15" width="26" height="30" rx="5"/>
+              <path class="green" d="M-7 9l6-10 4 6 3-4 3 8z"/>
+              <circle class="amber" cx="4" cy="-6" r="3"/>
+            </g>
+          </svg>
+          <h3>macDrop</h3><p>Send files and photos across from the share menu on either side.</p>
+        </li>
+        <li>
+          <svg class="art art-files" viewBox="0 0 220 110" aria-hidden="true">
+            <path class="folder-back" d="M60 24h36l10 10h54a8 8 0 0 1 8 8v54H60z"/>
+            <g class="leaf l1"><rect class="paper" x="78" y="30" width="34" height="44" rx="5"/><path class="ink" d="M85 42h20M85 50h20M85 58h12"/></g>
+            <g class="leaf l2"><rect class="paper" x="93" y="28" width="34" height="44" rx="5"/><circle class="amber" cx="110" cy="46" r="7"/></g>
+            <g class="leaf l3"><rect class="paper" x="108" y="30" width="34" height="44" rx="5"/><path class="green" d="M113 60l9-14 6 8 4-5 5 11z"/></g>
+            <path class="folder-front" d="M52 52h116l-6 46a6 6 0 0 1-6 5H64a6 6 0 0 1-6-5z"/>
+          </svg>
+          <h3>Files</h3><p>Browse the phone’s storage on the Mac and move files both ways.</p>
+        </li>
+        <li>
+          <svg class="art art-look" viewBox="0 0 220 110" aria-hidden="true">
+            <g class="zoom">
+              <rect class="paper" x="66" y="10" width="88" height="62" rx="9"/>
+              <path class="green" d="M76 62l22-30 14 18 10-12 22 24z"/>
+              <circle class="amber" cx="132" cy="28" r="8"/>
+            </g>
+            <g class="bar-key"><rect class="paper" x="58" y="84" width="104" height="20" rx="6"/><path class="ink" d="M94 94h32"/></g>
+          </svg>
+          <h3>Preview</h3><p>Press Space to open photos, video and documents without copying them.</p>
+        </li>
+        <li>
+          <svg class="art art-clean" viewBox="0 0 220 110" aria-hidden="true">
+            <rect class="paper" x="42" y="26" width="56" height="68" rx="9" transform="rotate(-6 70 60)"/>
+            <rect class="paper" x="46" y="24" width="56" height="68" rx="9"/>
+            <path class="keep" d="M60 58l10 10 18-22"/>
+            <path class="bin" d="M152 62h40l-4 34a5 5 0 0 1-5 4h-22a5 5 0 0 1-5-4zM146 56h52M164 56v-7h16v7"/>
+            <g class="toss"><rect class="paper" x="-18" y="-22" width="36" height="44" rx="7"/><path class="coral-line" d="M-7 -7l14 14M7 -7l-14 14"/></g>
+          </svg>
+          <h3>Cleanup</h3><p>Review photos, find duplicates and free up space from your desk.</p>
+        </li>
+      </ul>
+      </div>
     </div>
-  </figure>
-</div>
+  </section>
 
-<section id="features" class="wrap">
-  <div class="head">
-    <h2>One phone, one Mac, one set</h2>
-    <p>Pair once. Everything runs over the same private connection, and you switch on what you want.</p>
-  </div>
-  <ul class="features">
-      <li><span class="icon amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg></span><h3>Notifications</h3><p>See what the phone shows. Reply or dismiss from the Mac.</p></li>
-      <li><span class="icon green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/></svg></span><h3>Clipboard</h3><p>Copy on the Mac, paste on the phone. One tap the other way.</p></li>
-      <li><span class="icon coral" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></span><h3>macDrop</h3><p>Send files and photos across from the share menu on either side.</p></li>
-      <li><span class="icon mint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></span><h3>Files</h3><p>Browse the phone’s storage on the Mac and move files both ways.</p></li>
-      <li><span class="icon amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><h3>Preview</h3><p>Press Space to open photos, video and documents without copying them.</p></li>
-      <li><span class="icon green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></svg></span><h3>Cleanup</h3><p>Review photos, find duplicates and free up space from your desk.</p></li>
-  </ul>
-  <figure class="pair">
-    <div class="window"><picture>
-      <source srcset="img/mac-notifications-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="img/mac-notifications-light.webp" width="1840" height="1200" loading="lazy" alt="MacHands on the Mac showing the phone’s notifications">
-    </picture></div>
-    <div class="phone"><img src="img/android-home-dark.webp" width="540" height="1114" loading="lazy" alt="The phone app’s Home tab: the paired Mac, and switches for each connected feature"></div>
-  </figure>
-</section>
+  <!-- 3. The one thing you can press. -->
+  <section class="panel" id="preview" aria-labelledby="preview-title">
+    <div class="inner duo flip preview">
+      <div class="words" data-depth="0.12">
+        <h2 id="preview-title">Look before you copy</h2>
+        <p>Press Space and any file opens straight from the phone. Nothing lands on your Mac until you want it to.</p>
+        <button type="button" id="space" class="key" aria-pressed="false" aria-controls="look">space</button>
+        <p class="hand up">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M30 36C10 30 8 18 14 6M6 14l8-10 8 9"/></svg>
+          go on, press it
+        </p>
+      </div>
+      <div class="show">
+        <div class="window" id="look">
+        <picture>
+          <source srcset="img/mac-grid-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/mac-grid-light.webp" width="2200" height="1440" alt="MacHands showing the phone’s folders as a grid">
+        </picture>
+        <picture class="over">
+          <source srcset="img/mac-preview-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/mac-preview-light.webp" width="2200" height="1440" alt="">
+        </picture>
+      </div>
+      </div>
+    </div>
+  </section>
 
-<section id="setup" class="wrap split">
-  <h2>Setup</h2>
-  <div>
-    <ol class="steps">
-      <li>Drag MacHands to Applications and open it. <a href="#unsigned">macOS will ask you to approve it.</a></li>
-      <li>Install MacHands on the phone and turn on <em>All files access</em>.</li>
-      <li>On the same Wi-Fi, tap <strong>Scan code on your Mac</strong>, then <strong>Allow</strong>.</li>
-    </ol>
-    <p class="small">After that, switch MacHands on in the phone app and the Mac reconnects by itself. For notifications, also grant <em>Notification access</em> on the phone.</p>
-  </div>
-</section>
+  <!-- 4. The real apps, side by side. -->
+  <section class="panel" id="apps" aria-labelledby="apps-title">
+    <div class="inner duo apps">
+      <div class="words" data-depth="0.12">
+        <h2 id="apps-title">A switch for each thing you want</h2>
+        <p>The phone app is a short list of switches. The Mac app lives in your menu bar, and opens into a window when you want to browse.</p>
+      </div>
+      <div class="show">
+        <figure class="pair">
+        <div class="window"><picture>
+          <source srcset="img/mac-notifications-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="img/mac-notifications-light.webp" width="1840" height="1200" alt="MacHands on the Mac showing the phone’s notifications">
+        </picture></div>
+        <div class="phone" data-depth="0.08"><img src="img/android-home-dark.webp" width="540" height="1114" alt="The phone app’s Home tab: the paired Mac, and switches for each connected feature"></div>
+      </figure>
+      </div>
+    </div>
+  </section>
 
-<section id="faq" class="wrap split">
-  <h2>Questions</h2>
-  <div>
-    <details id="unsigned"><summary>macOS says it can’t verify the app</summary>
+  <!-- 5. How they are joined. The line draws as you scroll in. -->
+  <section class="panel" id="private" aria-labelledby="private-title">
+    <div class="inner duo flip private">
+      <div class="words" data-depth="0.12">
+        <h2 id="private-title">Only your phone and your Mac</h2>
+        <p>Encrypted, over your own network or a cable. No cloud, no account, no analytics, no ads.</p>
+        <ul class="facts">
+        <li><h3>Pair once</h3><p>Scan a code on the phone. After that the Mac reconnects by itself.</p></li>
+        <li><h3>Secrets stay put</h3><p>Passwords and items marked sensitive are never sent, either way.</p></li>
+        <li><h3>Careful with deletes</h3><p>Deleted files go to a trash you can get them back from. A move checks the copy first.</p></li>
+      </ul>
+      </div>
+      <div class="show">
+        <div class="link-art" id="link-art" data-mode="wifi">
+        <svg viewBox="0 0 900 280" aria-hidden="true">
+          <g class="mac-draw">
+            <rect class="dev" x="20" y="22" width="300" height="190" rx="15"/>
+            <rect class="face" x="30" y="32" width="280" height="170" rx="8"/>
+            <path class="deck" d="M0 212h340v1a10 10 0 0 1-10 10H10a10 10 0 0 1-10-10z"/>
+            <path class="notch" d="M145 212h50a4.5 4.5 0 0 1-4.5 4.5h-41a4.5 4.5 0 0 1-4.5-4.5z"/>
+            <image href="img/icon.svg" x="134" y="81" width="72" height="72"/>
+          </g>
+          <g>
+            <rect class="dev" x="770" y="111" width="58" height="112" rx="13"/>
+            <rect class="face" x="776" y="117" width="46" height="100" rx="8"/>
+            <image href="img/icon.svg" x="783" y="151" width="32" height="32"/>
+          </g>
+          <g class="wifi">
+            <path class="wire" id="air" pathLength="1" d="M332 112C450 10 660 16 782 99"/>
+            <g class="arcs" transform="translate(555 130)">
+              <path d="M-52-20a74 74 0 0 1 104 0"/>
+              <path d="M-33 0a47 47 0 0 1 66 0"/>
+              <path d="M-15 19a21 21 0 0 1 30 0"/>
+              <circle cy="37" r="6"/>
+            </g>
+          </g>
+          <g class="usb">
+            <path class="wire cable" pathLength="1" d="M369 217.5C470 217.5 480 150 565 165S680 270 745 270C780 270 799 265 799 249"/>
+            <!-- A plug in the side of the Mac and one in the foot of the phone; the cable leaves the back of each. -->
+            <rect class="plug-tip" x="338" y="215" width="7" height="5"/>
+            <rect class="plug" x="345" y="212.5" width="24" height="10" rx="3"/>
+            <rect class="plug-tip" x="796" y="222" width="6" height="6"/>
+            <rect class="plug" x="793" y="227" width="12" height="22" rx="3"/>
+          </g>
+          <circle class="packet" r="5"/>
+          <circle class="packet second" r="5"/>
+        </svg>
+        <div class="modes" role="group" aria-label="Connection">
+          <button type="button" class="cap" data-mode="wifi" aria-pressed="true">Wi‑Fi</button>
+          <button type="button" class="cap" data-mode="usb" aria-pressed="false">USB cable</button>
+        </div>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Setup: a real sequence, left to right. -->
+  <section class="panel" id="setup" aria-labelledby="setup-title">
+    <div class="inner duo setup">
+      <div class="words" data-depth="0.12">
+        <h2 id="setup-title">Three steps, once</h2>
+        <p>After that, switch MacHands on in the phone app and the Mac finds it. For notifications, also grant <em>Notification access</em> on the phone.</p>
+      </div>
+      <div class="show">
+        <ol class="steps">
+        <li>
+          <svg class="art art-install" viewBox="0 0 220 120" aria-hidden="true">
+            <path class="folder-back" d="M122 30h30l9 9h39a7 7 0 0 1 7 7v54a7 7 0 0 1-7 7h-78z"/>
+            <path class="ink" d="M150 66l13 26 13-26M155 82h16"/>
+            <path class="dashes" d="M70 70h44"/>
+            <g class="drag"><image href="img/icon.svg" x="16" y="44" width="52" height="52"/></g>
+          </svg>
+          <h3>Put it on the Mac</h3>
+          <p>Drag MacHands to Applications and open it. <a href="#unsigned">macOS will ask you to approve it.</a></p>
+        </li>
+        <li>
+          <svg class="art art-allow" viewBox="0 0 220 120" aria-hidden="true">
+            <rect class="dev" x="72" y="6" width="76" height="110" rx="14"/>
+            <rect class="paper" x="80" y="42" width="60" height="28" rx="8"/>
+            <path class="ink" d="M87 56h20"/>
+            <rect class="switch" x="114" y="49" width="22" height="13" rx="6.5"/>
+            <circle class="knob" cx="120.500" cy="55.500" r="5"/>
+          </svg>
+          <h3>Put it on the phone</h3>
+          <p>Install MacHands and turn on <em>All files access</em>.</p>
+        </li>
+        <li>
+          <svg class="art art-scan" viewBox="0 0 220 120" aria-hidden="true">
+            <rect class="paper" x="66" y="14" width="88" height="88" rx="10"/>
+            <path class="qr" d="M78 26h22v22H78zM120 26h22v22h-22zM78 68h22v22H78zM110 58h10v10h-10zM124 70h8v8h-8zM134 58h8v8h-8zM112 82h10v8h-10zM132 84h10v6h-10zM108 30h6v14h-6z"/>
+            <path class="frame" d="M54 28V6h22M166 28V6h-22M54 92v22h22M166 92v22h-22"/>
+            <path class="beam" d="M58 24h104"/>
+          </svg>
+          <h3>Scan the code</h3>
+          <p>On the same Wi‑Fi, tap <strong>Scan code on your Mac</strong>, then <strong>Allow</strong>.</p>
+        </li>
+      </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Questions: pick on the left, read on the right. -->
+  <section class="panel" id="faq" aria-labelledby="faq-title">
+    <div class="inner faq">
+      <div class="answer-window" aria-hidden="true">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <img src="img/icon.svg" alt="">
+        <p>Pick a question.</p>
+      </div>
+      <div class="words">
+        <h2 id="faq-title">Questions</h2>
+        <div class="questions">
+    <details name="faq" id="unsigned"><summary>macOS says it can’t verify the app</summary><div class="answer">
+      <h3>macOS says it can’t verify the app</h3>
       <p>MacHands isn’t notarized by Apple yet. If you downloaded it from this page:</p>
       <p><strong>macOS 15 or later:</strong> open it once and close the warning. Then in System Settings → Privacy &amp; Security, click <strong>Open Anyway</strong>.</p>
       <p><strong>macOS 14:</strong> Control-click the app, choose <strong>Open</strong>, then <strong>Open</strong> again.</p>
-    </details>
-    <details><summary>The code won’t scan, or the Mac can’t find the phone</summary>
+    </div></details>
+    <details name="faq"><summary>The code won’t scan, or the Mac can’t find the phone</summary><div class="answer">
+      <h3>The code won’t scan, or the Mac can’t find the phone</h3>
       <p>Tap <strong>Show a code instead</strong> on the phone and use <strong>Paste a code instead</strong> on the Mac. Check that MacHands is allowed under Privacy &amp; Security → Local Network. Guest and office Wi-Fi often block this; use a cable there.</p>
-    </details>
-    <details><summary>How do I use a USB cable?</summary>
+    </div></details>
+    <details name="faq"><summary>How do I use a USB cable?</summary><div class="answer">
+      <h3>How do I use a USB cable?</h3>
       <p>Turn on <em>USB debugging</em> (tap <em>Build number</em> seven times to reveal Developer options), then install Android’s tool with <a href="https://brew.sh">Homebrew</a>:</p>
       <pre><code>brew install android-platform-tools</code></pre>
       <p>Plug in and accept the prompt. USB debugging gives a computer wide control of the phone, so turn it off when not needed.</p>
-    </details>
-    <details><summary>How do I get notifications on the Mac?</summary>
+    </div></details>
+    <details name="faq"><summary>How do I get notifications on the Mac?</summary><div class="answer">
+      <h3>How do I get notifications on the Mac?</h3>
       <p>On the phone, grant <em>Notification access</em> when the app asks, then choose apps on the Alerts tab. On the Mac, the Notifications item in the sidebar lists them, and Settings → Notifications has the switches.</p>
-    </details>
-    <details><summary>Which notifications show up?</summary>
+    </div></details>
+    <details name="faq"><summary>Which notifications show up?</summary><div class="answer">
+      <h3>Which notifications show up?</h3>
       <p>The ones that make a sound or alert. Silent, ongoing, media and progress notifications, and MacHands’ own, are left out. Dismissing on the Mac also dismisses on the phone unless you turn that off.</p>
-    </details>
-    <details><summary>How do I send my phone’s clipboard to the Mac?</summary>
+    </div></details>
+    <details name="faq"><summary>How do I send my phone’s clipboard to the Mac?</summary><div class="answer">
+      <h3>How do I send my phone’s clipboard to the Mac?</h3>
       <p>Android doesn’t let apps read the clipboard in the background, so it takes one action: Share and choose <strong>Send to Mac</strong>, tap the <strong>Send clipboard</strong> tile in Quick Settings (add it from the tile editor), or use the button on the Clipboard tab. On the Mac the clip waits with a <strong>Copy</strong> button.</p>
-    </details>
-    <details><summary>Is my clipboard safe?</summary>
+    </div></details>
+    <details name="faq"><summary>Is my clipboard safe?</summary><div class="answer">
+      <h3>Is my clipboard safe?</h3>
       <p>Passwords and items marked sensitive, such as those from password managers, are never sent, in either direction. A clip is never held for a Mac that is away. History stays in memory unless you turn it on in Settings.</p>
-    </details>
-    <details><summary>Why All files access?</summary>
+    </div></details>
+    <details name="faq"><summary>Why All files access?</summary><div class="answer">
+      <h3>Why All files access?</h3>
       <p>To show and manage every folder, not only photos.</p>
-    </details>
-    <details><summary>Where do my files and notifications go?</summary>
+    </div></details>
+    <details name="faq"><summary>Where do my files and notifications go?</summary><div class="answer">
+      <h3>Where do my files and notifications go?</h3>
       <p>Only between your phone and your paired Mac, encrypted. The Mac keeps a copy of the notification list. No cloud, analytics or ads. It doesn’t work over the internet.</p>
-    </details>
-    <details><summary>Which videos play?</summary>
+    </div></details>
+    <details name="faq"><summary>Which videos play?</summary><div class="answer">
+      <h3>Which videos play?</h3>
       <p>What macOS can play, such as MP4 and MOV. Others, including many MKV and AVI files, open in VLC or another app after copying.</p>
-    </details>
-    <details><summary>Which phones work?</summary>
+    </div></details>
+    <details name="faq"><summary>Which phones work?</summary><div class="answer">
+      <h3>Which phones work?</h3>
       <p>Most phones running Android 11 or later. It’s an early version, so some devices and SD cards are untested. Tell us if yours misbehaves.</p>
-    </details>
-  </div>
-</section>
-</main>
+    </div></details>
+        </div>
+      </div>
+    </div>
+  </section>
 
-<footer>
-  <div class="wrap">
-    <p class="links">
-      <a href="privacy.html">Privacy</a>
-      <a data-link="repo" aria-disabled="true">Source</a>
-      <a data-link="releases" aria-disabled="true">All releases</a>
-      <a data-link="issues" aria-disabled="true">Report a problem</a>
-    </p>
-    <p>Screenshots show sample files and made-up contacts. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
+  <!-- 8. The end of the cable. -->
+  <section class="panel" id="get" aria-labelledby="closing-title">
+    <div class="inner duo get">
+      <div class="words" data-depth="0.12">
+        <h2 id="closing-title">Give your Mac a hand</h2>
+        <div class="buttons">
+          <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
+          <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
+        </div>
+        <p class="small">Free, no account. Needs macOS 14 and Android 11, or later.</p>
+        <p class="links">
+          <a href="privacy.html">Privacy</a>
+          <a data-link="repo" aria-disabled="true">Source</a>
+          <a data-link="releases" aria-disabled="true">All releases</a>
+          <a data-link="issues" aria-disabled="true">Report a problem</a>
+        </p>
+        <p class="legal">Screenshots and drawings show sample files and made-up contacts. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
+      </div>
+      <div class="show">
+        <svg class="art art-five" viewBox="0 0 360 240" aria-hidden="true">
+          <g class="five-mac">
+            <rect class="paper" x="20" y="34" width="240" height="150" rx="14"/>
+            <path class="deck" d="M4 184h272v1a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z"/>
+            <path class="notch" d="M120 184h40a3.5 3.5 0 0 1-3.5 3.5h-33a3.5 3.5 0 0 1-3.5-3.5z"/>
+            <image href="img/icon.svg" x="104" y="73" width="72" height="72"/>
+          </g>
+          <g class="five-phone">
+            <rect class="paper" x="294" y="95" width="50" height="98" rx="12"/>
+            <image href="img/icon.svg" x="303" y="128" width="32" height="32"/>
+          </g>
+          <path class="spark" d="M277 84V62M286 88l12-18M269 82l-4-18"/>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+</div>
+<nav class="progress" aria-label="Sections">
+  <div class="cord">
+    <a href="#top"><span>Start</span></a>
+    <a href="#features"><span>Features</span></a>
+    <a href="#preview"><span>Preview</span></a>
+    <a href="#apps"><span>Apps</span></a>
+    <a href="#private"><span>Privacy</span></a>
+    <a href="#setup"><span>Setup</span></a>
+    <a href="#faq"><span>Questions</span></a>
+    <a href="#get"><span>Download</span></a>
+    <i></i>
   </div>
-</footer>
+</nav>
+</div>
+</div>
+</main>
 
 <script src="config.js"></script>
 <script src="links.js"></script>
-<script>
-(function () {
-  var key = document.getElementById("space");
-  var look = document.getElementById("look");
-  function toggle(open) {
-    look.classList.toggle("open", open);
-    key.setAttribute("aria-pressed", look.classList.contains("open"));
-  }
-  key.addEventListener("click", function () { toggle(); });
-  look.addEventListener("click", function () { toggle(); });
-  addEventListener("keydown", function (e) {
-    if (e.key === "Escape") toggle(false);
-    // Only at the top of the page, so Space still scrolls everywhere else.
-    if (e.code === "Space" && !e.repeat && e.target === document.body && scrollY < 80) {
-      e.preventDefault();
-      toggle();
-    }
-  });
-  function reveal() {
-    if (location.hash === "#unsigned") document.getElementById("unsigned").open = true;
-  }
-  addEventListener("hashchange", reveal);
-  document.querySelector('a[href="#unsigned"]').addEventListener("click", function () {
-    document.getElementById("unsigned").open = true;
-  });
-  reveal();
-})();
-</script>
+<script src="app.js"></script>
 </body>
 </html>
