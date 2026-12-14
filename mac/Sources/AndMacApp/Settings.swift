@@ -92,6 +92,7 @@ struct SettingsView: View {
                 ForEach(group.panes, id: \.self) { item($0) }
             }
             Spacer(minLength: 0)
+            coffee
         }
         .padding(.horizontal, Space.m)
         .padding(.top, Metric.settingsTitlebar)
@@ -99,6 +100,24 @@ struct SettingsView: View {
         .frame(maxHeight: .infinity)
         .background(Theme.sidebarGlass)
         .edge(.trailing, color: Theme.separatorSoft)
+    }
+
+    /// At the foot of the sidebar, out of the way of the settings themselves.
+    private var coffee: some View {
+        Button { Support.open() } label: {
+            HStack(spacing: Space.s) {
+                Image(systemName: "cup.and.saucer").frame(width: 20)
+                Text("Buy me a coffee").font(Theme.Font.bodyMedium)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, Space.s)
+            .frame(height: Theme.Size.sidebarRow)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Opens buymeacoffee.com. Tips help pay for signing MacHands with Apple.")
+        .padding(.bottom, Space.m)
     }
 
     private func item(_ target: SettingsPane) -> some View {

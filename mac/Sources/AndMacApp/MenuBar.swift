@@ -51,6 +51,7 @@ struct MenuBarMenu: View {
             .disabled(model.state != .connected)
         Toggle("Clipboard sharing", isOn: Binding(get: { clip.enabled }, set: { clip.setEnabled($0) }))
         Divider()
+        Button("Buy Me a Coffee…") { Support.open() }
         Button("Settings…") { Lifecycle.openSettings() }.keyboardShortcut(",")
         Button("Quit MacHands") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

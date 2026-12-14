@@ -94,6 +94,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.machand.companion.ui.Backdrop
 import app.machand.companion.ui.Checklist
 import app.machand.companion.ui.Chip
+import app.machand.companion.ui.CoffeeButton
 import app.machand.companion.ui.ChipKind
 import app.machand.companion.ui.Design
 import app.machand.companion.ui.DialogSheet
@@ -876,7 +877,7 @@ private fun PairedMacsPage(peers: List<PairedPeer>, preview: String?, back: () -
     var removing by remember { mutableStateOf<PairedPeer?>(if (preview == "forget-dialog") peers.firstOrNull() else null) }
     val date = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
 
-    PageHeader("Paired Macs", back)
+    PageHeader("Paired Macs", back, trailing = { CoffeeButton() })
     peers.forEach { mac ->
         val on = mac.fingerprint in connected
         Glass(onClick = { removing = mac }) {
@@ -917,7 +918,7 @@ private fun SettingsPage(
     val connected by ServerState.connected.collectAsState()
     val clips by ClipboardHub.history.collectAsState()
 
-    PageHeader("Settings", close = back)
+    PageHeader("Settings", close = back, trailing = { CoffeeButton() })
 
     // The paired Mac: the connected one first.
     val mac = peers.firstOrNull { it.fingerprint in connected } ?: peers.firstOrNull()
@@ -1005,7 +1006,7 @@ private fun PermissionRow(title: String, sub: String, on: Boolean, grant: () -> 
 private fun BackgroundPage(back: () -> Unit) {
     val ctx = LocalContext.current
     val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
-    PageHeader("Stay connected", back)
+    PageHeader("Stay connected", back, trailing = { CoffeeButton() })
     InfoBanner(
         if (samsung) "Samsung phones can pause MacHands when the screen is off. Two settings keep it connected."
         else "Some phones pause apps when the screen is off. This setting keeps MacHands connected.",

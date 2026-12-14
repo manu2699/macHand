@@ -64,12 +64,33 @@ struct StatusBar: View {
                 if model.loading || model.collecting { ProgressView().controlSize(.mini) }
                 Text(model.statusText).lineLimit(1).truncationMode(.middle).monospacedDigit().help(model.statusText)
             }
+            CoffeeButton()
         }
         .padding(.horizontal, 22)
         .font(Theme.Font.subtitle).foregroundStyle(Theme.textTertiary)
         .frame(height: Theme.Size.statusHeight)
         .background(Glass(tint: Theme.barGlass))
         .edge(.top)
+    }
+}
+
+/// The tip link, as a small amber pill at the right end of the status bar.
+private struct CoffeeButton: View {
+    var body: some View {
+        Button { Support.open() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "cup.and.saucer.fill").font(.system(size: 10))
+                Text("Buy me a coffee")
+            }
+            .font(Theme.Font.subtitle.weight(.semibold))
+            .foregroundStyle(Theme.accentText)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(Capsule().fill(Theme.accentChip))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Opens buymeacoffee.com. Tips help pay for signing MacHands with Apple.")
     }
 }
 

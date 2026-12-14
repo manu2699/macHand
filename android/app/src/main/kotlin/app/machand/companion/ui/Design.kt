@@ -450,6 +450,7 @@ private fun icon(name: String, width: Float, vararg paths: String): ImageVector 
 }
 
 object Icons {
+    val Coffee = icon("coffee", 1.8f, "M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z", "M17 11h1.5a2.5 2.5 0 0 1 0 5H17", "M8 3.5c-.6.8.6 1.7 0 2.5", "M12 3.5c-.6.8.6 1.7 0 2.5")
     val Laptop = icon("laptop", 1.9f, "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M2 20h20")
     /** Cog with a hub: reads as Settings (the sliders it replaced read as filters). */
     val Gear = icon(
@@ -951,6 +952,22 @@ fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
 /** The settings button at the top right of each top-level tab: a glass circle with the gear icon. */
 @Composable
 fun SettingsGear(onClick: () -> Unit) = CircleButton(Icons.Gear, "Settings", onClick)
+
+/** The developer's tip page. Tips go toward the Apple developer fee that lets the Mac app be signed. */
+const val COFFEE_URL = "https://buymeacoffee.com/manu2699"
+
+/** A small amber cup at the top right of each settings page; opens the tip page in the browser. */
+@Composable
+fun CoffeeButton() {
+    val t = Design.t
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(t.glassFill).border(1.dp, t.glassEdge, CircleShape)
+            .clickable { runCatching { uri.openUri(COFFEE_URL) } }
+            .label("Buy me a coffee"),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(Icons.Coffee, t.accent, 17.dp) }
+}
 
 @Composable
 fun Spacer(h: Dp) = Spacer(Modifier.height(h))

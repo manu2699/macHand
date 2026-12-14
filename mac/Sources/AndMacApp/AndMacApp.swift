@@ -113,7 +113,9 @@ private struct Menus: Commands {
             Button("Disconnect") { model.disconnectByChoice() }.disabled(!connected)
             Button("Forget This Phone…") { model.forgetPhone() }.disabled(model.pairedDevices.isEmpty)
         }
-        CommandGroup(replacing: .help) {}
+        CommandGroup(replacing: .help) {
+            Button("Buy Me a Coffee…") { Support.open() }
+        }
     }
 
     private func mode(_ m: AppModel.ViewMode) -> Binding<Bool> {
@@ -126,4 +128,10 @@ private struct Menus: Commands {
         if inTrash { return model.restore(Array(model.trashSelection)) }
         if !model.deleteInPreview() { model.moveToTrash(model.selection()) }
     }
+}
+
+/// The developer's tip page. Tips go toward the Apple developer fee that lets MacHands be signed and notarized.
+enum Support {
+    static let url = URL(string: "https://buymeacoffee.com/manu2699")!
+    static func open() { NSWorkspace.shared.open(url) }
 }
