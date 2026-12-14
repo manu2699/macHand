@@ -15,6 +15,7 @@
     if (url) {
       a.href = url;
       a.removeAttribute("aria-disabled");
+      a.removeAttribute("role");
       var live = a.querySelector("[data-live]");
       if (live) live.textContent = live.dataset.live;
     }

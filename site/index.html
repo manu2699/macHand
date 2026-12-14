@@ -13,6 +13,49 @@
 </head>
 <body>
 
+<!-- Shared pieces for the drawings: the slab shadow (from the app icon) and the phone, laptop, mascot and photo. -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="slab" x="-15%" y="-15%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feFlood result="ink"/>
+      <feComposite in="ink" in2="SourceAlpha" operator="in" result="shape"/>
+      <feOffset in="shape" dx="3" dy="3" result="slab"/>
+      <feMerge><feMergeNode in="slab"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="slab-lg" x="-10%" y="-10%" width="130%" height="130%" color-interpolation-filters="sRGB">
+      <feFlood result="ink"/>
+      <feComposite in="ink" in2="SourceAlpha" operator="in" result="shape"/>
+      <feOffset in="shape" dx="7" dy="7" result="slab"/>
+      <feMerge><feMergeNode in="slab"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <symbol id="phone" viewBox="0 0 36 66" overflow="visible">
+      <rect class="pp" x="1" y="1" width="34" height="64" rx="8"/>
+      <rect class="ln thin faint" x="4.5" y="7" width="27" height="50" rx="3"/>
+      <path class="ln thin" d="M15 4h6M14 61h8"/>
+    </symbol>
+    <symbol id="laptop" viewBox="0 0 120 80" overflow="visible">
+      <rect class="pp" x="8" y="1" width="104" height="68" rx="6"/>
+      <rect class="ln thin faint" x="12" y="5" width="96" height="60" rx="2"/>
+      <path class="pp" d="M1 69h118v2a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4z"/>
+      <path class="ink-fill" d="M51 69h18a2 2 0 0 1-2 2H53a2 2 0 0 1-2-2z"/>
+    </symbol>
+    <symbol id="mascot" viewBox="0 0 44 40" overflow="visible">
+      <path class="m-ant" d="M15 13L10 5.5M29 13l5-7.5"/>
+      <circle class="m-dot" cx="10" cy="5" r="3"/>
+      <circle class="m-dot" cx="34" cy="5" r="3"/>
+      <rect class="pp" x="4" y="12" width="36" height="26" rx="7"/>
+      <path class="m-wink" d="M11 25q3.5-4 7 0"/>
+      <circle class="m-eye" cx="30" cy="24" r="3.2"/>
+      <circle class="m-mouth" cx="22" cy="31.5" r="2.6"/>
+    </symbol>
+    <symbol id="snap" viewBox="0 0 44 38" overflow="visible">
+      <rect class="pp" width="44" height="38" rx="4"/>
+      <path class="f-green" d="M3 35l13-15 8 9 6-6 12 12z"/>
+      <circle class="f-amber" cx="33" cy="10" r="4.5"/>
+    </symbol>
+  </defs>
+</svg>
+
 <header class="top">
   <a class="brand" href="#top"><img src="img/icon.svg" alt="" width="28" height="28">MacHands</a>
 </header>
@@ -91,8 +134,8 @@
       <h1 id="title">Your Android, part of your Mac</h1>
       <p class="lead">Notifications, clipboard and files move between your phone and your Mac, over your own Wi‑Fi or a USB cable.</p>
       <div class="buttons">
-        <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
-        <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
+        <a class="button" role="link" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
+        <a class="button quiet" role="link" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
       </div>
       <p class="small">Free, no account. Needs macOS 14 and Android 11, or later.</p>
     </div>
@@ -108,70 +151,108 @@
       <div class="show">
         <ul class="cards">
         <li>
-          <svg class="art art-notify" viewBox="0 0 220 110" aria-hidden="true">
-            <rect class="dev" x="22" y="36" width="30" height="55" rx="7"/>
-            <rect class="dev" x="96" y="10" width="116" height="76" rx="8"/>
-            <path class="dev-line" d="M84 89h138"/>
-            <g class="hop">
-              <rect class="paper" x="12" y="52" width="66" height="22" rx="7"/>
-              <circle class="coral" cx="23" cy="63" r="5"/>
-              <path class="ink" d="M34 59h34M34 67h24"/>
+          <svg class="art art-notify" viewBox="0 0 220 120" aria-hidden="true">
+            <path class="gr" d="M8 107h204"/>
+            <use href="#phone" x="16" y="41" width="36" height="66" filter="url(#slab)"/>
+            <use href="#laptop" x="92" y="32" width="120" height="80" filter="url(#slab)"/>
+            <path class="trail" d="M36 56C54 14 116 4 150 38"/>
+            <g class="hop" filter="url(#slab)">
+              <rect class="pp" x="146" y="40" width="52" height="18" rx="5"/>
+              <circle class="f-coral" cx="154" cy="49" r="4"/>
+              <path class="ln thin" d="M161 45.5h21M161 52h12"/>
+              <rect class="reply-pill" x="180" y="48.5" width="14" height="6" rx="3"/>
             </g>
           </svg>
           <h3>Notifications</h3><p>See what the phone shows. Reply or dismiss from the Mac.</p>
         </li>
         <li>
-          <svg class="art art-clip" viewBox="0 0 220 110" aria-hidden="true">
-            <rect class="paper" x="62" y="16" width="96" height="86" rx="10"/>
-            <rect class="dev" x="90" y="8" width="40" height="16" rx="6"/>
-            <rect class="sweep" x="74" y="47" width="72" height="14" rx="3"/>
-            <path class="ink" d="M76 40h52M76 54h68M76 68h60M76 82h40"/>
-            <path class="cursor" d="M0 0v20l5-4 4 9 5-2-4-9h7z"/>
+          <svg class="art art-clip" viewBox="0 0 220 120" aria-hidden="true">
+            <path class="gr" d="M8 107h204"/>
+            <use href="#laptop" x="8" y="32" width="120" height="80" filter="url(#slab)"/>
+            <rect class="sel f-amber" x="27" y="53.5" width="62" height="12" rx="2.5"/>
+            <path class="ln" d="M31 47h44M31 59.5h54M31 72h66M31 84h36"/>
+            <use href="#phone" x="168" y="41" width="36" height="66" filter="url(#slab)"/>
+            <path class="ln thin faint" d="M175 56h14"/>
+            <rect class="pp" x="174" y="64" width="24" height="12" rx="3"/>
+            <path class="ln fillin" d="M177.5 70h15"/>
+            <g class="fly" filter="url(#slab)">
+              <rect class="pp pill-edge" x="27" y="53.5" width="62" height="12" rx="6"/>
+              <path class="ln" d="M33 59.5h50"/>
+            </g>
           </svg>
           <h3>Clipboard</h3><p>Copy on the Mac, paste on the phone. One tap the other way.</p>
         </li>
         <li>
-          <svg class="art art-drop" viewBox="0 0 220 110" aria-hidden="true">
-            <rect class="dev" x="23" y="42" width="30" height="55" rx="7"/>
-            <rect class="dev" x="116" y="30" width="96" height="62" rx="8"/>
-            <path class="dev-line" d="M106 95h116"/>
-            <path class="dashes" d="M38 36C68 -8 130 -8 164 50"/>
-            <g class="throw">
-              <rect class="paper" x="-13" y="-15" width="26" height="30" rx="5"/>
-              <path class="green" d="M-7 9l6-10 4 6 3-4 3 8z"/>
-              <circle class="amber" cx="4" cy="-6" r="3"/>
-            </g>
+          <svg class="art art-drop" viewBox="0 0 220 120" aria-hidden="true">
+            <path class="gr" d="M8 107h204"/>
+            <use href="#phone" x="16" y="41" width="36" height="66" filter="url(#slab)"/>
+            <rect class="pp" x="21" y="76" width="26" height="21" rx="4"/>
+            <circle class="f-amber edge" cx="27.5" cy="83.5" r="3"/>
+            <circle class="ln thin" cx="34" cy="83.5" r="3"/>
+            <circle class="ln thin" cx="40.5" cy="83.5" r="3"/>
+            <path class="ln thin faint" d="M25 91.5h18"/>
+            <use href="#laptop" x="92" y="32" width="120" height="80" filter="url(#slab)"/>
+            <path class="trail" d="M36 62C56 10 130 2 156 48"/>
+            <g class="throw" filter="url(#slab)"><use href="#snap" x="150" y="52" width="22" height="19"/></g>
+            <path class="ln thin tag" d="M153 79h16"/>
           </svg>
           <h3>macDrop</h3><p>Send files and photos across from the share menu on either side.</p>
         </li>
         <li>
-          <svg class="art art-files" viewBox="0 0 220 110" aria-hidden="true">
-            <path class="folder-back" d="M60 24h36l10 10h54a8 8 0 0 1 8 8v54H60z"/>
-            <g class="leaf l1"><rect class="paper" x="78" y="30" width="34" height="44" rx="5"/><path class="ink" d="M85 42h20M85 50h20M85 58h12"/></g>
-            <g class="leaf l2"><rect class="paper" x="93" y="28" width="34" height="44" rx="5"/><circle class="amber" cx="110" cy="46" r="7"/></g>
-            <g class="leaf l3"><rect class="paper" x="108" y="30" width="34" height="44" rx="5"/><path class="green" d="M113 60l9-14 6 8 4-5 5 11z"/></g>
-            <path class="folder-front" d="M52 52h116l-6 46a6 6 0 0 1-6 5H64a6 6 0 0 1-6-5z"/>
+          <svg class="art art-files" viewBox="0 0 220 120" aria-hidden="true">
+            <rect class="pp" x="14" y="8" width="192" height="104" rx="8" filter="url(#slab)"/>
+            <path class="ln thin faint" d="M14 25h192M62 25v87"/>
+            <circle class="ln thin" cx="24" cy="16.5" r="2.5"/>
+            <circle class="ln thin" cx="31" cy="16.5" r="2.5"/>
+            <circle class="ln thin" cx="38" cy="16.5" r="2.5"/>
+            <rect class="sel f-amber" x="17" y="30" width="42" height="13" rx="3"/>
+            <rect class="ln thin" x="21" y="32" width="6" height="9" rx="1.5"/>
+            <path class="ln" d="M31 36.5h22"/>
+            <path class="ln faint" d="M21 53h28M21 63h22M21 73h30"/>
+            <g class="pop" style="--i:0"><use href="#snap" x="70" y="33" width="38" height="33"/></g>
+            <g class="pop" style="--i:1"><rect class="pp" x="114" y="33" width="38" height="33" rx="4"/><path class="ln thin" d="M121 42h24M121 49h24M121 56h16"/></g>
+            <g class="pop" style="--i:2"><rect class="pp" x="158" y="33" width="38" height="33" rx="4"/><path class="ink-fill" d="M173 43v13l11-6.5z"/></g>
+            <g class="pop" style="--i:3"><rect class="pp" x="70" y="72" width="38" height="33" rx="4"/><circle class="f-coral" cx="89" cy="88.5" r="8"/></g>
+            <g class="pop" style="--i:4"><use href="#snap" x="114" y="72" width="38" height="33"/></g>
+            <g class="pop" style="--i:5"><rect class="pp" x="158" y="72" width="38" height="33" rx="4"/><path class="ln thin" d="M165 81h24M165 88h20M165 95h24"/></g>
           </svg>
           <h3>Files</h3><p>Browse the phone’s storage on the Mac and move files both ways.</p>
         </li>
         <li>
-          <svg class="art art-look" viewBox="0 0 220 110" aria-hidden="true">
-            <g class="zoom">
-              <rect class="paper" x="66" y="10" width="88" height="62" rx="9"/>
-              <path class="green" d="M76 62l22-30 14 18 10-12 22 24z"/>
-              <circle class="amber" cx="132" cy="28" r="8"/>
+          <svg class="art art-look" viewBox="0 0 220 120" aria-hidden="true">
+            <rect class="pp" x="40" y="10" width="32" height="30" rx="3"/>
+            <rect class="pp" x="76" y="10" width="32" height="30" rx="3"/>
+            <rect class="pp" x="112" y="10" width="32" height="30" rx="3"/>
+            <rect class="pp" x="148" y="10" width="32" height="30" rx="3"/>
+            <rect class="pp" x="40" y="44" width="32" height="30" rx="3"/>
+            <rect class="pp" x="76" y="44" width="32" height="30" rx="3"/>
+            <rect class="pp" x="112" y="44" width="32" height="30" rx="3"/>
+            <rect class="pp" x="148" y="44" width="32" height="30" rx="3"/>
+            <g class="grow" filter="url(#slab)">
+              <rect class="pp" x="52" y="4" width="116" height="74" rx="6"/>
+              <path class="f-green" d="M55 75L82 44l16 17 14-12 53 26z"/>
+              <circle class="f-amber" cx="146" cy="22" r="7"/>
             </g>
-            <g class="bar-key"><rect class="paper" x="58" y="84" width="104" height="20" rx="6"/><path class="ink" d="M94 94h32"/></g>
+            <rect class="f-amber" x="62" y="93" width="96" height="20" rx="5"/>
+            <g class="press"><rect class="pp" x="62" y="90" width="96" height="20" rx="5"/><path class="ln" d="M98 100h24"/></g>
           </svg>
           <h3>Preview</h3><p>Press Space to open photos, video and documents without copying them.</p>
         </li>
         <li>
-          <svg class="art art-clean" viewBox="0 0 220 110" aria-hidden="true">
-            <rect class="paper" x="42" y="26" width="56" height="68" rx="9" transform="rotate(-6 70 60)"/>
-            <rect class="paper" x="46" y="24" width="56" height="68" rx="9"/>
-            <path class="keep" d="M60 58l10 10 18-22"/>
-            <path class="bin" d="M152 62h40l-4 34a5 5 0 0 1-5 4h-22a5 5 0 0 1-5-4zM146 56h52M164 56v-7h16v7"/>
-            <g class="toss"><rect class="paper" x="-18" y="-22" width="36" height="44" rx="7"/><path class="coral-line" d="M-7 -7l14 14M7 -7l-14 14"/></g>
+          <svg class="art art-clean" viewBox="0 0 220 120" aria-hidden="true">
+            <rect class="ghost-g" x="78" y="28" width="44" height="38" rx="4"/>
+            <use href="#snap" x="26" y="28" width="44" height="38" filter="url(#slab)"/>
+            <g class="toss" filter="url(#slab)">
+              <use href="#snap" x="78" y="28" width="44" height="38"/>
+              <path class="xmark" d="M91 38l18 18M109 38l-18 18"/>
+            </g>
+            <g filter="url(#slab)">
+              <path class="pp" d="M152 40h40l-4 48a4 4 0 0 1-4 4h-28a4 4 0 0 1-4-4z"/>
+              <rect class="pp" x="148" y="35" width="48" height="7" rx="3"/>
+              <path class="ln thin faint" d="M164 52l1 30M172 52v30M180 52l-1 30"/>
+            </g>
+            <rect class="pp" x="26" y="101" width="170" height="9" rx="4.5"/>
+            <rect class="used ink-fill" x="26" y="101" width="94" height="9" rx="4.5"/>
           </svg>
           <h3>Cleanup</h3><p>Review photos, find duplicates and free up space from your desk.</p>
         </li>
@@ -186,7 +267,7 @@
       <div class="words" data-depth="0.12">
         <h2 id="preview-title">Look before you copy</h2>
         <p>Press Space and any file opens straight from the phone. Nothing lands on your Mac until you want it to.</p>
-        <button type="button" id="space" class="key" aria-pressed="false" aria-controls="look">space</button>
+        <button type="button" id="space" class="key" aria-label="Space: preview a file" aria-pressed="false" aria-controls="look">space</button>
         <p class="hand up">
           <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M30 36C10 30 8 18 14 6M6 14l8-10 8 9"/></svg>
           go on, press it
@@ -198,9 +279,9 @@
           <source srcset="img/mac-grid-dark.webp" media="(prefers-color-scheme: dark)">
           <img src="img/mac-grid-light.webp" width="2200" height="1440" alt="MacHands showing the phone’s folders as a grid">
         </picture>
-        <picture class="over">
+        <picture class="over" aria-hidden="true">
           <source srcset="img/mac-preview-dark.webp" media="(prefers-color-scheme: dark)">
-          <img src="img/mac-preview-light.webp" width="2200" height="1440" alt="">
+          <img src="img/mac-preview-light.webp" width="2200" height="1440" alt="A photo from the phone open in the preview">
         </picture>
       </div>
       </div>
@@ -241,18 +322,10 @@
       <div class="show">
         <div class="link-art" id="link-art" data-mode="wifi">
         <svg viewBox="0 0 900 280" aria-hidden="true">
-          <g class="mac-draw">
-            <rect class="dev" x="20" y="22" width="300" height="190" rx="15"/>
-            <rect class="face" x="30" y="32" width="280" height="170" rx="8"/>
-            <path class="deck" d="M0 212h340v1a10 10 0 0 1-10 10H10a10 10 0 0 1-10-10z"/>
-            <path class="notch" d="M145 212h50a4.5 4.5 0 0 1-4.5 4.5h-41a4.5 4.5 0 0 1-4.5-4.5z"/>
-            <image href="img/icon.svg" x="134" y="81" width="72" height="72"/>
-          </g>
-          <g>
-            <rect class="dev" x="770" y="111" width="58" height="112" rx="13"/>
-            <rect class="face" x="776" y="117" width="46" height="100" rx="8"/>
-            <image href="img/icon.svg" x="783" y="151" width="32" height="32"/>
-          </g>
+          <use href="#laptop" x="0" y="20" width="340" height="226.67" filter="url(#slab-lg)"/>
+          <use class="quiet" href="#mascot" x="134" y="86" width="72" height="65.5"/>
+          <use href="#phone" x="769" y="111" width="61.2" height="112.2" filter="url(#slab-lg)"/>
+          <use class="quiet" href="#mascot" x="784" y="151" width="32" height="29"/>
           <g class="wifi">
             <path class="wire" id="air" pathLength="1" d="M332 112C450 10 660 16 782 99"/>
             <g class="arcs" transform="translate(555 130)">
@@ -263,10 +336,10 @@
             </g>
           </g>
           <g class="usb">
-            <path class="wire cable" pathLength="1" d="M369 217.5C470 217.5 480 150 565 165S680 270 745 270C780 270 799 265 799 249"/>
+            <path class="wire cable" pathLength="1" d="M369 224C470 224 480 150 565 165S680 270 745 270C780 270 799 265 799 249"/>
             <!-- A plug in the side of the Mac and one in the foot of the phone; the cable leaves the back of each. -->
-            <rect class="plug-tip" x="338" y="215" width="7" height="5"/>
-            <rect class="plug" x="345" y="212.5" width="24" height="10" rx="3"/>
+            <rect class="plug-tip" x="338" y="221.5" width="7" height="5"/>
+            <rect class="plug" x="345" y="219" width="24" height="10" rx="3"/>
             <rect class="plug-tip" x="796" y="222" width="6" height="6"/>
             <rect class="plug" x="793" y="227" width="12" height="22" rx="3"/>
           </g>
@@ -293,31 +366,59 @@
         <ol class="steps">
         <li>
           <svg class="art art-install" viewBox="0 0 220 120" aria-hidden="true">
-            <path class="folder-back" d="M122 30h30l9 9h39a7 7 0 0 1 7 7v54a7 7 0 0 1-7 7h-78z"/>
-            <path class="ink" d="M150 66l13 26 13-26M155 82h16"/>
-            <path class="dashes" d="M70 70h44"/>
-            <g class="drag"><image href="img/icon.svg" x="16" y="44" width="52" height="52"/></g>
+            <rect class="pp" x="8" y="8" width="204" height="104" rx="8" filter="url(#slab)"/>
+            <path class="ln thin faint" d="M8 25h204"/>
+            <circle class="ln thin" cx="18" cy="16.5" r="2.5"/>
+            <circle class="ln thin" cx="25" cy="16.5" r="2.5"/>
+            <circle class="ln thin" cx="32" cy="16.5" r="2.5"/>
+            <rect class="ghost" x="26" y="46" width="44" height="40" rx="8"/>
+            <path class="ln thin faint" d="M34 97h28M150 97h32"/>
+            <path class="trail" d="M80 64h46"/>
+            <g class="folder" filter="url(#slab)">
+              <path class="fold" d="M136 46a4 4 0 0 1 4-4h15l6 6h31a4 4 0 0 1 4 4v34a4 4 0 0 1-4 4h-52a4 4 0 0 1-4-4z"/>
+              <path class="ln" d="M157 80l9-19 9 19M160.5 73h11"/>
+            </g>
+            <g class="drag">
+              <use href="#mascot" x="26" y="46" width="44" height="40"/>
+              <path class="cursor-p" d="M62 76v14l3.6-3.2 2.8 6.2 3-1.4-2.8-6h4.8z"/>
+            </g>
           </svg>
           <h3>Put it on the Mac</h3>
           <p>Drag MacHands to Applications and open it. <a href="#unsigned">macOS will ask you to approve it.</a></p>
         </li>
         <li>
           <svg class="art art-allow" viewBox="0 0 220 120" aria-hidden="true">
-            <rect class="dev" x="72" y="6" width="76" height="110" rx="14"/>
-            <rect class="paper" x="80" y="42" width="60" height="28" rx="8"/>
-            <path class="ink" d="M87 56h20"/>
-            <rect class="switch" x="114" y="49" width="22" height="13" rx="6.5"/>
-            <circle class="knob" cx="120.500" cy="55.500" r="5"/>
+            <use href="#phone" x="80" y="6" width="60" height="110" filter="url(#slab)"/>
+            <path class="ln" d="M92 28h20"/>
+            <path class="ln thin" d="M92 46h16M92 64h14M92 82h18"/>
+            <path class="ln thin faint" d="M92 55h36M92 73h36"/>
+            <rect class="pp" x="114" y="41.5" width="14" height="9" rx="4.5"/>
+            <circle class="knob-off" cx="118.5" cy="46" r="2.6"/>
+            <rect class="pp" x="114" y="59.5" width="14" height="9" rx="4.5"/>
+            <circle class="knob-off" cx="118.5" cy="64" r="2.6"/>
+            <circle class="ripple" cx="121" cy="82" r="11"/>
+            <rect class="pp sw-on" x="114" y="77.5" width="14" height="9" rx="4.5"/>
+            <circle class="pp knob-on" cx="123.5" cy="82" r="2.6"/>
           </svg>
           <h3>Put it on the phone</h3>
           <p>Install MacHands and turn on <em>All files access</em>.</p>
         </li>
         <li>
           <svg class="art art-scan" viewBox="0 0 220 120" aria-hidden="true">
-            <rect class="paper" x="66" y="14" width="88" height="88" rx="10"/>
-            <path class="qr" d="M78 26h22v22H78zM120 26h22v22h-22zM78 68h22v22H78zM110 58h10v10h-10zM124 70h8v8h-8zM134 58h8v8h-8zM112 82h10v8h-10zM132 84h10v6h-10zM108 30h6v14h-6z"/>
-            <path class="frame" d="M54 28V6h22M166 28V6h-22M54 92v22h22M166 92v22h-22"/>
-            <path class="beam" d="M58 24h104"/>
+            <path class="gr" d="M4 99h212"/>
+            <use href="#laptop" x="4" y="24" width="120" height="80" filter="url(#slab)"/>
+            <rect class="ln thin" x="49.6" y="44.6" width="8.8" height="8.8" rx="1"/>
+            <rect class="ln thin" x="69.6" y="44.6" width="8.8" height="8.8" rx="1"/>
+            <rect class="ln thin" x="49.6" y="64.6" width="8.8" height="8.8" rx="1"/>
+            <path class="ink-fill" d="M52 47h4v4h-4zM72 47h4v4h-4zM52 67h4v4h-4zM62 45h3v3h-3zM62 51h3v3h-3zM66 56h3v3h-3zM71 58h3v3h-3zM76 56h3v3h-3zM62 60h3v3h-3zM66 65h3v3h-3zM71 68h3v3h-3zM76 64h3v3h-3zM62 70h3v3h-3zM76 71h3v3h-3z"/>
+            <use href="#phone" x="160" y="22" width="42" height="77" filter="url(#slab)"/>
+            <path class="ln thin faint" d="M172 48h5v5h-5zM185 48h5v5h-5zM172 61h5v5h-5zM182 59h3v3h-3zM186 63h3v3h-3z"/>
+            <path class="frame-c" d="M168 50v-6h6M194 50v-6h-6M168 64v6h6M194 64v6h-6"/>
+            <path class="beam" d="M170 47h22"/>
+            <g class="check" filter="url(#slab)">
+              <circle class="f-green edge" cx="193" cy="30" r="8"/>
+              <path class="tick" d="M189 30l3 3 5-6"/>
+            </g>
           </svg>
           <h3>Scan the code</h3>
           <p>On the same Wi‑Fi, tap <strong>Scan code on your Mac</strong>, then <strong>Allow</strong>.</p>
@@ -397,31 +498,44 @@
       <div class="words" data-depth="0.12">
         <h2 id="closing-title">Give your Mac a hand</h2>
         <div class="buttons">
-          <a class="button" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
-          <a class="button quiet" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
+          <a class="button" role="link" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
+          <a class="button quiet" role="link" data-link="play" aria-disabled="true"><span data-live="Get it on Google Play">Coming soon to Google Play</span></a>
         </div>
         <p class="small">Free, no account. Needs macOS 14 and Android 11, or later.</p>
         <p class="links">
           <a href="privacy.html">Privacy</a>
-          <a data-link="repo" aria-disabled="true">Source</a>
-          <a data-link="releases" aria-disabled="true">All releases</a>
-          <a data-link="issues" aria-disabled="true">Report a problem</a>
+          <a role="link" data-link="repo" aria-disabled="true">Source</a>
+          <a role="link" data-link="releases" aria-disabled="true">All releases</a>
+          <a role="link" data-link="issues" aria-disabled="true">Report a problem</a>
         </p>
         <p class="legal">Screenshots and drawings show sample files and made-up contacts. Not affiliated with Apple or Google. Mac and macOS are trademarks of Apple Inc.; Android and Google Play are trademarks of Google LLC.</p>
       </div>
       <div class="show">
         <svg class="art art-five" viewBox="0 0 360 240" aria-hidden="true">
-          <g class="five-mac">
-            <rect class="paper" x="20" y="34" width="240" height="150" rx="14"/>
-            <path class="deck" d="M4 184h272v1a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z"/>
-            <path class="notch" d="M120 184h40a3.5 3.5 0 0 1-3.5 3.5h-33a3.5 3.5 0 0 1-3.5-3.5z"/>
-            <image href="img/icon.svg" x="104" y="73" width="72" height="72"/>
+          <path class="gr" d="M0 203h360"/>
+          <g class="arm arm-mac" filter="url(#slab)">
+            <path class="arm-edge" d="M206 132C238 130 254 112 258 90"/>
+            <path class="arm-fill amber" d="M206 132C238 130 254 112 258 90"/>
+            <g transform="translate(260 72) rotate(16) scale(1.45)">
+              <ellipse class="pp" cx="-9" cy="2" rx="4.5" ry="7" transform="rotate(-25 -9 2)"/>
+              <rect class="pp" x="-9" y="-16" width="18" height="27" rx="9"/>
+              <path class="ln thin" d="M-7 6h14"/>
+            </g>
           </g>
-          <g class="five-phone">
-            <rect class="paper" x="294" y="95" width="50" height="98" rx="12"/>
-            <image href="img/icon.svg" x="303" y="128" width="32" height="32"/>
+          <g class="arm arm-phone" filter="url(#slab)">
+            <path class="arm-edge" d="M306 152C284 146 284 114 291 92"/>
+            <path class="arm-fill green" d="M306 152C284 146 284 114 291 92"/>
+            <g transform="translate(292 72) rotate(-16) scale(-1.45 1.45)">
+              <ellipse class="pp" cx="-9" cy="2" rx="4.5" ry="7" transform="rotate(-25 -9 2)"/>
+              <rect class="pp" x="-9" y="-16" width="18" height="27" rx="9"/>
+              <path class="ln thin" d="M-7 6h14"/>
+            </g>
           </g>
-          <path class="spark" d="M277 84V62M286 88l12-18M269 82l-4-18"/>
+          <use href="#laptop" x="4" y="60" width="228" height="152" filter="url(#slab)"/>
+          <use class="quiet" href="#mascot" x="78" y="90" width="80" height="72.7"/>
+          <use href="#phone" x="300" y="104" width="54" height="99" filter="url(#slab)"/>
+          <use class="quiet" href="#mascot" x="310" y="137" width="34" height="31"/>
+          <path class="spark" filter="url(#slab)" d="M276 34V18M287 37l9-10M265 37l-9-10M293 48h11M259 48h-11"/>
         </svg>
       </div>
     </div>

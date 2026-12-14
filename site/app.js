@@ -105,10 +105,26 @@
 
   /* ---------- what is on screen ---------- */
 
+  // A drawing plays its story once: drop .play, force a reflow, add it back. Its resting state is the end.
+  function replay(el) {
+    el.classList.remove("play");
+    void el.getBoundingClientRect();
+    el.classList.add("play");
+  }
+  var drawings = Array.prototype.slice.call(track.querySelectorAll(".art, .link-art"));
+
   var current = panels[0];
   var watcher = new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) {
-      entry.target.classList.toggle("seen", entry.intersectionRatio > 0.15);
+      var el = entry.target;
+      if (!el.classList.contains("panel")) {
+        // A drawing plays when it comes on screen (stacked, a panel can be much taller than the screen).
+        var on = entry.intersectionRatio >= 0.5;
+        if (on && !el.dataset.on) replay(el);
+        el.dataset.on = on ? "1" : "";
+        return;
+      }
+      el.classList.toggle("seen", entry.intersectionRatio > 0.15);
       if (entry.intersectionRatio > 0.5) {
         current = entry.target;
         rail.querySelectorAll(".cord a").forEach(function (a) {
@@ -118,7 +134,17 @@
       }
     });
   }, { threshold: [0, 0.15, 0.5, 0.75] });
-  panels.forEach(function (p) { watcher.observe(p); });
+  panels.concat(drawings).forEach(function (p) { watcher.observe(p); });
+
+  // Hovering or focusing a card plays its drawing again.
+  track.querySelectorAll(".cards li, .steps li").forEach(function (card) {
+    var drawing = card.querySelector(".art");
+    function again() { replay(drawing); }
+    card.addEventListener("pointerenter", again);
+    card.addEventListener("focusin", again);
+  });
+  var five = track.querySelector(".art-five");
+  five.addEventListener("pointerenter", function () { replay(five); });
 
   /* ---------- hero: things that travel ---------- */
 
@@ -233,6 +259,7 @@
       art.querySelectorAll("button[data-mode]").forEach(function (o) {
         o.setAttribute("aria-pressed", o === b);
       });
+      replay(art);
     });
   });
 
@@ -249,9 +276,13 @@
 
   var key = $("space");
   var look = $("look");
+  var over = look.querySelector(".over");
   function toggle(open) {
     look.classList.toggle("open", open);
-    key.setAttribute("aria-pressed", look.classList.contains("open"));
+    var shown = look.classList.contains("open");
+    key.setAttribute("aria-pressed", shown);
+    // The preview is only there for assistive tech while it is open.
+    over.setAttribute("aria-hidden", !shown);
   }
   key.addEventListener("click", function () { toggle(); });
   look.addEventListener("click", function () { toggle(); });

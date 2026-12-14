@@ -36,6 +36,13 @@
   --wall-1: #ffd36b;
   --wall-2: #febc2e;
   --wall-3: #1d5a45;
+  /* slab drawings: paper stays light in both themes, so ink on it is always forest */
+  --i-paper: #fffaf0;
+  --i-ink: #12332a;
+  --i-slab: #12332a;
+  --i-ground: rgb(18 51 42 / .2);
+  --focus: #12332a;
+  --cap-edge: rgb(18 51 42 / .3);
   --backdrop:
     radial-gradient(45% 45% at 8% 6%, rgb(254 188 46 / .34) 0, transparent 100%),
     radial-gradient(42% 42% at 96% 24%, rgb(61 220 132 / .18) 0, transparent 100%),
@@ -67,6 +74,11 @@
     --wall-1: #163a2d;
     --wall-2: #1d4d3b;
     --wall-3: #8a6412;
+    --i-paper: #e6dfc8;
+    --i-slab: #000;
+    --i-ground: rgb(228 240 233 / .14);
+    --focus: #febc2e;
+    --cap-edge: var(--line);
     --backdrop:
       radial-gradient(48% 48% at 12% 6%, rgb(48 92 74 / .20) 0, transparent 100%),
       radial-gradient(42% 42% at 95% 24%, rgb(254 188 46 / .07) 0, transparent 100%),
@@ -88,7 +100,7 @@ body {
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--backdrop); }
 a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:not([href]) { color: var(--soft); }
-:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
 ::selection { background: rgb(254 188 46 / .35); }
 img { display: block; width: 100%; height: auto; }
 h1, h2, h3, p, figure, dl, dd { margin: 0; }
@@ -111,7 +123,7 @@ p + p { margin-top: 12px; }
 .button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 13px;
   background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: 15.5px; text-decoration: none; cursor: pointer;
-  box-shadow: 3px 3px 0 var(--amber);
+  border: 1px solid transparent; box-shadow: 3px 3px 0 var(--amber);
 }
 .button.quiet, .button[aria-disabled="true"] { background: var(--control); color: var(--text); box-shadow: none; }
 .button[aria-disabled="true"] { color: var(--soft); cursor: default; }
@@ -120,7 +132,7 @@ p + p { margin-top: 12px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
 .cap, .key {
   font: 600 14px/1 var(--body); color: var(--text); cursor: pointer; background: var(--key);
-  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 0 var(--amber);
+  border: 1px solid var(--cap-edge); border-radius: 10px; box-shadow: 0 4px 0 var(--amber);
 }
 .cap { padding: 11px 16px; }
 .cap:active, .cap[aria-pressed="true"], .key:active, .key[aria-pressed="true"] { transform: translateY(3px); box-shadow: 0 1px 0 var(--amber); }
@@ -264,54 +276,129 @@ mark { color: inherit; background: transparent; padding: .2cqw .4cqw; border-rad
 .cards li, .steps li { border-radius: 24px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); padding: 18px 22px 22px; text-align: center; }
 .cards p, .steps p { color: var(--soft); font-size: 15px; line-height: 1.45; margin-top: 6px; }
 .art { display: block; width: 100%; height: clamp(90px, 15vh, 140px); margin-bottom: 12px; overflow: visible; }
-.dev { fill: var(--control); stroke: var(--device); stroke-width: 3; }
-.dev-line { stroke: var(--device); stroke-width: 5; stroke-linecap: round; fill: none; }
-.paper { fill: var(--paper); stroke: var(--device); stroke-width: 2.5; }
-.ink { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .6; }
-.coral { fill: var(--coral); } .green { fill: var(--green); } .amber { fill: var(--amber); }
-.coral-line { stroke: var(--coral); stroke-width: 4; stroke-linecap: round; }
-.dashes { fill: none; stroke: var(--amber); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 9; }
-.sweep { fill: var(--amber); opacity: .6; transform-box: fill-box; transform-origin: left; }
-.cursor { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; translate: 146px 56px; }
-.folder-back { fill: #e59d0c; }
-.folder-front { fill: var(--amber); }
-.keep { fill: none; stroke: var(--green); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
-.bin { fill: var(--control); stroke: var(--device); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.hop { translate: 112px -32px; }
-.throw { offset-path: path("M38 36C68 -8 130 -8 164 50"); offset-distance: 50%; offset-rotate: 0deg; }
-.toss { translate: 130px 34px; rotate: 14deg; }
-.drag { translate: 0 0; }
 
-/* Drawings only move while their panel is on screen. */
-.hop { animation: hop 3.6s cubic-bezier(.5,0,.3,1) infinite; }
-.sweep { animation: sweep 3.6s ease-in-out infinite; }
-.cursor { animation: cursor 3.6s ease-in-out infinite; }
-.throw { animation: throw 2.8s cubic-bezier(.5,0,.4,1) infinite; }
-.leaf { animation: l2 3.4s ease-in-out infinite; }
-.leaf.l1 { animation-name: l1; transform-origin: 112px 90px; }
-.leaf.l3 { animation-name: l3; transform-origin: 108px 90px; }
-.zoom { transform-origin: 110px 60px; animation: zoom 3.2s ease-in-out infinite; }
-.bar-key { animation: press 3.2s ease-in-out infinite; }
-.toss { animation: toss 3.2s cubic-bezier(.5,0,.6,1) infinite; }
-.drag { animation: drag 3.2s cubic-bezier(.6,0,.3,1) infinite; }
-.knob { animation: knob 3s ease-in-out infinite; }
-.switch { fill: var(--green); animation: switch 3s ease-in-out infinite; }
-.beam { stroke: var(--green); stroke-width: 4; stroke-linecap: round; animation: beam 2.6s ease-in-out infinite alternate; }
-.panel:not(.seen) .art * { animation-play-state: paused; }
-@keyframes hop { 0%, 18% { translate: 0 0; } 50%, 90% { translate: 112px -32px; } 100% { translate: 112px -32px; opacity: 0; } }
-@keyframes sweep { 0%, 15% { scale: 0 1; } 45%, 100% { scale: 1 1; } }
-@keyframes cursor { 0%, 15% { translate: 74px 56px; } 45%, 100% { translate: 146px 56px; } }
-@keyframes throw { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 75% { offset-distance: 100%; opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
-@keyframes l1 { 30%, 70% { transform: translate(-14px, -12px) rotate(-12deg); } }
-@keyframes l2 { 30%, 70% { transform: translateY(-20px); } }
-@keyframes l3 { 30%, 70% { transform: translate(14px, -12px) rotate(12deg); } }
-@keyframes zoom { 0%, 25% { scale: .82; } 40%, 85% { scale: 1.08; } 100% { scale: .82; } }
-@keyframes press { 20%, 35% { translate: 0 4px; } }
-@keyframes toss { 0%, 20% { translate: 74px 52px; rotate: 0deg; opacity: 1; } 55% { translate: 122px 14px; rotate: 18deg; } 80%, 92% { translate: 172px 80px; rotate: 40deg; opacity: 0; } 100% { translate: 74px 52px; rotate: 0deg; opacity: 0; } }
-@keyframes drag { 0%, 15% { translate: 0 0; opacity: 1; } 65%, 80% { translate: 121px 4px; opacity: 1; } 90% { translate: 121px 4px; opacity: 0; } 100% { translate: 0 0; opacity: 0; } }
-@keyframes knob { 0%, 30% { translate: 0 0; } 50%, 90% { translate: 9px 0; } }
-@keyframes switch { 0%, 30% { fill: #8d9a95; } 50%, 90% { fill: var(--green); } }
-@keyframes beam { to { translate: 0 72px; } }
+/* ---------- slab drawings ----------
+   Flat paper shapes with a forest edge and a hard slab (the #slab filter in the sprite).
+   The resting state is the end of each story; .play (restarted by app.js) runs it once from the start. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+#slab feFlood, #slab-lg feFlood { flood-color: var(--i-slab); }
+.pp { fill: var(--i-paper); stroke: var(--i-ink); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ln { fill: none; stroke: var(--i-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ln.thin { stroke-width: 1.25; }
+.ln.faint { opacity: .35; }
+.ink-fill { fill: var(--i-ink); }
+.gr { fill: none; stroke: var(--i-ground); stroke-width: 2; stroke-linecap: round; }
+.f-green { fill: var(--green); } .f-amber { fill: var(--amber); } .f-coral { fill: var(--coral); }
+.edge { stroke: var(--i-ink); stroke-width: 1; }
+.trail { fill: none; stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: .5 6; }
+.ghost { fill: none; stroke: var(--i-ink); stroke-width: 1.25; stroke-dasharray: 4 4; opacity: .4; }
+.ghost-g { fill: none; stroke: var(--i-ground); stroke-width: 1.5; stroke-dasharray: 4 4; }
+/* The mascot keeps its colours only where it moves; .quiet draws it in ink. */
+.m-ant { fill: none; stroke: var(--m-a, var(--green)); stroke-width: 3; stroke-linecap: round; }
+.m-dot { fill: var(--m-a, var(--green)); }
+.m-wink { fill: none; stroke: var(--m-b, var(--coral)); stroke-width: 2.6; stroke-linecap: round; }
+.m-eye { fill: var(--m-c, #28c840); }
+.m-mouth { fill: var(--m-d, var(--amber)); }
+.quiet { --m-a: var(--i-ink); --m-b: var(--i-ink); --m-c: var(--i-ink); --m-d: var(--i-ink); }
+
+.reply-pill { fill: var(--amber); stroke: var(--i-ink); stroke-width: .8; }
+.pill-edge { stroke: var(--amber); stroke-width: 2; }
+.xmark { fill: none; stroke: var(--coral); stroke-width: 3.5; stroke-linecap: round; }
+.fold { fill: var(--amber); stroke: var(--i-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.cursor-p { fill: var(--i-ink); stroke: var(--i-paper); stroke-width: 1.2; stroke-linejoin: round; }
+.knob-off { fill: var(--i-ink); opacity: .45; }
+.sw-on { fill: var(--green); }
+.ripple { fill: none; stroke: var(--green); stroke-width: 2; opacity: 0; }
+.frame-c { fill: none; stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.beam { stroke: var(--green); stroke-width: 2; stroke-linecap: round; opacity: 0; }
+.tick { fill: none; stroke: var(--i-paper); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Things that move scale and turn about their own middle. */
+.hop, .fly, .throw, .pop, .toss, .drag, .ripple, .check, .reply-pill, .frame-c, .folder { transform-box: fill-box; transform-origin: center; }
+.sel, .fillin, .used { transform-box: fill-box; transform-origin: left center; }
+.folder { transform-origin: center bottom; }
+.fly { opacity: 0; }
+.toss { translate: 72px -11px; rotate: 14deg; scale: .78; }
+.drag { translate: 117px -3px; scale: .8; }
+.grow { transform-box: view-box; transform-origin: 35.4px 14.1px; }
+
+/* Notifications: the banner hops from the phone to the Mac's corner, then offers Reply. */
+.art.play .hop { animation: hop 1.9s .2s cubic-bezier(.5,0,.3,1) both; }
+.art-notify.play .trail { animation: show .4s .7s both; }
+.art.play .reply-pill { animation: pop .35s 2s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes hop {
+  0% { translate: -138px 11px; scale: .5; opacity: 0; }
+  12%, 30% { translate: -138px 11px; scale: .5; opacity: 1; }
+  62% { translate: -66px -34px; scale: .8; }
+  86% { translate: 0 0; scale: 1.05; }
+  100% { translate: 0 0; scale: 1; opacity: 1; }
+}
+/* Clipboard: select on the Mac, the copied text flies to the phone's field, which fills. */
+.art.play .sel { animation: grow-x .45s ease-out both; }
+.art-clip.play .fly { animation: fly 1.5s .5s cubic-bezier(.5,0,.3,1) both; }
+.art.play .fillin { animation: grow-x .35s 1.9s ease-out both; }
+@keyframes fly {
+  0% { opacity: 0; translate: 0 0; scale: 1; }
+  12% { opacity: 1; scale: 1.06; }
+  55% { translate: 72px -30px; scale: .7; }
+  88% { opacity: 1; translate: 128px 10.5px; scale: .4; }
+  100% { opacity: 0; translate: 128px 10.5px; scale: .4; }
+}
+/* macDrop: the photo leaves the share sheet and lands on the Mac's desktop. */
+.art-drop.play .trail { animation: show .5s .2s both; }
+.art.play .throw { animation: throw 1.7s .3s cubic-bezier(.45,0,.35,1) both; }
+.art.play .tag { animation: show .3s 2s both; }
+@keyframes throw {
+  0% { translate: -127px .5px; scale: .7; rotate: 0deg; opacity: 0; }
+  10% { opacity: 1; }
+  50% { translate: -63px -47.5px; scale: .9; rotate: -10deg; }
+  85% { translate: 0 0; scale: 1.06; rotate: 3deg; }
+  100% { translate: 0 0; scale: 1; rotate: 0deg; opacity: 1; }
+}
+/* Files: the thumbnails pop in one after another. */
+.art.play .pop { animation: pop .4s calc(.2s + var(--i, 0) * .14s) cubic-bezier(.3,1.5,.5,1) both; }
+/* Preview: Space goes down, one tile grows into the preview. */
+.art.play .press { animation: press .45s .1s ease-in-out both; }
+.art.play .grow { animation: grow 1s .4s cubic-bezier(.3,1.2,.4,1) both; }
+@keyframes press { 40% { translate: 0 2.5px; } }
+@keyframes grow { from { scale: .276 .405; opacity: 0; } 15% { opacity: 1; } }
+/* Cleanup: the duplicate gets a cross and drops into the bin; the storage bar shrinks. */
+.art.play .xmark { animation: show .25s .2s both; }
+.art.play .toss { animation: toss 1.4s .55s cubic-bezier(.5,0,.5,1) both; }
+.art.play .used { animation: shrink .7s 1.9s ease-in-out both; }
+@keyframes toss {
+  0% { translate: 0 0; rotate: 0deg; scale: 1; }
+  45% { translate: 38px -38px; rotate: 6deg; scale: .9; }
+  100% { translate: 72px -11px; rotate: 14deg; scale: .78; }
+}
+@keyframes shrink { from { scale: 1.45 1; } }
+/* Step 1: the app is dragged into Applications. */
+.art-install.play .trail { animation: show .4s .3s both; }
+.art.play .drag { animation: drag 1.7s .2s cubic-bezier(.5,0,.3,1) both; }
+.art.play .folder { animation: bump .35s 1.75s ease-out both; }
+@keyframes drag {
+  0%, 12% { translate: 0 0; scale: 1; }
+  70% { translate: 117px -13px; scale: .9; }
+  100% { translate: 117px -3px; scale: .8; }
+}
+@keyframes bump { 50% { scale: 1.06; } }
+/* Step 2: a tap, and All files access switches on. */
+.art.play .ripple { animation: ripple .7s .4s ease-out both; }
+.art.play .sw-on { animation: sw-on .3s .75s both; }
+.art.play .knob-on { animation: knob-on .3s .75s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes ripple { from { scale: .2; opacity: .9; } to { scale: 1.5; opacity: 0; } }
+@keyframes sw-on { from { fill: var(--i-paper); } }
+@keyframes knob-on { from { translate: -5px 0; } }
+/* Step 3: the phone frames the Mac's code, scans twice, then a check. */
+.art.play .frame-c { animation: frame .5s ease-out both; }
+.art.play .beam { animation: beam .75s .3s ease-in-out 2 both; }
+.art.play .check { animation: pop .4s 1.95s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes frame { from { scale: 1.2; opacity: 0; } }
+@keyframes beam { from { translate: 0 0; opacity: 1; } 85% { opacity: 1; } to { translate: 0 22px; opacity: 0; } }
+
+@keyframes show { from { opacity: 0; } }
+@keyframes pop { from { scale: 0; } 70% { scale: 1.12; } to { scale: 1; } }
+@keyframes grow-x { from { scale: 0 1; } }
 
 /* ---------- 3. preview ---------- */
 .sideways .preview { max-width: min(1440px, (100vh - 170px) * 2.3); }
@@ -335,27 +422,26 @@ mark { color: inherit; background: transparent; padding: .2cqw .4cqw; border-rad
 /* ---------- 5. connection ---------- */
 .link-art { display: flex; flex-direction: column; align-items: center; gap: 28px; }
 .link-art svg { width: 100%; max-width: 900px; max-height: 50vh; overflow: visible; }
-.face { fill: var(--paper); }
 .wire { fill: none; stroke: var(--amber); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--drawn, 1)); }
-.wire.cable { stroke: var(--device); stroke-width: 3; }
-/* The big drawings are scaled up, so their outlines are set finer than the small cards'. */
-.link-art .dev { stroke-width: 1.5; }
-.art-five .paper { stroke-width: 1.5; }
-.deck { fill: var(--device); }
-.notch { fill: var(--paper); }
+.wire.cable { stroke: var(--faint); stroke-width: 3; }
 .plug { fill: var(--amber); }
 .plug-tip { fill: var(--faint); }
-.arcs path { fill: none; stroke: var(--green); stroke-width: 9; stroke-linecap: round; animation: arc 2.1s ease-in-out infinite; }
+.arcs path { fill: none; stroke: var(--green); stroke-width: 9; stroke-linecap: round; }
 .arcs circle { fill: var(--green); }
-.arcs path:nth-child(2) { animation-delay: -.25s; }
-.arcs path:nth-child(3) { animation-delay: -.5s; }
-@keyframes arc { 50% { opacity: .25; } }
 [data-mode="wifi"] .usb, [data-mode="usb"] .wifi { display: none; }
-.packet { fill: var(--green); offset-path: path("M332 112C450 10 660 16 782 99"); animation: packet 2.4s ease-in-out infinite; }
-.packet.second { fill: var(--coral); animation-direction: reverse; animation-delay: -1.2s; }
-[data-mode="usb"] .packet { offset-path: path("M369 217.5C470 217.5 480 150 565 165S680 270 745 270C780 270 799 265 799 249"); animation-duration: 1.5s; }
+/* Two runs when the panel arrives or the mode changes, then still. */
+.packet { fill: var(--green); opacity: 0; offset-path: path("M332 112C450 10 660 16 782 99"); }
+.packet.second { fill: var(--coral); }
+[data-mode="usb"] .packet { offset-path: path("M369 224C470 224 480 150 565 165S680 270 745 270C780 270 799 265 799 249"); }
+.link-art.play .packet { animation: packet 2.4s ease-in-out 2 both; }
+.link-art.play .packet.second { animation-direction: reverse; animation-delay: -1.2s; }
+.link-art.play[data-mode="usb"] .packet { animation-duration: 1.5s; }
+.link-art.play[data-mode="usb"] .packet.second { animation-delay: -.75s; }
+.link-art.play .arcs path { animation: arc 2.1s ease-in-out 2; }
+.link-art.play .arcs path:nth-child(2) { animation-delay: -.25s; }
+.link-art.play .arcs path:nth-child(3) { animation-delay: -.5s; }
+@keyframes arc { 50% { opacity: .25; } }
 @keyframes packet { 0% { offset-distance: 0%; opacity: 0; } 15%, 85% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
-.panel:not(.seen) :is(.packet, .arcs path) { animation-play-state: paused; }
 .modes { display: flex; gap: 12px; }
 .modes .cap[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 .facts { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 16px; }
@@ -366,8 +452,6 @@ mark { color: inherit; background: transparent; padding: .2cqw .4cqw; border-rad
 .steps li { counter-increment: step; }
 .steps h3::before { content: counter(step); display: inline-grid; place-items: center; width: 30px; height: 30px; margin-right: 10px; border-radius: 9px; background: var(--amber); color: #121a16; font-size: 17px; vertical-align: 2px; }
 .steps .art { height: clamp(100px, 20vh, 180px); }
-.qr { fill: var(--ink); }
-.frame { fill: none; stroke: var(--amber); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- 7. questions ---------- */
 .faq { display: flex; flex-direction: column; }
@@ -405,12 +489,20 @@ pre code { color: var(--text); }
 .get .links { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 15px; margin-top: 12px; }
 .words .legal { font-size: 12.5px; color: var(--faint); }
 .art-five { height: auto; max-height: 56vh; margin: 0; }
-.five-mac { animation: five-mac 3s cubic-bezier(.5,0,.3,1) infinite; }
-.five-phone { rotate: 0deg; animation: five-phone 3s cubic-bezier(.5,0,.3,1) infinite; }
-.spark { fill: none; stroke: var(--amber); stroke-width: 6; stroke-linecap: round; animation: spark 3s ease-out infinite; }
-@keyframes five-mac { 0%, 25%, 75%, 100% { translate: 0 0; } 45%, 55% { translate: 7px 0; } }
-@keyframes five-phone { 0%, 25%, 75%, 100% { translate: 0 0; } 45%, 55% { translate: -7px 0; } }
-@keyframes spark { 0%, 40%, 70%, 100% { opacity: 0; } 48%, 60% { opacity: 1; } }
+/* The high five: the Mac's amber arm and the phone's green arm swing up and meet. */
+.arm-edge { fill: none; stroke: var(--i-ink); stroke-width: 14; stroke-linecap: round; }
+.arm-fill { fill: none; stroke-width: 10; stroke-linecap: round; }
+.arm-fill.amber { stroke: var(--amber); }
+.arm-fill.green { stroke: var(--green); }
+.arm-mac { transform-box: view-box; transform-origin: 206px 132px; }
+.arm-phone { transform-box: view-box; transform-origin: 306px 152px; }
+.spark { fill: none; stroke: var(--amber); stroke-width: 4.5; stroke-linecap: round; transform-box: view-box; transform-origin: 276px 42px; }
+.art.play .arm-mac { animation: arm-mac 1.6s .2s cubic-bezier(.45,0,.3,1) both; }
+.art.play .arm-phone { animation: arm-phone 1.6s .2s cubic-bezier(.45,0,.3,1) both; }
+.art.play .spark { animation: spark .6s 1.2s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes arm-mac { 0%, 10% { rotate: 75deg; } 60% { rotate: 0deg; } 70% { rotate: 4deg; } 85%, 100% { rotate: 0deg; } }
+@keyframes arm-phone { 0%, 10% { rotate: -75deg; } 60% { rotate: 0deg; } 70% { rotate: -4deg; } 85%, 100% { rotate: 0deg; } }
+@keyframes spark { from { scale: 0; opacity: 0; } }
 
 .split { display: grid; grid-template-columns: 4fr 7fr; gap: 24px 56px; align-items: start; }
 .split > :last-child { max-width: 40em; }
@@ -476,6 +568,10 @@ footer { margin-top: 112px; border-top: 1px solid var(--line); background: var(-
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
+}
+@media (forced-colors: active) {
+  .cap, .key { border: 1px solid ButtonText; }
+  [aria-pressed="true"] { border: 3px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
