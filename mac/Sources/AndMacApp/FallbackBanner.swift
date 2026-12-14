@@ -1,7 +1,7 @@
 import AppKit
 
 /// The banner for a build macOS will not deliver notifications for (no Apple-issued signature: `UNErrorDomain 1`).
-/// It used to go through `osascript`, which macOS files under "Script Editor". This is macHand's own window, so the
+/// It used to go through `osascript`, which macOS files under "Script Editor". This is MacHands' own window, so the
 /// banner carries the app's name and icon. A signed build uses the system banners instead (`PhoneNotifications.show`).
 @MainActor
 enum FallbackBanner {
@@ -80,7 +80,7 @@ private final class ToastPanel: NSPanel {
             l.preferredMaxLayoutWidth = width - 70   // icon, gaps and margins: lets a long body wrap before it is measured
             return l
         }
-        let name = label("macHand" + (subtitle.isEmpty ? "" : " · " + subtitle), .systemFont(ofSize: 11, weight: .medium),
+        let name = label("MacHands" + (subtitle.isEmpty ? "" : " · " + subtitle), .systemFont(ofSize: 11, weight: .medium),
                          .secondaryLabelColor, lines: 1)
         let head = label(title, .systemFont(ofSize: 13, weight: .semibold), .labelColor, lines: 1)
         let text = body.isEmpty ? [name, head] : [name, head, label(body, .systemFont(ofSize: 12), .labelColor, lines: 3)]

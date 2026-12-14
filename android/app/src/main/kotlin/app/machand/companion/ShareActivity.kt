@@ -7,7 +7,7 @@ import android.widget.Toast
 import kotlin.concurrent.thread
 
 /**
- * The "macHand" entry in the system share sheet (009). It has no screen: it takes what was shared, hands it to
+ * The "MacHands" entry in the system share sheet (009). It has no screen: it takes what was shared, hands it to
  * the Mac and finishes. Streams are copied before it finishes, because the sending app's permission to read
  * them ends with this activity. Also the home of the notification's Copy action, which needs a visible activity
  * to set the clipboard.
@@ -28,7 +28,7 @@ class ShareActivity : Activity() {
             return finish()
         }
         if (Pairings.get(this).peers().isEmpty()) {
-            Toast.makeText(this, "Pair your Mac in macHand first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Pair your Mac in MacHands first", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java))
             return finish()
         }

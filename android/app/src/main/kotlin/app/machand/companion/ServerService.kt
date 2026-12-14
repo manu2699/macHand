@@ -245,12 +245,12 @@ class ServerService : Service() {
         nm.createNotificationChannel(NotificationChannel(BACKGROUND_CHANNEL, "Background", NotificationManager.IMPORTANCE_MIN))
         val b = if (!active) {
             Notification.Builder(this, BACKGROUND_CHANNEL)
-                .setContentTitle("macHand")
+                .setContentTitle("MacHands")
                 .setContentText("Ready for clipboard, notifications and calls")
         } else {
             val mac = if (connected) macName() else null
             Notification.Builder(this, CHANNEL)
-                .setContentTitle(if (mac != null) "Connected to $mac" else "macHand is on")
+                .setContentTitle(if (mac != null) "Connected to $mac" else "MacHands is on")
                 .setContentText(if (connected) "Clipboard, notifications and files" else "Looking for your Mac")
         }
         b.setSmallIcon(R.drawable.ic_stat_machand).setColor(0xFF12332A.toInt())
@@ -259,7 +259,7 @@ class ServerService : Service() {
         startForeground(NOTIF_ID, b.setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }
 
-    /** Swiping macHand away from recents is closing it: File sharing goes back off. */
+    /** Swiping MacHands away from recents is closing it: File sharing goes back off. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         FileSharing.reset()
         super.onTaskRemoved(rootIntent)

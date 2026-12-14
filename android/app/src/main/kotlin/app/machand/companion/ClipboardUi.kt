@@ -83,7 +83,7 @@ internal fun AutoSendSection() {
                     Text("When Android asks about device logs, choose Allow one-time access.", style = Type.Note, color = t.secondary)
                 }
                 if (!android.provider.Settings.canDrawOverlays(ctx)) {
-                    Text("2. Let macHand appear over other apps, so it can catch each copy.", style = Type.Note, color = t.secondary)
+                    Text("2. Let MacHands appear over other apps, so it can catch each copy.", style = Type.Note, color = t.secondary)
                     SecondaryButton("Open the setting", Modifier, Icons.Send) {
                         ctx.startActivity(
                             android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}"))
@@ -94,7 +94,7 @@ internal fun AutoSendSection() {
             }
         } else if (on) {
             Text(
-                "Android shows “macHand pasted from your clipboard” each time. After a phone restart, run the command again.",
+                "Android shows “MacHands pasted from your clipboard” each time. After a phone restart, run the command again.",
                 style = Type.Note, color = t.secondary, modifier = Modifier.padding(top = 12.dp),
             )
         }

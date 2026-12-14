@@ -102,7 +102,7 @@ object ClipWatcher {
             android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.TRANSPARENT,
-        ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; setTitle("macHand clipboard") }
+        ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; setTitle("MacHands clipboard") }
         runCatching { wm.addView(view, lp) }.onFailure { android.util.Log.w(TAG, "overlay failed: ${it.javaClass.simpleName}") }
         // Never leave it up.
         main.postDelayed({ if (!done) { done = true; android.util.Log.i(TAG, "overlay never got focus"); runCatching { wm.removeView(view) } } }, 1500)
@@ -114,7 +114,7 @@ object ClipWatcher {
         val cm = ctx.getSystemService(ClipboardManager::class.java)
         val clip = runCatching { cm.primaryClip }.getOrNull()
         if (clip == null || clip.itemCount == 0) { android.util.Log.i(TAG, "grab: empty or denied"); return }
-        if (clip.description.label == "macHand") { android.util.Log.i(TAG, "grab: from the Mac, skipped"); return }
+        if (clip.description.label == "MacHands") { android.util.Log.i(TAG, "grab: from the Mac, skipped"); return }
         val read = ClipboardReader.current(ctx, "auto")
         if (read !is ClipboardReader.Read.Got) { android.util.Log.i(TAG, "grab: ${read::class.java.simpleName}"); return }
         val h = read.item.text.hashCode() * 31 + read.item.image.hashCode()

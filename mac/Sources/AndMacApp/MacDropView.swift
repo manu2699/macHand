@@ -159,7 +159,7 @@ struct MacDropView: View {
         DisclosureGroup(isExpanded: $guideOpen) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Files from \(phone) are accepted automatically and saved in the Received folder. Text goes to the clipboard; links show a banner.").foregroundStyle(Theme.textSecondary)
-                Text("**From your Mac:** drop files above, or choose Share, then macHand, in Finder or any app. Files, text and links all work.")
+                Text("**From your Mac:** drop files above, or choose Share, then MacHands, in Finder or any app. Files, text and links all work.")
                 Text("**From your phone:** tap Share, then your Mac in the top row (or “Send to Mac”).")
                 Text("If the phone is away, items wait up to 15 minutes.").foregroundStyle(Theme.textSecondary)
             }

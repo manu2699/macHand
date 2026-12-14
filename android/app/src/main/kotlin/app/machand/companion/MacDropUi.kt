@@ -118,7 +118,7 @@ internal fun MacDropPage(openSettings: () -> Unit) {
     fun sendUris(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         if (Pairings.get(ctx).peers().isEmpty()) {
-            Toast.makeText(ctx, "Pair your Mac in macHand first", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "Pair your Mac in MacHands first", Toast.LENGTH_LONG).show()
             return
         }
         ServerService.start(ctx)
@@ -145,11 +145,11 @@ internal fun MacDropPage(openSettings: () -> Unit) {
         exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Step(1, "On this phone", "Tap Share, then $mac in the top row or macHand in the list.") {
-                ShareMock(listOf(mac to true, "macHand" to true, "Nearby Share" to false, "Copy" to false), "Android share sheet")
+            Step(1, "On this phone", "Tap Share, then $mac in the top row or MacHands in the list.") {
+                ShareMock(listOf(mac to true, "MacHands" to true, "Nearby Share" to false, "Copy" to false), "Android share sheet")
             }
-            Step(2, "On your Mac", "Choose Share › macHand in Finder or any app.") {
-                ShareMock(listOf("macHand" to true, "AirDrop" to false, "Messages" to false), "Mac Share menu")
+            Step(2, "On your Mac", "Choose Share › MacHands in Finder or any app.") {
+                ShareMock(listOf("MacHands" to true, "AirDrop" to false, "Messages" to false), "Mac Share menu")
             }
             Step(3, "Where it lands", "On your Mac: files in Downloads, text on the clipboard, links as a banner.")
             if (!guideDismissed) TextAction("Got it", Modifier.fillMaxWidth().wrapContentWidth()) { dismissGuide() }

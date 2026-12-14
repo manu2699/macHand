@@ -1,4 +1,4 @@
-# macHand website
+# MacHands website
 
 Static pages, no build step. `.github/workflows/pages.yml` publishes this folder to GitHub Pages on each push to
 `main` that changes it. A Pages workflow is used because "deploy from a branch" can only serve the repository root
@@ -59,7 +59,7 @@ Google's badge guidelines and put it in place of the second button in `index.htm
 mac/scripts/make-dmg.sh
 ```
 
-Output is `mac/dist/macHand.dmg` (not in git).
+Output is `mac/dist/MacHands.dmg` (not in git).
 
 ## Before publishing
 

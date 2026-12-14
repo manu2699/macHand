@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CoreText
 
-// The look of macHand: "Forest + Amber" (docs/design/redesign/README.md is the spec; docs/design/design-tokens.md
+// The look of MacHands: "Forest + Amber" (docs/design/redesign/README.md is the spec; docs/design/design-tokens.md
 // lists the values as implemented). Every colour in the app comes from here, as a dynamic colour that resolves per
 // appearance, so light and dark need no branching at call sites.
 
@@ -314,7 +314,7 @@ enum Theme {
 
 // MARK: - Fonts
 
-/// The bundled fonts (mac/Resources/Fonts, SIL OFL), registered for this process at launch. In macHand.app they sit in
+/// The bundled fonts (mac/Resources/Fonts, SIL OFL), registered for this process at launch. In MacHands.app they sit in
 /// Contents/Resources/Fonts; run from the package (swift run) they are found next to the sources.
 enum BrandFonts {
     nonisolated(unsafe) private static var registered = false

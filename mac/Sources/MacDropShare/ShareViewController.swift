@@ -2,7 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 import MacDropShared
 
-/// "macHand" in every app's Share menu (009). It collects what was shared, writes anything that is not already a
+/// "MacHands" in every app's Share menu (009). It collects what was shared, writes anything that is not already a
 /// file into this extension's temp folder, and wakes the app with `machand://drop?...`; the app does the sending
 /// (the extension is sandboxed and gone in seconds, a transfer is neither).
 @objc(ShareViewController)

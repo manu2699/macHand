@@ -149,7 +149,7 @@ private struct AddPhone: View {
                 .foregroundStyle(Theme.textSecondary).padding(.top, 6).padding(.bottom, 26).multilineTextAlignment(.center)
             code
             VStack(alignment: .leading, spacing: 0) {
-                step(1, "Install macHand on your phone")
+                step(1, "Install MacHands on your phone")
                 step(2, "Open it and choose Pair with Mac")
                 step(3, "Scan this code")
             }
@@ -171,7 +171,7 @@ private struct AddPhone: View {
             }
             .padding(.top, 18)
             if ui.usb {
-                Text("Plug in the cable with USB debugging on: macHand switches to it by itself once the phone is paired. Pairing still uses the code.")
+                Text("Plug in the cable with USB debugging on: MacHands switches to it by itself once the phone is paired. Pairing still uses the code.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360).padding(.top, 10)
             }

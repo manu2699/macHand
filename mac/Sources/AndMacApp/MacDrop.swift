@@ -166,11 +166,11 @@ final class MacDrop: ObservableObject {
     func send(_ batch: DropBatch) {
         guard let client, capable, let model, model.state == .connected else {
             if client != nil, !capable {
-                notes?.postDrop(title: "Cannot send", body: "Update the macHand app on your phone to use macDrop.", category: nil, info: [:])
+                notes?.postDrop(title: "Cannot send", body: "Update the MacHands app on your phone to use macDrop.", category: nil, info: [:])
             } else {
                 waiting.append((batch, Date()))
                 record(batch: batch, .waiting)
-                notes?.postDrop(title: "Waiting for your phone", body: "macHand will send it when your phone is connected.",
+                notes?.postDrop(title: "Waiting for your phone", body: "MacHands will send it when your phone is connected.",
                                 category: nil, info: [:])
             }
             return

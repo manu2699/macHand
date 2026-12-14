@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds "macHand.app" (double-click to run) into mac/dist/.
+# Builds "MacHands.app" (double-click to run) into mac/dist/.
 #
 # Version and minimum macOS come from Sources/AndMacApp/Info.plist, the only place they are written.
 # ARCHS="arm64 x86_64" builds a universal app (default: this Mac's processor).
@@ -16,7 +16,7 @@ identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
     sed -n 's/.*"\(\(Developer ID Application\|Apple Development\): [^"]*\)".*/\1/p' | sort -r | head -1)}
 identity=${identity:--}
 
-app='dist/macHand.app'
+app='dist/MacHands.app'
 rm -rf "$app" dist/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 

@@ -1,4 +1,4 @@
-# Pushing a tag like v0.1 builds macHand.dmg and publishes it as a GitHub Release.
+# Pushing a tag like v0.1 builds MacHands.dmg and publishes it as a GitHub Release.
 # The tag must match CFBundleShortVersionString in mac/Sources/AndMacApp/Info.plist.
 #
 # Without secrets the app is signed ad hoc. For a signed and notarized build add all five repository secrets:
@@ -55,4 +55,4 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" mac/dist/macHand.dmg --title "macHand $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" mac/dist/MacHands.dmg --title "MacHands $GITHUB_REF_NAME" --generate-notes

@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>macHand</string>
+    <string>MacHands</string>
     <key>CFBundleDisplayName</key>
-    <string>macHand</string>
+    <string>MacHands</string>
     <key>CFBundleIdentifier</key>
     <string>app.andmac.mac.share</string>
     <key>CFBundleExecutable</key>

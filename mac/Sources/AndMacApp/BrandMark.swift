@@ -1,6 +1,6 @@
 import AppKit
 
-/// The macHand mark (a winking window with antennae), for places where the app shows who it is. Embedded rather
+/// The MacHands mark (a winking window with antennae), for places where the app shows who it is. Embedded rather
 /// than shipped as a resource, so the bare binary inside the .app needs no resource bundle beside it.
 /// Same geometry as brand/mark.svg; the window's shadow is forest (#12332A) here, as in the Forest + Amber redesign.
 enum BrandMark {
@@ -25,7 +25,7 @@ enum BrandMark {
         </svg>
         """
         let image = NSImage(data: Data(svg.utf8)) ?? NSImage()
-        image.accessibilityDescription = "macHand"
+        image.accessibilityDescription = "MacHands"
         return image
     }
 }

@@ -192,7 +192,7 @@ final class AppModel: ObservableObject {
     /// "Screenshots" would list every picture on the phone as one.
     func phoneCan(_ capability: String) -> Bool {
         if capabilities.contains(capability) { return true }
-        error = "Update macHand on your phone to use this."
+        error = "Update MacHands on your phone to use this."
         return false
     }
     var collectionTask: Task<Void, Never>?
@@ -505,7 +505,7 @@ final class AppModel: ObservableObject {
                     told = (try? await c.client.unpair()) != nil
                 }
                 try store.remove(deviceId: device.deviceId)
-                if !told { self.error = "Removed from this Mac. Also remove this Mac in macHand on your phone." }
+                if !told { self.error = "Removed from this Mac. Also remove this Mac in MacHands on your phone." }
                 pairedDevices = try store.devices()
             } catch { self.error = Plain.message(error) }
         }

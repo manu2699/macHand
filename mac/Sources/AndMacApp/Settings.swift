@@ -148,7 +148,7 @@ private final class LoginState: ObservableObject {
     @Published var on = LoginItem.enabled
     @Published var problem = ""
 
-    func refresh() { on = LoginItem.enabled; problem = LoginItem.needsApproval ? "Allow macHand in System Settings ▸ General ▸ Login Items." : "" }
+    func refresh() { on = LoginItem.enabled; problem = LoginItem.needsApproval ? "Allow MacHands in System Settings ▸ General ▸ Login Items." : "" }
 
     func set(_ wanted: Bool) {
         do { try LoginItem.set(wanted); problem = "" } catch { problem = Plain.message(error) }
@@ -164,8 +164,8 @@ private struct GeneralSettings: View {
     var body: some View {
         SettingsSection("Startup") {
             SettingToggle("Open at login",
-                          !LoginItem.available ? "Only the built app (macHand.app) can open at login."
-                          : login.problem.isEmpty ? "macHand then lives in the menu bar and keeps the clipboard, notifications and calls in sync, using almost nothing while the window is closed."
+                          !LoginItem.available ? "Only the built app (MacHands.app) can open at login."
+                          : login.problem.isEmpty ? "MacHands then lives in the menu bar and keeps the clipboard, notifications and calls in sync, using almost nothing while the window is closed."
                           : login.problem,
                           isOn: Binding(get: { login.on }, set: { login.set($0) }))
                 .disabled(!LoginItem.available)

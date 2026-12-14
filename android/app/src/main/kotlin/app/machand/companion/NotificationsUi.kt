@@ -248,7 +248,7 @@ internal fun AlertsTab(preview: String?, openSettings: () -> Unit) {
         }
         SettingsGear(openSettings)
     }
-    if (!granted) ErrorCard("Needs notification access", "Android has to let macHand read notifications first.") {
+    if (!granted) ErrorCard("Needs notification access", "Android has to let MacHands read notifications first.") {
         PrimaryButton("Allow access") { openAccessSettings(ctx) }
     }
 

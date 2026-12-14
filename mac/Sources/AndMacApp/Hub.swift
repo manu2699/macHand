@@ -127,7 +127,7 @@ struct HubView: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         Label("Files are off", systemImage: "lock").font(Theme.font(Theme.Face.semibold, 13, fallback: .semibold))
                             .foregroundStyle(Theme.heroText)
-                        Text("Turn on Files in macHand on your phone to browse them here.").font(Theme.Font.caption)
+                        Text("Turn on Files in MacHands on your phone to browse them here.").font(Theme.Font.caption)
                             .foregroundStyle(Theme.heroSub).multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
                     }

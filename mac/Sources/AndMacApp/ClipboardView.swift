@@ -24,8 +24,8 @@ struct ClipboardView: View {
 
     var body: some View {
         if !clip.capable {
-            StateView(symbol: "doc.on.clipboard", title: "Clipboard Needs a Newer macHand App",
-                      message: "Update the macHand app on the phone to share the clipboard.")
+            StateView(symbol: "doc.on.clipboard", title: "Clipboard Needs a Newer MacHands App",
+                      message: "Update the MacHands app on the phone to share the clipboard.")
         } else {
             VStack(alignment: .leading, spacing: 18) {
                 if let item = clip.unsent { unsentCard(item) }
@@ -312,7 +312,7 @@ struct ClipboardSettings: View {
         }
         SettingsSection("History") {
             SettingToggle("Keep clipboard history on this Mac",
-                          "Off: the list in the Clipboard screen lasts until you quit macHand and nothing is written to disk. On: text is kept for 24 hours; images never are.",
+                          "Off: the list in the Clipboard screen lasts until you quit MacHands and nothing is written to disk. On: text is kept for 24 hours; images never are.",
                           isOn: Binding(get: { history }, set: { history = $0; clip.setKeepsHistory($0) }))
             SettingRow("Clear history", "Removes everything in the list on this Mac.") {
                 Button("Clear") { clip.clearHistory() }.formButton().disabled(clip.history.entries.isEmpty)

@@ -114,14 +114,14 @@ object ClipboardHub : ClipboardBridge {
         val manager = app.getSystemService(ClipboardManager::class.java)
         try {
             val clip = when (item.kind) {
-                ClipKind.CLIP_KIND_TEXT -> ClipData.newPlainText("macHand", item.text)
+                ClipKind.CLIP_KIND_TEXT -> ClipData.newPlainText("MacHands", item.text)
                 ClipKind.CLIP_KIND_IMAGE -> {
                     val dir = File(app.cacheDir, "clips").apply { mkdirs() }
                     dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 10 * 60_000 }?.forEach { it.delete() }
                     val file = File(dir, UUID.randomUUID().toString() + if (item.mime == "image/jpeg") ".jpg" else ".png")
                     file.writeBytes(item.image.toByteArray())
                     val uri: Uri = FileProvider.getUriForFile(app, "${app.packageName}.clips", file)
-                    ClipData.newUri(app.contentResolver, "macHand", uri)
+                    ClipData.newUri(app.contentResolver, "MacHands", uri)
                 }
             }
             manager.setPrimaryClip(clip)
@@ -174,7 +174,7 @@ object ClipboardReader {
     /** The primary clip, from the foreground only: Android returns nothing to an app that does not have focus. */
     fun current(ctx: Context, source: String): Read {
         val manager = ctx.getSystemService(ClipboardManager::class.java)
-        val clip = try { manager.primaryClip } catch (e: SecurityException) { return Read.Failed("Android did not let macHand read the clipboard.") }
+        val clip = try { manager.primaryClip } catch (e: SecurityException) { return Read.Failed("Android did not let MacHands read the clipboard.") }
         if (clip == null || clip.itemCount == 0) return Read.Empty
         if (ClipPolicy.isSensitive(flagged(clip.description), null)) return Read.Sensitive
         val item = clip.getItemAt(0)
@@ -193,11 +193,11 @@ object ClipboardReader {
         if (bytes.size > ClipPolicy.MAX_IMAGE_BYTES) return Read.Failed("That image is too large to send.")
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0) return Read.Failed("That is not an image macHand can send.")
+        if (bounds.outWidth <= 0) return Read.Failed("That is not an image MacHands can send.")
         val png = bounds.outMimeType == "image/png"
         val jpeg = bounds.outMimeType == "image/jpeg"
         val (data, mime) = if (png || jpeg) bytes to bounds.outMimeType else {
-            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return Read.Failed("That is not an image macHand can send.")
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return Read.Failed("That is not an image MacHands can send.")
             val out = java.io.ByteArrayOutputStream()
             bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
             out.toByteArray() to "image/png"

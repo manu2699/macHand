@@ -40,7 +40,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
     @Published var problem = ""
     /// Whether macOS lets this app show banners: nil until asked.
     @Published private(set) var bannersAllowed: Bool?
-    /// macOS refused to even ask (a build without a developer signature): banners then show in a macHand window (`FallbackBanner`),
+    /// macOS refused to even ask (a build without a developer signature): banners then show in a MacHands window (`FallbackBanner`),
     /// without the Reply, Dismiss and Open buttons.
     private var plainBanners = false
 
@@ -304,7 +304,7 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         Self.center?.add(UNNotificationRequest(identifier: "clip-" + id, content: content, trigger: nil))
     }
 
-    /// A banner in macHand's own window, for a build macOS will not deliver notifications for. Not `osascript`:
+    /// A banner in MacHands' own window, for a build macOS will not deliver notifications for. Not `osascript`:
     /// macOS files those under "Script Editor".
     static func plainBanner(title: String, subtitle: String, body: String) {
         FallbackBanner.show(title: title, subtitle: subtitle, body: body)

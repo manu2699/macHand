@@ -1,6 +1,6 @@
 # Brand
 
-Source of truth for the macHand logo (variant F: cream tile, tilted winking window, ink shadow, hairline).
+Source of truth for the MacHands logo (variant F: cream tile, tilted winking window, ink shadow, hairline).
 Every app icon, notification icon, opening-page logo and website image is generated from these files.
 
 | File | Use |

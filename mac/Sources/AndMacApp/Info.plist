@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>macHand</string>
+    <string>MacHands</string>
     <key>CFBundleDisplayName</key>
-    <string>macHand</string>
+    <string>MacHands</string>
     <key>CFBundleIdentifier</key>
     <string>app.andmac.mac</string>
     <key>CFBundleExecutable</key>
@@ -15,7 +15,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.1</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
@@ -29,7 +29,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>macHand macDrop</string>
+            <string>MacHands macDrop</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>machand</string>

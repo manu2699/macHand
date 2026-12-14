@@ -46,20 +46,20 @@ struct MenuBarMenu: View {
             if call.canDecline { Button("Hang up") { calls.decline(call) } }
             Divider()
         }
-        Button("Open macHand") { Lifecycle.openMain() }
+        Button("Open MacHands") { Lifecycle.openMain() }
         Button(notes.unread > 0 ? "Notifications (\(notes.unread))" : "Notifications") { model.show(.notifications) }
             .disabled(model.state != .connected)
         Toggle("Clipboard sharing", isOn: Binding(get: { clip.enabled }, set: { clip.setEnabled($0) }))
         Divider()
         Button("Settings…") { Lifecycle.openSettings() }.keyboardShortcut(",")
-        Button("Quit macHand") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit MacHands") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 
 /// The phone glyph in the menu bar: a template image, so the system colours it; a dot when something is waiting.
 enum MenuBarGlyph {
     static func image(connected: Bool, dot: Bool) -> NSImage {
-        let base = NSImage(systemSymbolName: connected ? "iphone" : "iphone.slash", accessibilityDescription: "macHand")?
+        let base = NSImage(systemSymbolName: connected ? "iphone" : "iphone.slash", accessibilityDescription: "MacHands")?
             .withSymbolConfiguration(.init(pointSize: 14, weight: .regular)) ?? NSImage()
         let size = NSSize(width: 20, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in

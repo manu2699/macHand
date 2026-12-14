@@ -59,7 +59,7 @@ struct BrowserView: View {
                     ThumbGrid().opacity(inTrash || model.filesOff ? 0 : 1).accessibilityHidden(inTrash || model.filesOff)
                     if model.filesOff {
                         StateView(symbol: "lock", title: "Files are off on \(model.deviceName)",
-                                  message: "Turn on Files in macHand on your phone. Notifications, Clipboard and macDrop keep working.")
+                                  message: "Turn on Files in MacHands on your phone. Notifications, Clipboard and macDrop keep working.")
                     }
                     else if model.location == .trash { TrashView() }
                     else if model.location == .storage { StorageView() }

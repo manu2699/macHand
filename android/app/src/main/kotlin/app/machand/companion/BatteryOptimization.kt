@@ -39,7 +39,7 @@ private const val TIPS = "tips"
 private const val BATTERY_DISMISSED = "battery_dismissed"
 
 /**
- * Home: macHand runs all day (008), and a phone's battery manager can stop it. A slim banner until the app is exempt,
+ * Home: MacHands runs all day (008), and a phone's battery manager can stop it. A slim banner until the app is exempt,
  * with one text button and a close; Settings > Stay connected keeps the full steps. The system dialog is the owner's
  * step; the app cannot grant it.
  */
@@ -55,7 +55,7 @@ internal fun BatteryCard(preview: String? = null) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Tile(Icons.Bolt, 36.dp, 10.dp, 18.dp, color = Design.SoftAmber)
             Column(Modifier.weight(1f)) {
-                Text("Keep macHand running with the screen off", style = Type.Subtitle, color = t.text)
+                Text("Keep MacHands running with the screen off", style = Type.Subtitle, color = t.text)
                 Text(
                     if (isSamsung()) "Also set Battery to Unrestricted." else "Almost no battery.",
                     style = Type.Note, color = t.muted, modifier = Modifier.padding(top = 1.dp),

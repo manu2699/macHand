@@ -28,7 +28,7 @@ let package = Package(
         // Wire format between the share extension and the app (009): no dependencies, so the extension stays tiny.
         .target(name: "MacDropShared", swiftSettings: [.swiftLanguageMode(.v5)]),
         // The Share menu entry (009). An .appex is an executable whose entry point is NSExtensionMain; build-app.sh
-        // puts it in macHand.app/Contents/PlugIns and signs it.
+        // puts it in MacHands.app/Contents/PlugIns and signs it.
         .executableTarget(
             name: "MacDropShare", dependencies: ["MacDropShared"],
             exclude: ["Info.plist"],

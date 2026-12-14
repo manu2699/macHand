@@ -1,5 +1,5 @@
 #!/bin/sh
-# Measures the Idle budget of docs/decisions/008-background-mode.md for the running macHand:
+# Measures the Idle budget of docs/decisions/008-background-mode.md for the running MacHands:
 #   CPU <= 0.2 % average, memory <= 60 MB, idle wakeups <= 5 per second.
 #
 # Usage: scripts/idle-budget.sh [minutes=10] [pid]      (pid defaults to the running AndMacApp)
@@ -9,12 +9,12 @@
 #   MEM      average of top's MEM, the physical footprint (what Activity Monitor calls Memory). `ps` RSS is shown
 #            too but counts shared system libraries, so it is not judged.
 #   IDLEW    top reports a running total of idle wakeups, so the rate is (last - first) / elapsed time.
-# Close the macHand window and wait for it to settle to Idle (30 s) before starting; the phone must be connected.
+# Close the MacHands window and wait for it to settle to Idle (30 s) before starting; the phone must be connected.
 set -eu
 minutes=${1:-10}
 pid=${2:-$(pgrep -x AndMacApp | head -1)}
 interval=${INTERVAL:-5}
-[ -n "$pid" ] || { echo "macHand is not running" >&2; exit 2; }
+[ -n "$pid" ] || { echo "MacHands is not running" >&2; exit 2; }
 samples=$((minutes * 60 / interval))
 [ "$samples" -ge 1 ] || samples=1
 

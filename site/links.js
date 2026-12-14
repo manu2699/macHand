@@ -5,7 +5,7 @@
   var repo = "https://github.com/" + site.repo;
   var urls = {
     repo: hasRepo && repo,
-    dmg: hasRepo && repo + "/releases/latest/download/macHand.dmg",
+    dmg: hasRepo && repo + "/releases/latest/download/MacHands.dmg",
     releases: hasRepo && repo + "/releases",
     issues: hasRepo && repo + "/issues",
     play: site.playLive && site.playUrl,

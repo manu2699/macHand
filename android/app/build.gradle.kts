@@ -11,7 +11,7 @@ android {
         applicationId = "app.machand.companion"
         minSdk = 30
         targetSdk = 35
-        versionCode = 10
+        versionCode = 11
         versionName = "0.1.0"
     }
     // Upload key for Play. Kept outside the repo: ~/.android-keys/machand-upload.jks by default, password

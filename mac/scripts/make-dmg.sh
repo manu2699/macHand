@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds a universal release of macHand.app and wraps it in mac/dist/macHand.dmg with an Applications shortcut.
-# The file name carries no version, so releases/latest/download/macHand.dmg always works.
+# Builds a universal release of MacHands.app and wraps it in mac/dist/MacHands.dmg with an Applications shortcut.
+# The file name carries no version, so releases/latest/download/MacHands.dmg always works.
 #
 # Signing: see build-app.sh. With a Developer ID identity the .dmg is also notarized and stapled, if
 # credentials are available without typing anything:
@@ -12,16 +12,16 @@ cd "$(dirname "$0")/.."
 
 ARCHS=${ARCHS:-"arm64 x86_64"} ./build-app.sh
 
-app=dist/macHand.app
-dmg=dist/macHand.dmg
+app=dist/MacHands.app
+dmg=dist/MacHands.dmg
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-ditto "$app" "$stage/macHand.app"
+ditto "$app" "$stage/MacHands.app"
 ln -s /Applications "$stage/Applications"
 rm -f "$dmg"
-hdiutil create -quiet -volname macHand -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+hdiutil create -quiet -volname MacHands -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
 
 authority=$(codesign -dv --verbose=2 "$app" 2>&1 | sed -n 's/^Authority=\(Developer ID Application: .*\)/\1/p')
 if [ -z "$authority" ]; then

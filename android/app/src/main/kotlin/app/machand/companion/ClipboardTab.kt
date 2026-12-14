@@ -56,7 +56,7 @@ import java.util.UUID
  * The Clipboard tab: for phones where automatic sending is not available (or not wanted), every clip is one tap away.
  * Top: what is on the phone's clipboard right now with Send to Mac, read when the tab opens or on Refresh (Android
  * only allows that while the app has focus, and shows its own "pasted from your clipboard" notice). Then what happens
- * without a tap, one switch per direction. Below: what macHand moved recently, in memory only, a tab per direction;
+ * without a tap, one switch per direction. Below: what MacHands moved recently, in memory only, a tab per direction;
  * phone items have Send to Mac, Mac items have Copy.
  */
 @Composable
@@ -195,7 +195,7 @@ private fun HistoryList(entries: List<ClipboardHub.Entry>, now: Long, empty: Str
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (e.fromMac && item.kind == ClipKind.CLIP_KIND_TEXT) SquareIconButton(Icons.Copy, "Copy") {
-                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("macHand", item.text))
+                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("MacHands", item.text))
                             Toast.makeText(ctx, "Copied.", Toast.LENGTH_SHORT).show()
                         }
                         if (!e.fromMac && (item.kind == ClipKind.CLIP_KIND_TEXT || e.imageKept)) SquareIconButton(Icons.Send, "Send to Mac") { send(item) }

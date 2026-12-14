@@ -358,7 +358,7 @@ struct NotificationSettings: View {
             }
             if !notes.capable {
                 SettingsSection("Apps") {
-                    SettingsNote("Connect a phone with the macHand app’s latest version to choose apps.")
+                    SettingsNote("Connect a phone with the MacHands app’s latest version to choose apps.")
                 }
             } else {
                 if notes.callsCapable {

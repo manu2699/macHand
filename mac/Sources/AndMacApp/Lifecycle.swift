@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import ServiceManagement
 
-/// 008: macHand runs from login as a menu-bar agent. The Dock icon and menus exist only while a window is up;
+/// 008: MacHands runs from login as a menu-bar agent. The Dock icon and menus exist only while a window is up;
 /// closing the last window leaves the app running; ⌘Q and the menu's Quit really quit.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {

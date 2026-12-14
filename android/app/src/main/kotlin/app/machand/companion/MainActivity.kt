@@ -140,7 +140,7 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    /** Leaving macHand with Back is closing it: File sharing goes back off (a rotation is not leaving). */
+    /** Leaving MacHands with Back is closing it: File sharing goes back off (a rotation is not leaving). */
     override fun onDestroy() {
         if (isFinishing) FileSharing.reset()
         super.onDestroy()
@@ -323,7 +323,7 @@ private fun notificationsAllowed(ctx: Context) = allowed(ctx, Manifest.permissio
 // Brand header: the mark on its tile and the name, as on the Pair board.
 // ---------------------------------------------------------------------------------------------
 
-/** The macHand mark (brand/mark.svg) on its own: the first setup step. */
+/** The MacHands mark (brand/mark.svg) on its own: the first setup step. */
 @Composable
 private fun BrandMark(size: Dp, modifier: Modifier = Modifier) =
     Image(painterResource(R.drawable.ic_brand_mark), null, modifier.size(size))
@@ -342,7 +342,7 @@ private fun BrandHeader(trailing: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         BrandTile(40.dp)
-        Text("macHand", Modifier.weight(1f), style = Type.HeroName, color = Design.t.text)
+        Text("MacHands", Modifier.weight(1f), style = Type.HeroName, color = Design.t.text)
         trailing()
     }
 }
@@ -355,19 +355,19 @@ private fun BrandHeader(trailing: @Composable () -> Unit) {
 private fun OnboardingPage(step: Step, index: Int, skip: () -> Unit, go: () -> Unit) {
     val (icon, color, title, points, note, cta) = when (step) {
         Step.Alerts -> Onboarding(
-            Icons.Bell, Design.Amber, "Know when macHand is on",
-            listOf("One quiet notification while macHand runs", "Disconnect or turn off from it in one tap"),
+            Icons.Bell, Design.Amber, "Know when MacHands is on",
+            listOf("One quiet notification while MacHands runs", "Disconnect or turn off from it in one tap"),
             "Android asks once. Choose Allow.", "Allow",
         )
         Step.Files -> Onboarding(
             Icons.Folder, Design.SoftMint, "Browse this phone from your Mac",
             listOf("Photos, videos, downloads and app media", "Only your paired Mac can see them", "Deleted files go to the phone’s trash first"),
-            "Next, switch macHand on under “All files access”, then come back.", "Open settings",
+            "Next, switch MacHands on under “All files access”, then come back.", "Open settings",
         )
         Step.Access -> Onboarding(
             Icons.Bell, Design.Amber, "See phone notifications on your Mac",
             listOf("Only from the apps you choose", "Encrypted, straight to your Mac, never the cloud"),
-            "Next, switch macHand on and confirm Android’s warning.", "Open settings",
+            "Next, switch MacHands on and confirm Android’s warning.", "Open settings",
         )
         Step.Places -> Onboarding(
             Icons.MapPin, Design.Coral, "Show where photos were taken",
@@ -440,7 +440,7 @@ private fun HomeTab(
         }
         !running && !adding -> {
             HomeHeader(openSettings)
-            StateHero("macHand is off", "Turn it on so your Mac can find this phone.", live = false)
+            StateHero("MacHands is off", "Turn it on so your Mac can find this phone.", live = false)
             PrimaryButton("Turn on") { Prefs.setWanted(ctx, true); ServerService.start(ctx) }
             if (status.error.isNotEmpty()) Text("Couldn’t turn on. Try again.", style = Type.Note, color = Design.t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
@@ -459,7 +459,7 @@ private fun HomeTab(
         else -> {
             HomeHeader(openSettings)
             StateHero(
-                "Looking for ${peers.firstOrNull()?.name ?: "your Mac"}", "Open macHand on your Mac. It connects by itself on the same Wi-Fi.", live = true,
+                "Looking for ${peers.firstOrNull()?.name ?: "your Mac"}", "Open MacHands on your Mac. It connects by itself on the same Wi-Fi.", live = true,
                 menu = listOf("Turn off" to turnOff),
             )
             NotificationsAccessAlert(preview)
@@ -682,7 +682,7 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
         if (ScanChoice.showCode) { ScanChoice.showCode = false; problem = ""; showing = true; return@rememberLauncherForActivityResult }
         val text = result.contents ?: return@rememberLauncherForActivityResult
         scanned = MacCode.parse(text)
-        problem = if (scanned == null) "That’s not a macHand code. Scan the one on your Mac." else ""
+        problem = if (scanned == null) "That’s not a MacHands code. Scan the one on your Mac." else ""
     }
 
     // The Mac collects the pairing by itself; wait until it has, or the code is too old.
@@ -703,7 +703,7 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
                 LiveDot(t.switchOn)
                 Column(Modifier.weight(1f)) {
                     Text("Connecting to ${mac.name}…", style = Type.CardTitle, color = t.text)
-                    Text("Keep macHand open on your Mac.", style = Type.Note, color = t.secondary, modifier = Modifier.padding(top = 2.dp))
+                    Text("Keep MacHands open on your Mac.", style = Type.Note, color = t.secondary, modifier = Modifier.padding(top = 2.dp))
                 }
             }
             TextAction("Cancel", Modifier.padding(top = 6.dp)) { pairing.cancelPairing(); waiting = null }
@@ -711,12 +711,12 @@ private fun ConnectMac(status: ServerStatus, preview: String? = null, cancel: ((
     } else if (!showing) {
         Text("Pair with your Mac", Modifier.padding(top = 18.dp, start = 4.dp, end = 4.dp).appear(0), style = Type.Hero, color = t.text)
         Text(
-            "One scan. After that, macHand reconnects by itself.", Modifier.padding(horizontal = 4.dp).appear(1),
+            "One scan. After that, MacHands reconnects by itself.", Modifier.padding(horizontal = 4.dp).appear(1),
             style = Type.Body, color = t.secondary,
         )
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).appear(2), contentAlignment = Alignment.Center) { ScanArt() }
         Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp).appear(3)) {
-            StepLine(1, "Open macHand on your Mac")
+            StepLine(1, "Open MacHands on your Mac")
             StepLine(2, "Keep both on the same Wi-Fi")
             StepLine(3, "Tap Scan code and point it at the code")
         }
@@ -830,7 +830,7 @@ private fun ShowCode(status: ServerStatus, close: () -> Unit) {
 }
 
 private fun copy(ctx: Context, text: String) {
-    val clip = ClipData.newPlainText("macHand code", text)
+    val clip = ClipData.newPlainText("MacHands code", text)
     clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
@@ -972,9 +972,9 @@ private fun SettingsPage(
         Column(Modifier.padding(horizontal = 16.dp)) {
             PermissionRow("Files", "Lets your Mac browse this phone", hasFiles) { act("files") }
             ListDivider()
-            PermissionRow("Notification access", "Lets macHand send notifications to your Mac", access) { act("access") }
+            PermissionRow("Notification access", "Lets MacHands send notifications to your Mac", access) { act("access") }
             ListDivider()
-            PermissionRow("Status notification", "Shows when macHand is on", hasNotif) { act("alerts") }
+            PermissionRow("Status notification", "Shows when MacHands is on", hasNotif) { act("alerts") }
             if (hasFiles) {
                 ListDivider()
                 PermissionRow("Photo locations", "Where a photo was taken", hasPlaces) { act("places") }
@@ -1007,12 +1007,12 @@ private fun BackgroundPage(back: () -> Unit) {
     val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     PageHeader("Stay connected", back)
     InfoBanner(
-        if (samsung) "Samsung phones can pause macHand when the screen is off. Two settings keep it connected."
-        else "Some phones pause apps when the screen is off. This setting keeps macHand connected.",
+        if (samsung) "Samsung phones can pause MacHands when the screen is off. Two settings keep it connected."
+        else "Some phones pause apps when the screen is off. This setting keeps MacHands connected.",
         Icons.Info,
     )
-    StepCard(1, "Battery: Unrestricted", "Settings ▸ Apps ▸ macHand ▸ Battery ▸ Unrestricted.")
-    if (samsung) StepCard(2, "Never sleeping apps", "Battery ▸ Background usage limits ▸ Never sleeping apps ▸ add macHand.")
+    StepCard(1, "Battery: Unrestricted", "Settings ▸ Apps ▸ MacHands ▸ Battery ▸ Unrestricted.")
+    if (samsung) StepCard(2, "Never sleeping apps", "Battery ▸ Background usage limits ▸ Never sleeping apps ▸ add MacHands.")
     Column(Modifier.padding(top = 6.dp)) {
         PrimaryButton("Open app settings") {
             ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
