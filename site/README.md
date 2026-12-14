@@ -4,6 +4,9 @@ Static pages, no build step. `.github/workflows/pages.yml` publishes this folder
 `main` that changes it. A Pages workflow is used because "deploy from a branch" can only serve the repository root
 or `docs/`, and `docs/` holds reports and decisions.
 
+The GitHub corner (bottom right, `github.js`) links to the repository and turns a short form into a pre-filled
+new-issue page on GitHub, so posting it needs a GitHub account. Both use `repo` from `config.js`.
+
 Preview locally:
 
 ```bash

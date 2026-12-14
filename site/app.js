@@ -193,7 +193,7 @@
         stage.classList.add("pushed");
         return wait(550);
       }).then(function () {
-        return fly($("phone-push"), $("mac-banner"), "msg", "<i></i><b>Priya</b>");
+        return fly($("phone-push"), $("mac-banner"), "msg", "<i></i><b>Nila</b>");
       }).then(function () {
         stage.classList.add("got-note");
         said.textContent = "A message on the phone appeared on the Mac.";

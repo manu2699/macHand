@@ -577,3 +577,62 @@ footer { margin-top: 112px; border-top: 1px solid var(--line); background: var(-
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .packet { display: none; }
 }
+/* ---------- GitHub corner ---------- */
+.gh { position: fixed; right: clamp(14px, 2vw, 28px); bottom: clamp(14px, 2vw, 28px); z-index: 20; }
+.gh-fab {
+  position: relative; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; border-radius: 50%; cursor: pointer;
+  background: var(--primary); color: var(--on-primary); border: 0; box-shadow: 3px 3px 0 var(--amber);
+}
+.gh-fab:hover, .gh-fab:focus-visible { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--amber); }
+.gh-mark { width: 28px; height: 28px; fill: currentColor; }
+.gh-ears {
+  position: absolute; left: 7px; top: -9px; width: 40px; height: 14px; fill: var(--primary); stroke: var(--primary); stroke-width: 2.5;
+  stroke-linejoin: round; transform: translateY(9px); z-index: -1;
+}
+.gh-fab:hover .gh-ears, .gh-fab:focus-visible .gh-ears, .gh-fab:has(+ :popover-open) .gh-ears { transform: none; }
+
+.gh-card {
+  position: fixed; inset: auto clamp(14px, 2vw, 28px) calc(clamp(14px, 2vw, 28px) + 68px) auto; margin: 0;
+  width: min(340px, calc(100vw - 28px)); max-height: calc(100dvh - 110px); overflow: auto; padding: 18px 20px 20px;
+  color: var(--text); background: var(--key); border: 1px solid var(--cap-edge); border-radius: 18px; box-shadow: 6px 6px 0 var(--amber), var(--glass-shadow);
+}
+.gh-card::backdrop { background: transparent; }
+.gh-art { display: block; width: 100%; height: auto; overflow: visible; margin-bottom: 6px; }
+.gh-title { font: 700 22px/1.15 var(--display); margin: 0 0 4px; }
+.gh-sub { margin: 0 0 14px; color: var(--soft); font-size: 14.5px; }
+.gh-repo { width: 100%; gap: 8px; }
+.gh-repo svg { width: 18px; height: 18px; fill: currentColor; }
+.gh-form { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.gh-kind { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+.gh-kind legend { padding: 0; margin-bottom: 8px; font-weight: 600; font-size: 15px; }
+.gh-kind label { position: relative; }
+.gh-kind input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.gh-kind span {
+  display: inline-block; padding: 7px 12px; border-radius: 9px; font: 600 13.5px/1 var(--body);
+  background: var(--control); border: 1px solid transparent;
+}
+.gh-kind input:checked + span { background: var(--primary); color: var(--on-primary); }
+.gh-kind input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gh-field { display: grid; gap: 5px; font-weight: 600; font-size: 13.5px; }
+.gh-field small { font-weight: 400; color: var(--faint); }
+.gh-field input, .gh-field textarea {
+  font: 400 14.5px/1.4 var(--body); color: var(--text); background: var(--page); border: 1px solid var(--cap-edge);
+  border-radius: 10px; padding: 9px 11px; resize: vertical;
+}
+.gh-field input:focus-visible, .gh-field textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.gh-form .button { margin-top: 4px; font-family: var(--body); }
+.gh-note { margin: 0; color: var(--faint); font-size: 12.5px; }
+.gh-close {
+  position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--control); color: var(--text); font-size: 20px; line-height: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gh-ears { transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+  .gh-card:popover-open .gh-cat { animation: gh-hop .7s .15s cubic-bezier(.3,1.6,.5,1) both; transform-box: fill-box; transform-origin: 50% 100%; }
+  .gh-card:popover-open .gh-bubble { animation: gh-pop .4s .55s cubic-bezier(.3,1.6,.5,1) both; transform-box: fill-box; transform-origin: 10% 100%; }
+  .gh-card:popover-open .gh-bug { animation: gh-wiggle 1.2s 1s ease-in-out 2; }
+}
+@keyframes gh-hop { from { transform: translateY(18px) scale(.9); opacity: 0; } }
+@keyframes gh-pop { from { transform: scale(.4); opacity: 0; } }
+@keyframes gh-wiggle { 25% { rotate: -10deg; } 75% { rotate: 10deg; } }

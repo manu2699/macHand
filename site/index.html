@@ -48,6 +48,7 @@
       <circle class="m-eye" cx="30" cy="24" r="3.2"/>
       <circle class="m-mouth" cx="22" cy="31.5" r="2.6"/>
     </symbol>
+    <symbol id="gh" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
     <symbol id="snap" viewBox="0 0 44 38" overflow="visible">
       <rect class="pp" width="44" height="38" rx="4"/>
       <path class="f-green" d="M3 35l13-15 8 9 6-6 12 12z"/>
@@ -85,7 +86,7 @@
             </div>
             <div class="banner" id="mac-banner">
               <span class="app-tile coral"></span>
-              <div><b>Priya</b><p>Running ten minutes late</p></div>
+              <div><b>Nila</b><p>Running ten minutes late</p></div>
               <span class="reply">Reply</span>
             </div>
             <div class="desk-file" id="mac-file">
@@ -102,7 +103,7 @@
             <div class="status"><b>9:41</b><span></span></div>
             <div class="push" id="phone-push">
               <span class="app-tile coral"></span>
-              <div><b>Priya</b><p>Running ten minutes late</p></div>
+              <div><b>Nila</b><p>Running ten minutes late</p></div>
             </div>
             <div class="field" id="phone-field"><span>Paste here</span></div>
             <div class="gallery">
@@ -565,8 +566,59 @@
 </div>
 </main>
 
+<!-- GitHub corner: the source, and a short form that opens a new issue there. -->
+<aside class="gh" aria-label="GitHub">
+  <button type="button" class="gh-fab" popovertarget="gh-card" aria-label="MacHands on GitHub">
+    <svg class="gh-ears" viewBox="0 0 40 14" aria-hidden="true"><path d="M7 14L9 2l9 8M33 14L31 2l-9 8"/></svg>
+    <svg class="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
+  </button>
+  <div class="gh-card" id="gh-card" popover>
+    <svg class="gh-art" viewBox="0 0 300 118" aria-hidden="true">
+      <path class="gr" d="M0 110h300"/>
+      <use href="#laptop" x="8" y="40" width="96" height="64" filter="url(#slab)"/>
+      <use class="quiet" href="#mascot" x="38" y="56" width="36" height="33"/>
+      <g class="gh-cat" filter="url(#slab)">
+        <circle class="pp" cx="168" cy="70" r="34"/>
+        <use class="ink-fill" href="#gh" x="140" y="42" width="56" height="56"/>
+      </g>
+      <g class="gh-bubble" filter="url(#slab)">
+        <path class="pp" d="M214 20h74a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8h-54l-14 12 4-12h-10a8 8 0 0 1-8-8V28a8 8 0 0 1 8-8z"/>
+        <g class="gh-bug" transform="translate(238 41) scale(.8)">
+          <path class="ln thin" d="M-9-6l-5-4M9-6l5-4M-10 1h-6M10 1h6M-9 7l-5 4M9 7l5 4M-3-10l-2-4M3-10l2-4"/>
+          <ellipse class="f-coral" cx="0" cy="1" rx="8" ry="10"/>
+          <path class="ln thin" d="M0-8v18"/>
+        </g>
+        <path class="ln" d="M258 34h26M258 44h18"/>
+      </g>
+      <path class="spark" d="M126 30v-9M136 34l6-6M116 34l-6-6"/>
+    </svg>
+    <h2 class="gh-title">Built in the open</h2>
+    <p class="gh-sub">Read the code, or tell us what broke or what you’d like next.</p>
+    <a class="button quiet gh-repo" role="link" data-link="repo" aria-disabled="true" target="_blank" rel="noopener">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
+      <span data-live="View the source">Source not published yet</span>
+    </a>
+    <form class="gh-form" id="gh-form">
+      <fieldset class="gh-kind">
+        <legend>New issue</legend>
+        <label><input type="radio" name="kind" value="Bug" checked><span>Bug</span></label>
+        <label><input type="radio" name="kind" value="Idea"><span>Idea</span></label>
+        <label><input type="radio" name="kind" value="Question"><span>Question</span></label>
+      </fieldset>
+      <label class="gh-field"><span>Title</span>
+        <input name="title" required maxlength="120" placeholder="Clipboard doesn’t reach the phone"></label>
+      <label class="gh-field"><span>Details <small>(optional)</small></span>
+        <textarea name="details" rows="4" placeholder="What you did, what happened, phone model and Android version"></textarea></label>
+      <button type="submit" class="button">Continue on GitHub</button>
+      <p class="gh-note small" id="gh-note">Opens a filled-in issue on GitHub. You need a GitHub account to post it.</p>
+    </form>
+    <button type="button" class="gh-close" popovertarget="gh-card" popovertargetaction="hide" aria-label="Close">×</button>
+  </div>
+</aside>
+
 <script src="config.js"></script>
 <script src="links.js"></script>
 <script src="app.js"></script>
+<script src="github.js"></script>
 </body>
 </html>
