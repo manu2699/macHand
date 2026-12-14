@@ -271,9 +271,12 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         guard UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
         let redact = UserDefaults.standard.bool(forKey: Pref.redact)
         if plainBanners || Self.center == nil {
-            if panelVisible() { return }
-            for item in items { Self.plainBanner(title: item.title.isEmpty ? item.appName : item.title, subtitle: item.appName,
-                                                  body: redact ? "New notification" : item.text) }
+            // A Focus hides system banners; the panel still lists these, as Notification Centre would.
+            if panelVisible() || FocusMode.isOn { return }
+            for item in items {
+                FallbackBanner.show(title: item.title.isEmpty ? item.appName : item.title, subtitle: item.appName,
+                                    body: redact ? "New notification" : item.text, key: item.key)
+            }
             return
         }
         guard let center = Self.center else { return }

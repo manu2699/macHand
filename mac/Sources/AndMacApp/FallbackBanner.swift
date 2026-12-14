@@ -13,15 +13,25 @@ enum FallbackBanner {
     private static let gap: CGFloat = 8
     private static let seconds: TimeInterval = 6
 
-    static func show(title: String, subtitle: String, body: String) {
+    /// `key`: the phone notification it shows. A newer post of the same notification (a chat's next message) takes the
+    /// old toast's place instead of stacking a second one on top of it.
+    static func show(title: String, subtitle: String, body: String, key: String? = nil) {
+        if let key, let old = live.first(where: { $0.key == key }) {
+            live.removeAll { $0 === old }
+            old.orderOut(nil)
+        }
         let panel = ToastPanel(title: title, subtitle: subtitle, body: body, width: width)
+        panel.key = key
         panel.onClick = { [weak panel] in
             onClick()
             if let panel { dismiss(panel) }
         }
         live.append(panel)
-        layout(animatingFrom: panel)
+        // On screen (still invisible) before it is animated: a window that is not ordered in yet does not take the
+        // animation, and stayed half faded and 40 pt to the right, past the screen's edge.
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
+        layout(animatingFrom: panel)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak panel] in
             if let panel { dismiss(panel) }
         }
@@ -45,12 +55,20 @@ enum FallbackBanner {
             let size = panel.frame.size
             let origin = NSPoint(x: area.maxX - size.width - 12, y: top - size.height)
             if panel === fresh {
-                panel.setFrameOrigin(NSPoint(x: origin.x + 40, y: origin.y))
-                panel.alphaValue = 0
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.2
-                    panel.animator().setFrameOrigin(origin)
-                    panel.animator().alphaValue = 1
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    panel.setFrameOrigin(origin)
+                    panel.alphaValue = 1
+                } else {
+                    panel.setFrameOrigin(NSPoint(x: origin.x + 40, y: origin.y))
+                    NSAnimationContext.runAnimationGroup({ ctx in
+                        ctx.duration = 0.2
+                        panel.animator().setFrameOrigin(origin)
+                        panel.animator().alphaValue = 1
+                    }, completionHandler: {
+                        // Wherever the animation got to, it ends in place and opaque.
+                        panel.setFrameOrigin(origin)
+                        panel.alphaValue = 1
+                    })
                 }
             } else {
                 NSAnimationContext.runAnimationGroup { ctx in
@@ -65,6 +83,7 @@ enum FallbackBanner {
 
 private final class ToastPanel: NSPanel {
     var onClick: () -> Void = {}
+    var key: String?
 
     init(title: String, subtitle: String, body: String, width: CGFloat) {
         let icon = NSImageView(image: NSApp.applicationIconImage)
@@ -118,4 +137,18 @@ private final class ToastPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func mouseDown(with event: NSEvent) { onClick() }
+}
+
+/// Whether a Focus (Do Not Disturb, Sleep, Work…) is on. System banners follow Focus by themselves; MacHands' own toasts
+/// have to ask. There is no public API for an app without an Apple-issued signature, so this reads the file macOS keeps
+/// for Focus turned on by hand (Control Centre, a shortcut). macOS lets an app read it only with Full Disk Access, and
+/// a Focus switched on by a schedule is not in it: when the file cannot be read, the answer is "off".
+enum FocusMode {
+    static var isOn: Bool {
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/DoNotDisturb/DB/Assertions.json")
+        guard let data = try? Data(contentsOf: file),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let stores = json["data"] as? [[String: Any]] else { return false }
+        return stores.contains { ($0["storeAssertionRecords"] as? [Any])?.isEmpty == false }
+    }
 }
