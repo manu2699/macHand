@@ -247,12 +247,69 @@
   // One run on arrival, so the idea is visible before anyone presses anything.
   setTimeout(function () { if (!touched && current === panels[0]) send("notify"); }, 900);
 
-  $("mascot").addEventListener("click", function () {
-    var m = this;
-    m.classList.remove("waving");
-    void m.offsetWidth;
-    m.classList.add("waving");
-  });
+  // Taglines: type a line, hold it, delete it, type the next. Only while on screen; one still line for reduced motion.
+  function typer(h) {
+    var lines = JSON.parse(h.dataset.lines);
+    var on = h.querySelector(".t-on"), off = h.querySelector(".t-off");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var line = 0, shown = lines[0].length, deleting = false, timer = null, visible = false;
+    h.classList.add("on");
+    var cur = h.querySelector(".t-cur"), box = h.querySelector(".typer-box"), range = document.createRange();
+    function draw() {
+      var text = lines[line];
+      on.textContent = text.slice(0, shown);
+      off.textContent = text.slice(shown);
+      // Just after the last typed letter, or just before the first letter when nothing is typed.
+      var node = shown ? on.firstChild : off.firstChild;
+      var at = shown ? shown - 1 : 0;
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      var rects = range.getClientRects(), r = rects[rects.length - 1], b = box.getBoundingClientRect();
+      if (!r) return;
+      var size = parseFloat(getComputedStyle(h).fontSize);
+      cur.style.left = ((shown ? r.right : r.left) - b.left + size * 0.03) + "px";
+      cur.style.top = (r.top - b.top + (r.height - size * 0.9) / 2) + "px";
+    }
+    draw();
+    window.addEventListener("resize", draw);
+    if (document.fonts) document.fonts.ready.then(draw);
+    function tick() {
+      timer = null;
+      if (!visible) return;
+      var text = lines[line], wait;
+      if (deleting) {
+        shown--;
+        if (shown <= 0) { shown = 0; deleting = false; line = (line + 1) % lines.length; wait = 380; }
+        else wait = 26;
+      } else if (shown < text.length) {
+        shown++;
+        wait = shown === text.length ? 2600 : 45 + Math.random() * 45;
+      } else {
+        deleting = true;
+        wait = 26;
+      }
+      h.classList.toggle("typing", deleting || shown < lines[line].length);
+      draw();
+      timer = setTimeout(tick, wait);
+    }
+    new IntersectionObserver(function (entries) {
+      visible = entries[0].isIntersecting;
+      if (visible) draw();
+      if (visible && !timer) timer = setTimeout(tick, 2200);
+    }).observe(h);
+  }
+  document.querySelectorAll(".typer").forEach(typer);
+
+  // The mascot winks once on arrival, and again on hover or click. Each wink plays to the end, so leaving early never cuts it.
+  var mascot = $("hero-bot");
+  function wink() {
+    if (mascot.classList.contains("winking")) return;
+    mascot.classList.add("winking");
+  }
+  mascot.querySelector(".bot-tilt").addEventListener("animationend", function (e) { if (e.target === this) mascot.classList.remove("winking"); });
+  mascot.addEventListener("mouseenter", wink);
+  mascot.addEventListener("click", wink);
+  setTimeout(wink, 700);
 
   /* ---------- connection: Wi-Fi or cable ---------- */
 

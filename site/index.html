@@ -30,12 +30,10 @@
     </filter>
     <symbol id="phone" viewBox="0 0 36 66" overflow="visible">
       <rect class="pp" x="1" y="1" width="34" height="64" rx="8"/>
-      <rect class="ln thin faint" x="4.5" y="7" width="27" height="50" rx="3"/>
       <path class="ln thin" d="M15 4h6M14 61h8"/>
     </symbol>
     <symbol id="laptop" viewBox="0 0 120 80" overflow="visible">
       <rect class="pp" x="8" y="1" width="104" height="68" rx="6"/>
-      <rect class="ln thin faint" x="12" y="5" width="96" height="60" rx="2"/>
       <path class="pp" d="M1 69h118v2a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4z"/>
       <path class="ink-fill" d="M51 69h18a2 2 0 0 1-2 2H53a2 2 0 0 1-2-2z"/>
     </symbol>
@@ -131,8 +129,26 @@
     </div>
 
     <div class="intro">
-      <button type="button" class="mascot" id="mascot" aria-label="Wave at the MacHands icon"><img src="img/icon.svg" alt="" width="96" height="96"></button>
-      <h1 id="title">Your Android, part of your Mac</h1>
+      <button type="button" class="mascot" id="hero-bot" aria-label="Wink at the MacHands mascot">
+        <!-- The app icon's winking window, without its tile. The left eye opens, then winks shut again. -->
+        <svg class="bot" viewBox="8 6 90 90" aria-hidden="true">
+          <g transform="rotate(-8 50 56)">
+            <g class="bot-tilt">
+              <path class="bot-ant" d="M33 33L23 18M67 33L79 21" stroke="#3DDC84" stroke-width="5" stroke-linecap="round"/>
+              <circle class="bot-dot" cx="23" cy="18" r="4.5" fill="#3DDC84"/>
+              <circle class="bot-dot" cx="79" cy="21" r="4.5" fill="#3DDC84"/>
+              <rect x="19" y="35" width="72" height="54" rx="12" fill="#0B1B3A"/>
+              <rect x="14" y="30" width="72" height="54" rx="12" fill="#FFFFFF" stroke="#0B1B3A" stroke-opacity=".35" stroke-width="1.5"/>
+              <circle class="bot-open" cx="33" cy="51" r="6.5" fill="#FF5F57"/>
+              <path class="bot-shut" d="M27 53q6-7 12 0" fill="none" stroke="#FF5F57" stroke-width="5" stroke-linecap="round"/>
+              <circle cx="67" cy="51" r="6.5" fill="#28C840"/>
+              <circle cx="50" cy="64" r="5.5" fill="#FEBC2E"/>
+            </g>
+          </g>
+        </svg>
+      </button>
+      <!-- Taglines type out in turn (app.js). Every line is laid out at once so nothing shifts; the first is the static fallback. -->
+      <h1 id="title" class="typer" data-lines="[&quot;Let your Android and Mac hold hands&quot;, &quot;Your Android and your Mac, hand in hand&quot;, &quot;Make your Android part of the Mac family&quot;]"><span class="sr">Let your Android and Mac hold hands</span><span class="typer-box" aria-hidden="true"><span class="typer-size">Let your Android and Mac hold hands</span><span class="typer-size">Your Android and your Mac, hand in hand</span><span class="typer-size">Make your Android part of the Mac family</span><span class="typer-live"><span class="t-on">Let your Android and Mac hold hands</span><i class="t-cur"></i><span class="t-off"></span></span></span></h1>
       <p class="lead">Notifications, clipboard and files move between your phone and your Mac, over your own Wi‑Fi or a USB cable.</p>
       <div class="buttons">
         <a class="button" role="link" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
@@ -442,7 +458,7 @@
         <div class="questions">
     <details name="faq" id="unsigned"><summary>macOS says it can’t verify the app</summary><div class="answer">
       <h3>macOS says it can’t verify the app</h3>
-      <p>MacHands isn’t notarized by Apple yet. If you downloaded it from this page:</p>
+      <p>MacHands isn’t notarized by Apple yet: that takes a paid Apple developer account. <a href="https://buymeacoffee.com/manu2699">Buy me a coffee</a> to help pay for it. Until then, if you downloaded it from this page:</p>
       <p><strong>macOS 15 or later:</strong> open it once and close the warning. Then in System Settings → Privacy &amp; Security, click <strong>Open Anyway</strong>.</p>
       <p><strong>macOS 14:</strong> Control-click the app, choose <strong>Open</strong>, then <strong>Open</strong> again.</p>
     </div></details>
@@ -503,7 +519,7 @@
   <section class="panel" id="get" aria-labelledby="closing-title">
     <div class="inner duo get">
       <div class="words" data-depth="0.12">
-        <h2 id="closing-title">Give your Mac a hand</h2>
+        <h2 id="closing-title" class="typer" data-lines="[&quot;Give your Mac a hand. Your Android’s.&quot;, &quot;What iPhone users take for granted, now on Android&quot;, &quot;Your Android and Mac are dating now&quot;]"><span class="sr">Give your Mac a hand. Your Android’s.</span><span class="typer-box" aria-hidden="true"><span class="typer-size">Give your Mac a hand. Your Android’s.</span><span class="typer-size">What iPhone users take for granted, now on Android</span><span class="typer-size">Your Android and Mac are dating now</span><span class="typer-live"><span class="t-on">Give your Mac a hand. Your Android’s.</span><i class="t-cur"></i><span class="t-off"></span></span></span></h2>
         <div class="buttons">
           <a class="button" role="link" data-link="dmg" aria-disabled="true"><span data-live="Download for Mac">Mac download not published yet</span></a>
           <a class="button quiet" role="link" data-link="apk" aria-disabled="true"><span data-live="Download for Android">Android download not published yet</span></a>
@@ -539,9 +555,32 @@
             </g>
           </g>
           <use href="#laptop" x="4" y="60" width="228" height="152" filter="url(#slab)"/>
-          <use class="quiet" href="#mascot" x="78" y="90" width="80" height="72.7"/>
+          <!-- The two robots are drawn here, not reused, so they can wink as the hands meet. -->
+          <svg class="quiet mini-bot" x="78" y="90" width="80" height="72.7" viewBox="0 0 44 40" overflow="visible">
+            <g class="mb-tilt">
+              <path class="m-ant" d="M15 13L10 5.5M29 13l5-7.5"/>
+              <circle class="m-dot" cx="10" cy="5" r="3"/>
+              <circle class="m-dot" cx="34" cy="5" r="3"/>
+              <rect class="pp" x="4" y="12" width="36" height="26" rx="7"/>
+              <circle class="m-open" cx="14.5" cy="24" r="3.2"/>
+              <path class="m-wink" d="M11 25q3.5-4 7 0"/>
+              <circle class="m-eye" cx="30" cy="24" r="3.2"/>
+              <circle class="m-mouth" cx="22" cy="31.5" r="2.6"/>
+            </g>
+          </svg>
           <use href="#phone" x="300" y="104" width="54" height="99" filter="url(#slab)"/>
-          <use class="quiet" href="#mascot" x="310" y="137" width="34" height="31"/>
+          <svg class="quiet mini-bot later" x="310" y="137" width="34" height="31" viewBox="0 0 44 40" overflow="visible">
+            <g class="mb-tilt">
+              <path class="m-ant" d="M15 13L10 5.5M29 13l5-7.5"/>
+              <circle class="m-dot" cx="10" cy="5" r="3"/>
+              <circle class="m-dot" cx="34" cy="5" r="3"/>
+              <rect class="pp" x="4" y="12" width="36" height="26" rx="7"/>
+              <circle class="m-open" cx="14.5" cy="24" r="3.2"/>
+              <path class="m-wink" d="M11 25q3.5-4 7 0"/>
+              <circle class="m-eye" cx="30" cy="24" r="3.2"/>
+              <circle class="m-mouth" cx="22" cy="31.5" r="2.6"/>
+            </g>
+          </svg>
           <path class="spark" filter="url(#slab)" d="M276 34V18M287 37l9-10M265 37l-9-10M293 48h11M259 48h-11"/>
         </svg>
       </div>
@@ -566,8 +605,12 @@
 </div>
 </main>
 
-<!-- GitHub corner: the source, and a short form that opens a new issue there. -->
-<aside class="gh" aria-label="GitHub">
+<!-- GitHub corner: the source, and a short form that opens a new issue there. A coffee circle tucks behind it
+     and slides out on hover. -->
+<aside class="gh" aria-label="GitHub and support">
+  <a class="gh-coffee" href="https://buymeacoffee.com/manu2699" target="_blank" rel="noopener" aria-label="Buy me a coffee" title="Buy me a coffee">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3.5c-.6.8.6 1.7 0 2.5M12 3.5c-.6.8.6 1.7 0 2.5"/></svg>
+  </a>
   <button type="button" class="gh-fab" popovertarget="gh-card" aria-label="MacHands on GitHub">
     <svg class="gh-ears" viewBox="0 0 40 14" aria-hidden="true"><path d="M7 14L9 2l9 8M33 14L31 2l-9 8"/></svg>
     <svg class="gh-mark" viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
