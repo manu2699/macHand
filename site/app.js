@@ -60,11 +60,14 @@
   calm.addEventListener("change", measure);
   roomy.addEventListener("change", measure);
 
-  // A trackpad's sideways swipe moves the panels too.
+  // A trackpad's sideways swipe moves the panels too, as far as the same swipe up or down would.
+  // "instant": the page's smooth scroll-behavior would start an animation per wheel event, each cancelling
+  // the last (Safari restarts from where it got to), so a swipe would lose most of its distance.
   rail.addEventListener("wheel", function (e) {
     if (sideways && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       e.preventDefault();
-      scrollBy(0, e.deltaX);
+      var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerWidth : 1;
+      scrollBy({ top: e.deltaX * unit, behavior: "instant" });
     }
   }, { passive: false });
 
