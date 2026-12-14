@@ -47,7 +47,12 @@ enum Metric {
     static let previewIcon: CGFloat = 128
     /// Widest a column of explanatory text may get.
     static let textColumn: CGFloat = 400
-    static let settingsWidth: CGFloat = 480
+    static let settingsWidth: CGFloat = 780
+    static let settingsHeight: CGFloat = 560
+    static let settingsSidebar: CGFloat = 200
+    /// Room kept clear at the top of the settings window for the traffic lights.
+    static let settingsTitlebar: CGFloat = 40
+    static let settingsFolderName: CGFloat = 130
     static let settingsNote: CGFloat = 280
 
     /// Symbol point size and row height of the sidebar, as measured in Finder at the medium setting; small and

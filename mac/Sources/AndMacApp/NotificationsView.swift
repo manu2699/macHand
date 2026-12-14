@@ -70,7 +70,7 @@ struct NotificationsView: View {
     /// Settings ▸ Notifications, where every app has its switch.
     static func openAppRules() {
         UserDefaults.standard.set("notifications", forKey: Prefs.tab)
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        Lifecycle.openSettings()
     }
 
     @ViewBuilder private var list: some View {
@@ -339,41 +339,57 @@ struct NotificationSettings: View {
     }
 
     var body: some View {
-        Form {
-            Toggle("Show the phone’s notifications on this Mac", isOn: Binding(get: { enabled }, set: { enabled = $0; notes.setEnabled($0) }))
-            Toggle("Show banners", isOn: $banners)
-            Button("Open macOS Notification Settings…") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-            }.formButton()
-            Toggle("Dismissing here also dismisses on the phone", isOn: $syncDismiss)
-            Toggle("Hide message text in banners", isOn: $redact)
-            SettingsNote("Banners then say only that a notification arrived and who it is from.")
-            Toggle("Silence the phone’s alerts while this Mac is in use", isOn: $silence).disabled(true)
-            SettingsNote("Not available yet: Android lets an app mute another app’s alert only by removing the notification.")
-            Divider()
+        VStack(alignment: .leading, spacing: Space.xl) {
+            SettingsSection("On this Mac") {
+                SettingToggle("Show the phone’s notifications on this Mac",
+                              isOn: Binding(get: { enabled }, set: { enabled = $0; notes.setEnabled($0) }))
+                SettingToggle("Show banners", isOn: $banners)
+                SettingRow("macOS notification settings", "Banner style and Focus are set by macOS.") {
+                    Button("Open…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                    }.formButton()
+                }
+                SettingToggle("Dismissing here also dismisses on the phone", isOn: $syncDismiss)
+                SettingToggle("Hide message text in banners",
+                              "Banners then say only that a notification arrived and who it is from.", isOn: $redact)
+                SettingToggle("Silence the phone’s alerts while this Mac is in use",
+                              "Not available yet: Android lets an app mute another app’s alert only by removing the notification.",
+                              isOn: $silence).disabled(true)
+            }
             if !notes.capable {
-                SettingsNote("Connect a phone with the macHand app’s latest version to choose apps.")
+                SettingsSection("Apps") {
+                    SettingsNote("Connect a phone with the macHand app’s latest version to choose apps.")
+                }
             } else {
                 if notes.callsCapable {
-                    Toggle("Show calls", isOn: Binding(get: { notes.callsEnabled }, set: { notes.setCallsEnabled($0) }))
-                    SettingsNote("A panel with Decline and Answer on phone appears at the top right while the phone rings. Answering happens on the phone.")
-                    Toggle("Sync new apps", isOn: Binding(get: { notes.newAppsOn }, set: { notes.setNewAppsOn($0) }))
-                    SettingsNote("Off: only the apps ticked below send notifications to this Mac. Apps you install later stay off until you tick them.")
-                }
-                if !essentials.isEmpty {
-                    let off = essentials.filter { !$0.enabled }.count
-                    VStack(alignment: .leading, spacing: Space.s) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(off == 0 ? "Essentials are on" : "Recommended: \(count(essentials.count))")
-                            Text(off == 0 ? "\(count(essentials.count)) you are likely to want on this Mac" : "Messaging, calls, email and calendar · \(off) off")
-                                .font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
-                        }
-                        HStack {
-                            if off > 0 { Button("Turn On Essentials") { bulk(essentials, on: true) }.keyboardShortcut(.defaultAction) }
-                            Button("See Which") { search.tab = .essentials; search.text = "" }
-                        }
+                    SettingsSection("From the phone") {
+                        SettingToggle("Show calls",
+                                      "A panel with Decline and Answer on phone appears at the top right while the phone rings. Answering happens on the phone.",
+                                      isOn: Binding(get: { notes.callsEnabled }, set: { notes.setCallsEnabled($0) }))
+                        SettingToggle("Sync new apps",
+                                      "Off: only the apps turned on below send notifications to this Mac. Apps you install later stay off until you turn them on.",
+                                      isOn: Binding(get: { notes.newAppsOn }, set: { notes.setNewAppsOn($0) }))
                     }
                 }
+                apps
+            }
+        }
+        .onAppear { notes.loadApps() }
+    }
+
+    private var apps: some View {
+        SettingsSection("Apps") {
+            if !essentials.isEmpty {
+                let off = essentials.filter { !$0.enabled }.count
+                SettingRow(off == 0 ? "Essentials are on" : "Recommended: \(count(essentials.count))",
+                           off == 0 ? "\(count(essentials.count)) you are likely to want on this Mac" : "Messaging, calls, email and calendar · \(off) off") {
+                    HStack {
+                        if off > 0 { Button("Turn On Essentials") { bulk(essentials, on: true) }.formButton() }
+                        Button("See Which") { search.tab = .essentials; search.text = "" }.formButton()
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: Space.s) {
                 TextField("", text: $search.text, prompt: Text("Filter apps")).textFieldStyle(.roundedBorder).labelsHidden()
                 // Tabs as a scrolling row: up to eight of them never fit a segmented control in this window.
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -397,28 +413,22 @@ struct NotificationSettings: View {
                         Button("Undo") { notes.setApps(undo.before); search.undo = nil }.buttonStyle(.link)
                     }
                     Spacer()
-                    Button("Select All") { bulk(shown, on: true) }.disabled(on == shown.count)
-                    Button("Deselect All") { bulk(shown, on: false) }.disabled(on == 0)
+                    Button("Select All") { bulk(shown, on: true) }.formButton().disabled(on == shown.count)
+                    Button("Deselect All") { bulk(shown, on: false) }.formButton().disabled(on == 0)
                 }
-                if !notes.appsLoaded { ProgressView().controlSize(.small) }
-                List(shownApps, id: \.packageName) { app in
-                    Toggle(isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) })) {
-                        HStack(spacing: Space.s) {
-                            Text(app.name)
-                            let badge = search.tab == .essentials ? app.essential : (app.suggested ? "Suggested" : "")
-                            if !badge.isEmpty {
-                                Text(badge).font(Theme.Font.meta).foregroundStyle(Theme.textSecondary)
-                                    .padding(.horizontal, 5).background(Capsule().fill(Theme.separatorSoft))
-                            }
-                        }
-                    }
-                }
-                .frame(height: 180)
-                SettingsNote("Select All and Deselect All change only the apps shown. Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
             }
+            .padding(.vertical, Space.m)
+            if !notes.appsLoaded { ProgressView().controlSize(.small) }
+            LazyVStack(spacing: 0) {
+                ForEach(shownApps, id: \.packageName) { app in
+                    let badge = search.tab == .essentials ? app.essential : (app.suggested ? "Suggested" : "")
+                    SettingToggle(app.name, badge,
+                                  isOn: Binding(get: { app.enabled }, set: { notes.setApp(app.packageName, enabled: $0) }))
+                }
+            }
+            SettingsNote("Select All and Deselect All change only the apps shown. Silent, ongoing and media notifications are skipped. These choices are kept on the phone.")
+                .padding(.top, Space.m)
         }
-        .padding(Space.xl)
-        .onAppear { notes.loadApps() }
     }
 }
 

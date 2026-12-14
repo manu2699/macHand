@@ -97,7 +97,7 @@ struct ToolbarBar: View {
             let apps = Set(notes.log.items.map(\.appName)).count
             let today = notes.log.items.filter { Calendar.current.isDateInToday($0.posted) }.count
             return apps == 0 ? "Phone alerts as Mac banners" : "\(Format.count(apps, "app")) · \(today.formatted()) today"
-        case .clipboard: return "Mac to phone is automatic"
+        case .clipboard: return "Copy on one, paste on the other"
         case .macDrop: return "Quick send between your devices"
         case .storage: return "What takes up space on \(model.deviceName)"
         case .duplicates: return "Exact copies, burst shots and similar photos"

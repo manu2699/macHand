@@ -29,10 +29,16 @@ final class PhoneClipboard: ObservableObject {
     @Published private(set) var capable = false
     /// The phone's own switch for taking the Mac's clipboard; nil until asked.
     @Published private(set) var phoneApplies: Bool?
+    /// What the phone's clipboard was last known to hold: the last item sent there, or received from it.
+    @Published private var onPhone: ClipItem?
+    /// A send is on its way, so the pasteboard is not called unsent while the answer is out.
+    @Published private var sending = false
     /// An item from the phone waiting for Copy.
     @Published var pending: ClipboardHistory.Entry?
     @Published var problem = ""
     @Published private(set) var lastSharedAt: Date?
+    /// What is on this Mac's pasteboard now, as it would be sent; nil for nothing, a secret, or a file copy.
+    @Published private(set) var current: ClipItem?
 
     private var client: AndMacClient?
     private let file: URL
@@ -68,6 +74,7 @@ final class PhoneClipboard: ObservableObject {
         guard capable else { return }
         lastChange = NSPasteboard.general.changeCount   // what was copied before the connection is not news
         startWatching()
+        refreshCurrent()
         Task { phoneApplies = (try? await client.clipboardState())?.applyFromMac }
     }
 
@@ -105,9 +112,19 @@ final class PhoneClipboard: ObservableObject {
         let now = pb.changeCount
         guard now != lastChange else { return }
         lastChange = now
+        refreshCurrent()
         guard now != ownChange, sendsToPhone, client != nil else { return }
-        guard let item = Self.read(pb) else { return }
+        guard let item = current else { return }
         send(item)
+    }
+
+    private func refreshCurrent() { current = enabled ? Self.read(.general) : nil }
+
+    /// What is on the pasteboard and not on the phone: the only time there is something to send by hand.
+    var unsent: ClipItem? {
+        guard let item = current, !sending else { return nil }
+        if let there = onPhone, there.kind == item.kind, there.text == item.text, there.image == item.image { return nil }
+        return item
     }
 
     /// The pasteboard as a clip, or nil for a secret, a file copy, or nothing worth sending.
@@ -136,7 +153,7 @@ final class PhoneClipboard: ObservableObject {
         return (png, size)
     }
 
-    /// "Send current clipboard", and Send again on a history row.
+    /// "Send to phone" on the current-clipboard card.
     func sendCurrent() {
         guard let item = Self.read(.general) else { problem = "There is nothing on the clipboard to send, or it is marked private."; return }
         send(item)
@@ -156,11 +173,14 @@ final class PhoneClipboard: ObservableObject {
     private func send(_ item: ClipItem) {
         guard let client else { return }
         problem = ""
+        sending = true
         Task {
+            defer { sending = false }
             do {
                 let r = try await client.clipboardSet(item)
                 if r.ok {
                     phoneApplies = true
+                    onPhone = item
                     lastSharedAt = Date()
                     record(ClipboardHistory.Entry(id: item.id, fromPhone: false, text: item.kind == .text ? item.text : "",
                                                   image: item.kind == .image ? item.image : nil,
@@ -183,6 +203,7 @@ final class PhoneClipboard: ObservableObject {
                                                image: item.kind == .image ? item.image : nil,
                                                width: Int(item.width), height: Int(item.height))
             record(entry)
+            onPhone = item
             lastSharedAt = Date()
             if autoApply { copy(entry) } else { pending = entry; banner(entry) }
         }
@@ -198,6 +219,7 @@ final class PhoneClipboard: ObservableObject {
         } else { pb.setString(entry.text, forType: .string) }
         ownChange = pb.changeCount
         lastChange = pb.changeCount
+        refreshCurrent()
         if pending?.id == entry.id { pending = nil }
         Self.clearBanner(entry.id)
     }
@@ -231,6 +253,7 @@ final class PhoneClipboard: ObservableObject {
         defaults.set(on, forKey: Pref.enabled)
         lastChange = NSPasteboard.general.changeCount
         if !on { dismissPending() }
+        refreshCurrent()
         objectWillChange.send()
     }
 
@@ -264,6 +287,9 @@ final class PhoneClipboard: ObservableObject {
         h.add(.init(id: "2", fromPhone: true, text: "https://example.com/some/long/link/that/was/shared", at: now.addingTimeInterval(-240)), now: now)
         h.add(.init(id: "1", fromPhone: false, text: "Copied text snippet from the Mac, cut at one line…", at: now.addingTimeInterval(-60)), now: now)
         history = h
+        var item = ClipItem()
+        item.kind = .text; item.text = "Meeting notes: ship the clipboard screen on Friday"
+        current = item
         capable = true
         phoneApplies = true
     }

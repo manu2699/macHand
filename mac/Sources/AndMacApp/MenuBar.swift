@@ -8,10 +8,14 @@ struct MenuBarLabel: View {
     @ObservedObject var notes: PhoneNotifications
     @ObservedObject var calls: PhoneCalls
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Image(nsImage: MenuBarGlyph.image(connected: model.state == .connected, dot: notes.unread > 0 || calls.active))
-            .onAppear { Lifecycle.openWindow = { openWindow(id: "main") } }
+            .onAppear {
+                Lifecycle.openWindow = { openWindow(id: "main") }
+                Lifecycle.showSettings = { openSettings() }
+            }
     }
 }
 

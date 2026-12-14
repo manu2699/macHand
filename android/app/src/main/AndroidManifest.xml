@@ -126,8 +126,10 @@
             </intent-filter>
         </service>
 
+        <!-- Its own class: Android registers a provider class once per app, so a second plain FileProvider would
+             never answer for its authority. -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".ClipFileProvider"
             android:authorities="${applicationId}.clips"
             android:exported="false"
             android:grantUriPermissions="true">

@@ -125,7 +125,7 @@ enum DevDriver {
         DispatchQueue.main.async { b.performClick(nil) }
     }
 
-    /// `snap call|status|main <path.png> [light|dark]`: a window's own drawing, on a plain backdrop. The
+    /// `snap call|status|hosted|main <path.png> [light|dark]`: a window's own drawing, on a plain backdrop. The
     /// screen cannot be captured from here, and a view cannot draw what is behind a blurred window.
     private static func snap(_ argument: String) {
         let a = argument.split(separator: " ").map(String.init)
@@ -135,6 +135,7 @@ enum DevDriver {
         switch a[0] {
         case "call": target = all.first { $0.identifier?.rawValue == "call-panel" }
         case "status": target = all.first { String(describing: type(of: $0)).contains("StatusBar") }
+        case "hosted": target = all.first { $0.identifier?.rawValue == "dev-host" }
         default: target = window
         }
         guard let view = target?.contentView else { return print("SNAP none \(a[0])") }
@@ -200,7 +201,7 @@ enum DevDriver {
         var size = NSSize(width: 480, height: 320)
         switch what {
         case "transfers": view = AnyView(TransferPanel().environmentObject(model)); size = NSSize(width: 360, height: 300)
-        case "settings": view = AnyView(SettingsView(model: model)); size = NSSize(width: Metric.settingsWidth, height: 320)
+        case "settings": view = AnyView(SettingsView(model: model)); size = NSSize(width: Metric.settingsWidth, height: Metric.settingsHeight)
         case "toast": view = AnyView(Toast().environmentObject(model).frame(width: 520, height: 160, alignment: .bottom)
             .background(WindowGround())); size = NSSize(width: 520, height: 160)
         case "notifications":
@@ -218,11 +219,7 @@ enum DevDriver {
                     .padding(.horizontal, 14).frame(height: Theme.Size.toolbarHeight).background(Theme.barGlass).edge(.bottom)
                 ClipboardView()
             }.environmentObject(model).environmentObject(model.phoneClip).background(WindowGround()))
-            size = NSSize(width: 880, height: 520)
-        case "clipsettings":
-            view = AnyView(ClipboardSettings(clip: model.phoneClip).font(Theme.Font.body).tint(Theme.accent)
-                .frame(width: Metric.settingsWidth).background(WindowGround()))
-            size = NSSize(width: Metric.settingsWidth, height: 360)
+            size = NSSize(width: 880, height: 680)
         case "cliptoast":
             model.phoneClip.loadFixture()
             model.phoneClip.pending = model.phoneClip.history.entries.first { $0.fromPhone }

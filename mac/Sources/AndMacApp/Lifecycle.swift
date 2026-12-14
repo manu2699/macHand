@@ -91,10 +91,14 @@ enum Lifecycle {
         else if let window = AppModel.shared.mainWindow.window { window.makeKeyAndOrderFront(nil) }
     }
 
+    /// SwiftUI's `openSettings`, captured like `openWindow`: macOS 14 and later ignore the old
+    /// `showSettingsWindow:` action, so this is the only way in from code.
+    static var showSettings: (() -> Void)?
+
     static func openSettings() {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        showSettings?()
     }
 }
 

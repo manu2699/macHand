@@ -21,6 +21,9 @@ import okio.ByteString.Companion.toByteString
 import java.io.File
 import java.util.UUID
 
+/** Serves images received from the Mac to whoever pastes them; see the manifest for why it is a subclass. */
+class ClipFileProvider : FileProvider()
+
 /**
  * The phone's side of clipboard sharing (007). Mac to phone is automatic and arrives through [receive]; phone to Mac
  * is always the owner's explicit act (share sheet, tile, button) because Android 10+ stops apps reading the

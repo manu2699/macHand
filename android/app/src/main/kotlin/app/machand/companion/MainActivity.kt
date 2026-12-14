@@ -915,6 +915,7 @@ private fun SettingsPage(
 ) {
     val t = Design.t
     val connected by ServerState.connected.collectAsState()
+    val clips by ClipboardHub.history.collectAsState()
 
     PageHeader("Settings", close = back)
 
@@ -952,6 +953,17 @@ private fun SettingsPage(
             ListRow(Icons.Bolt, "Stay connected", "When the screen is off", tileColor = Design.SoftAmber, onClick = { open(Page.Background) }) {
                 Glyph(Icons.ChevronRight, t.muted, 18.dp)
             }
+        }
+    }
+
+    SectionLabel("Clipboard")
+    Glass(padding = 0.dp) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            ListRow(
+                Icons.Clipboard, "Clipboard history",
+                if (clips.isEmpty()) "Empty" else if (clips.size == 1) "1 item, in memory only" else "${clips.size} items, in memory only",
+                tileColor = Design.Mint,
+            ) { if (clips.isNotEmpty()) TextAction("Clear") { ClipboardHub.clearHistory() } }
         }
     }
 
