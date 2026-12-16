@@ -11,6 +11,7 @@ enum FallbackBanner {
     private static var live: [ToastPanel] = []
     private static let width: CGFloat = 340
     private static let gap: CGFloat = 8
+    private static let systemBannerClearance: CGFloat = 100
     private static let seconds: TimeInterval = 6
 
     static func show(title: String, subtitle: String, body: String) {
@@ -40,7 +41,9 @@ enum FallbackBanner {
         let here = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(here, $0.frame, false) }) ?? NSScreen.main else { return }
         let area = screen.visibleFrame
-        var top = area.maxY - 12
+        // Below where macOS puts its own banners (same corner, about 80 pt tall): a Mac app that notifies for the same
+        // message (WhatsApp, Slack) otherwise has its banner hidden under this one, and the two read as one broken banner.
+        var top = area.maxY - systemBannerClearance
         for panel in live.reversed() {
             let size = panel.frame.size
             let origin = NSPoint(x: area.maxX - size.width - 12, y: top - size.height)

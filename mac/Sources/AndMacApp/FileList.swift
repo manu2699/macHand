@@ -95,9 +95,25 @@ final class FileTable: NSTableView {
 
     @objc func copy(_ sender: Any?) { onCopy?() }
 
+    /// Where a ⇧-click range starts: the row last clicked on plainly or with ⌘.
+    private var anchor: Int?
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let row = row(at: point)
+        let flags = event.modifierFlags.intersection([.shift, .command])
+        // ⇧-click selects from the last clicked row to this one; ⇧⌘-click adds that range to the selection.
+        if flags.contains(.shift), row >= 0, delegate?.tableView?(self, shouldSelectRow: row) != false,
+           let from = anchor.flatMap({ $0 < numberOfRows ? $0 : nil }) ?? selectedRowIndexes.first {
+            slowClick.cancel()
+            window?.makeFirstResponder(self)
+            let range = IndexSet(integersIn: min(from, row) ... max(from, row))
+                .filter { delegate?.tableView?(self, shouldSelectRow: $0) != false }
+            selectRowIndexes(IndexSet(range), byExtendingSelection: flags.contains(.command))
+            anchor = from
+            return
+        }
+        if row >= 0 { anchor = row }
         let onName = row >= 0 && selectedRowIndexes == [row] && window?.firstResponder === self
             && nameFrame(row: row)?.contains(point) == true
         super.mouseDown(with: event)

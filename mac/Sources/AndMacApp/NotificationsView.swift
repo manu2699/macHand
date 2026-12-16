@@ -275,6 +275,7 @@ struct NotificationSettings: View {
     @AppStorage(PhoneNotifications.Pref.banners) private var banners = true
     @AppStorage(PhoneNotifications.Pref.syncDismiss) private var syncDismiss = true
     @AppStorage(PhoneNotifications.Pref.redact) private var redact = false
+    @AppStorage(PhoneNotifications.Pref.skipMacTwins) private var skipTwins = true
     @AppStorage(PhoneNotifications.Pref.silencePhone) private var silence = false
     @StateObject private var search = Search()
     /// The page's own state, in a class because this target builds without SwiftUI's macros (no `@State`).
@@ -349,6 +350,9 @@ struct NotificationSettings: View {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                     }.formButton()
                 }
+                SettingToggle("No banner when the Mac app already shows it",
+                              "WhatsApp, Telegram, Signal, Slack, Teams, Outlook and Discord: while their Mac app is open it notifies by itself. The notification still appears in the MacHands list.",
+                              isOn: $skipTwins)
                 SettingToggle("Dismissing here also dismisses on the phone", isOn: $syncDismiss)
                 SettingToggle("Hide message text in banners",
                               "Banners then say only that a notification arrived and who it is from.", isOn: $redact)

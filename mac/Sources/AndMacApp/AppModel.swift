@@ -546,7 +546,10 @@ final class AppModel: ObservableObject {
                 listen()                // the idle stream; `activate` replaces it when the window wants more
                 evaluateMode()
             } catch {
-                Trace.note("connect failed: \(Plain.message(error))")
+                // The sentence on screen hides which failure it was; the log keeps the raw error so an outage can be told apart
+                // (refused = server off, timed out = wrong address or network, -1200/-1205 = TLS refused, -1009 = Local Network).
+                let ns = error as NSError
+                Trace.note("connect failed: \(Plain.message(error)) [\(ns.domain) \(ns.code) \(ns.localizedDescription)] saved=\(device.addresses.map { "\($0.host):\($0.port)" }.joined(separator: ","))")
                 self.error = Plain.message(error)
                 state = .disconnected
                 retry(device)

@@ -19,7 +19,7 @@ final class PreviewOverlay: NSVisualEffectView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let position = NSTextField(labelWithString: "")
-    private let message = NSTextField(wrappingLabelWithString: "")
+    private let message = ClickThroughLabel(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
     private var content: PreviewContent?
     private var items: [FileEntry] = []
@@ -471,4 +471,10 @@ final class PreviewOverlay: NSVisualEffectView {
         let turned = (5...8).contains(e.orientation)
         return "\(turned ? e.height : e.width) × \(turned ? e.width : e.height)"
     }
+}
+
+/// A label that never takes a click. The overlay's message sits over the bottom of the preview, where the
+/// player's controls are: as a plain label it caught every click meant for them, so the time bar did nothing.
+private final class ClickThroughLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

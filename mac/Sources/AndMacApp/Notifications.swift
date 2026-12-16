@@ -13,11 +13,12 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         static let syncDismiss = "notif.syncDismiss"
         static let redact = "notif.redact"
         static let silencePhone = "notif.silencePhone"
+        static let skipMacTwins = "notif.skipMacTwins"
     }
 
     static func register() {
         UserDefaults.standard.register(defaults: [Pref.enabled: true, Pref.banners: true, Pref.syncDismiss: true,
-                                                  Pref.redact: false, Pref.silencePhone: false])
+                                                  Pref.redact: false, Pref.silencePhone: false, Pref.skipMacTwins: true])
     }
 
     @Published private(set) var log: NotificationLog
@@ -267,8 +268,15 @@ final class PhoneNotifications: NSObject, ObservableObject, UNUserNotificationCe
         }
     }
 
-    private func show(_ items: [NotificationLog.Item]) {
+    private func show(_ all: [NotificationLog.Item]) {
         guard UserDefaults.standard.bool(forKey: Pref.banners), bannersAllowed != false else { return }
+        // The Mac app for the same service (WhatsApp, Slack, ...) is open and banners for it itself.
+        var items = all
+        if UserDefaults.standard.bool(forKey: Pref.skipMacTwins) {
+            let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+            items = all.filter { !MacTwins.isCovered(package: $0.packageName, running: running) }
+        }
+        guard !items.isEmpty else { return }
         let redact = UserDefaults.standard.bool(forKey: Pref.redact)
         if plainBanners || Self.center == nil {
             if panelVisible() { return }

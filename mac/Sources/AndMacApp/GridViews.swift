@@ -45,9 +45,40 @@ final class GridView: NSCollectionView {
 
     @objc func copy(_ sender: Any?) { onCopy?() }
 
+    /// Where a ⇧-click range starts: the item last clicked on plainly or with ⌘.
+    private var anchor: IndexPath?
+
+    /// Every item from `a` to `b` in reading order, across groups.
+    private func items(from a: IndexPath, to b: IndexPath) -> Set<IndexPath> {
+        let (low, high) = a <= b ? (a, b) : (b, a)
+        var found = Set<IndexPath>()
+        for section in low.section ... high.section where section < numberOfSections {
+            let count = numberOfItems(inSection: section)
+            let first = section == low.section ? low.item : 0
+            let last = section == high.section ? min(high.item, count - 1) : count - 1
+            if first <= last { for i in first ... last { found.insert(IndexPath(item: i, section: section)) } }
+        }
+        return found
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let hit = indexPathForItem(at: point)
+        let flags = event.modifierFlags.intersection([.shift, .command])
+        // ⇧-click selects from the last clicked item to this one; ⇧⌘-click adds that range to the selection.
+        if flags.contains(.shift), let hit, let from = anchor ?? selectionIndexPaths.sorted().first {
+            slowClick.cancel()
+            window?.makeFirstResponder(self)
+            let before = selectionIndexPaths
+            let range = items(from: from, to: hit)
+            let now = flags.contains(.command) ? before.union(range) : range
+            selectionIndexPaths = now
+            anchor = from
+            let changed = now.symmetricDifference(before)
+            if !changed.isEmpty { delegate?.collectionView?(self, didSelectItemsAt: changed) }
+            return
+        }
+        if let hit { anchor = hit }
         let onName = hit.map { selectionIndexPaths == [$0] && window?.firstResponder === self
             && (item(at: $0) as? ThumbItem)?.isName(point, in: self) == true } ?? false
         super.mouseDown(with: event)

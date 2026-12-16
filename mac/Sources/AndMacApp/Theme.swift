@@ -42,6 +42,8 @@ enum Theme {
         static let nsGround = hex(0x080B0A)
         static let ground = Color(nsColor: nsGround)
         static let text = Color(nsColor: hex(Palette.cream))
+        static let textNS = hex(Palette.cream)
+        static let highlightNS = hex(Palette.amber)
         static let keep = Color(nsColor: hex(Palette.mint))
         static let reject = Color(nsColor: hex(Palette.coral))
     }

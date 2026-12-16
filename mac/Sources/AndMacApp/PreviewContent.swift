@@ -158,6 +158,7 @@ private final class MediaContent: PreviewContent {
     private let source: PhoneAsset
     private let player: AVPlayer
     private let playerView = AVPlayerView()
+    private let controls: MediaControls
     private let isVideo: Bool
     private let autoplay: Bool
     private let report: Report
@@ -174,14 +175,15 @@ private final class MediaContent: PreviewContent {
         isVideo = e.kind == .video
         self.autoplay = autoplay
         self.report = report
-        playerView.controlsStyle = .inline
+        controls = MediaControls(player: player, duration: TimeInterval(e.durationMs) / 1000)
+        playerView.controlsStyle = .none        // the bar is ours (MediaControls)
         playerView.player = player
-        let player: NSView = isVideo ? playerView : AudioView(art: iconStack(e, note: "Audio"), player: playerView)
-        let box = NSView()
-        player.frame = box.bounds
-        player.autoresizingMask = [.width, .height]
-        box.addSubview(player)
-        super.init(view: box)
+        let stage = MediaStage(picture: isVideo ? playerView : iconStack(e, note: "Audio"), controls: controls)
+        if isVideo {
+            // A click on the picture plays or pauses, as in Quick Look.
+            playerView.addGestureRecognizer(NSClickGestureRecognizer(target: controls, action: #selector(MediaControls.togglePlay)))
+        }
+        super.init(view: stage)
     }
 
     /// macOS has no decoder for some containers (decision 002 names libmpv, which is not bundled): say so and
@@ -205,24 +207,26 @@ private final class MediaContent: PreviewContent {
         report(.ready(info: reason))
     }
 
-    /// Sound has nothing to show: the file's icon, with the transport controls under it.
-    private final class AudioView: NSView {
-        private let art: NSView
-        private let player: NSView
-        init(art: NSView, player: NSView) {
-            self.art = art
-            self.player = player
+    /// The picture (or, for sound, the file's icon) with the transport bar floating over its bottom edge.
+    private final class MediaStage: NSView {
+        private let picture: NSView
+        private let controls: MediaControls
+        init(picture: NSView, controls: MediaControls) {
+            self.picture = picture
+            self.controls = controls
             super.init(frame: .zero)
-            addSubview(art)
-            addSubview(player)
+            addSubview(picture)
+            addSubview(controls)
         }
         required init?(coder: NSCoder) { fatalError("not used") }
         override func layout() {
             super.layout()
-            let height: CGFloat = 40
-            let width = min(bounds.width, Metric.textColumn + Space.xxl)
-            player.frame = NSRect(x: (bounds.width - width) / 2, y: Space.s, width: width, height: height)
-            art.frame = NSRect(x: 0, y: height + Space.l, width: bounds.width, height: max(0, bounds.height - height - Space.l))
+            let width = min(bounds.width - Space.l * 2, Metric.textColumn + Space.xxl * 4)
+            controls.frame = NSRect(x: (bounds.width - width) / 2, y: Space.m, width: max(0, width), height: MediaControls.height)
+            picture.frame = picture is AVPlayerView
+                ? bounds
+                : NSRect(x: 0, y: controls.frame.maxY + Space.l, width: bounds.width,
+                         height: max(0, bounds.height - controls.frame.maxY - Space.l))
         }
     }
 
@@ -253,6 +257,7 @@ private final class MediaContent: PreviewContent {
 
     override func stop() {
         observations = []
+        controls.stop()
         player.pause()
         source.cancel()
         player.replaceCurrentItem(with: nil)
